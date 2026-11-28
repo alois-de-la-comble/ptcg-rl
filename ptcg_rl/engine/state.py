@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Iterable, Iterator
 
 from .carddb import CardDef
 
@@ -12,15 +13,24 @@ class Card:
     """One physical card. Identity matters (eq=False): two Eevee are two objects."""
 
     uid: int
-    defn: CardDef
+    definition: CardDef
     owner: int
 
     @property
     def name(self) -> str:
-        return self.defn.name
+        return self.definition.name
 
     def __repr__(self) -> str:
         return f"<{self.name}#{self.uid}>"
+
+
+def first_of_each_name(cards: Iterable[Card]) -> Iterator[Card]:
+    """The first card of each name, in order. Identical cards make a single option."""
+    seen: set[str] = set()
+    for card in cards:
+        if card.name not in seen:
+            seen.add(card.name)
+            yield card
 
 
 @dataclass(eq=False)
@@ -32,7 +42,7 @@ class PokemonSlot:
     energies: list[Card] = field(default_factory=list)
     damage: int = 0  # in HP; always a multiple of 10
     turn_evolved: int = -1
-    # Special Conditions. Asleep / Confused / Paralyzed exclude each other.
+    # Special Conditions. Asleep / Confused / Paralyzed exclude each other (they rotate the card).
     rotation: str | None = None
     poisoned: bool = False
     burned: bool = False
@@ -40,16 +50,13 @@ class PokemonSlot:
     protected_turn: int = -1
 
     @property
-    def top(self) -> Card:
-        return self.stack[-1]
-
-    @property
-    def defn(self) -> CardDef:
-        return self.stack[-1].defn
+    def definition(self) -> CardDef:
+        """Definition of the top card of the stack, i.e. the current Pokémon."""
+        return self.stack[-1].definition
 
     @property
     def name(self) -> str:
-        return self.defn.name
+        return self.definition.name
 
     @property
     def owner(self) -> int:
@@ -57,7 +64,7 @@ class PokemonSlot:
 
     @property
     def hp_left(self) -> int:
-        return self.defn.hp - self.damage
+        return self.definition.hp - self.damage
 
     @property
     def counters(self) -> int:
@@ -90,8 +97,8 @@ class PokemonSlot:
         self.protected_turn = -1
 
     def __repr__(self) -> str:
-        e = ",".join(c.name.split()[0] for c in self.energies)
-        return f"<{self.name} {self.hp_left}/{self.defn.hp} [{e}]>"
+        energy_names = ",".join(energy.name.split()[0] for energy in self.energies)
+        return f"<{self.name} {self.hp_left}/{self.definition.hp} [{energy_names}]>"
 
 
 @dataclass(eq=False)
@@ -113,6 +120,7 @@ class PlayerState:
     mulligans: int = 0
 
     def in_play(self) -> list[PokemonSlot]:
+        """Active first, then the Bench in order."""
         return ([self.active] if self.active else []) + list(self.bench)
 
     def has_pokemon_in_play(self) -> bool:

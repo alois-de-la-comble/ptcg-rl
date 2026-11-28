@@ -2,63 +2,64 @@
 
 from __future__ import annotations
 
-from .energy import POKEMON_AS_ENERGY
+from .energy import can_attach_as_energy
 
 
 class InvariantError(AssertionError):
     pass
 
 
-def _fail(msg: str):
-    raise InvariantError(msg)
+def _fail(message: str):
+    raise InvariantError(message)
 
 
-def check_invariants(g) -> None:
-    seen: set[int] = set()
-    for p in g.players:
+def check_invariants(game) -> None:
+    pending_kind = None if game.pending is None else game.pending.kind
+    in_main_phase = game.phase == "play" and pending_kind == "main"
+    seen_uids: set[int] = set()
+    for player in game.players:
         zones = {
-            "deck": p.deck,
-            "hand": p.hand,
-            "prizes": p.prizes,
-            "discard": p.discard,
-            "supporter_zone": p.supporter_zone,
-            "in_play": [c for s in p.in_play() for c in s.all_cards()],
-            "limbo": [c for c in g.limbo if c.owner == p.index],
+            "deck": player.deck,
+            "hand": player.hand,
+            "prizes": player.prizes,
+            "discard": player.discard,
+            "supporter_zone": player.supporter_zone,
+            "in_play": [card for slot in player.in_play() for card in slot.all_cards()],
+            "limbo": [card for card in game.limbo if card.owner == player.index],
         }
-        if g.stadium is not None and g.stadium.owner == p.index:
-            zones["stadium"] = [g.stadium]
+        if game.stadium is not None and game.stadium.owner == player.index:
+            zones["stadium"] = [game.stadium]
         total = 0
-        for zname, cards in zones.items():
-            for c in cards:
-                if c.owner != p.index:
-                    _fail(f"{c} owned by P{c.owner} is in P{p.index}'s {zname}")
-                if c.uid in seen:
-                    _fail(f"{c} is in two places")
-                seen.add(c.uid)
+        for zone_name, cards in zones.items():
+            for card in cards:
+                if card.owner != player.index:
+                    _fail(f"{card} owned by P{card.owner} is in P{player.index}'s {zone_name}")
+                if card.uid in seen_uids:
+                    _fail(f"{card} is in two places")
+                seen_uids.add(card.uid)
             total += len(cards)
-        if total != len(g.decks[p.index]):
-            _fail(f"P{p.index} has {total} cards, expected {len(g.decks[p.index])}")
-        if len(p.prizes) > 6:
+        if total != len(game.decks[player.index]):
+            _fail(f"P{player.index} has {total} cards, expected {len(game.decks[player.index])}")
+        if len(player.prizes) > 6:
             _fail("more than 6 prizes")
-        if len(p.bench) > g.bench_limit() and not (g.pending is not None and g.pending.kind == "discard_bench"):
-            _fail(f"P{p.index} bench {len(p.bench)} > limit {g.bench_limit()}")
-        if p.active is None and p.bench and g.phase == "play" and (g.pending is None or g.pending.kind != "promote"):
-            _fail(f"P{p.index} has a Bench but no Active")
-        for s in p.in_play():
-            if s.damage < 0 or s.damage % 10:
-                _fail(f"bad damage {s.damage} on {s}")
-            if not s.stack[0].defn.is_basic_pokemon:
-                _fail(f"{s} does not start with a Basic")
-            for lower, upper in zip(s.stack, s.stack[1:]):
-                if upper.defn.evolves_from != lower.name:
+        if len(player.bench) > game.bench_limit() and pending_kind != "discard_bench":
+            _fail(f"P{player.index} bench {len(player.bench)} > limit {game.bench_limit()}")
+        if player.active is None and player.bench and game.phase == "play" and pending_kind != "promote":
+            _fail(f"P{player.index} has a Bench but no Active")
+        for slot in player.in_play():
+            if slot.damage < 0 or slot.damage % 10:
+                _fail(f"bad damage {slot.damage} on {slot}")
+            if not slot.stack[0].definition.is_basic_pokemon:
+                _fail(f"{slot} does not start with a Basic")
+            for lower, upper in zip(slot.stack, slot.stack[1:]):
+                if upper.definition.evolves_from != lower.name:
                     _fail(f"{upper.name} cannot evolve from {lower.name}")
-            for e in s.energies:
-                if not (e.defn.is_energy or e.name in POKEMON_AS_ENERGY):
-                    _fail(f"{e} attached as energy")
-            if g.phase == "play" and g.pending is not None and g.pending.kind == "main" and s.damage >= s.defn.hp:
-                _fail(f"{s} should have been Knocked Out")
-    if g.phase == "play" and g.pending is not None and g.pending.kind == "main":
-        if g.players[g.current].active is None:
-            _fail("current player has no Active Pokémon in the main phase")
-    if g.stadium is not None and not g.stadium.defn.is_stadium:
-        _fail(f"{g.stadium} is not a Stadium")
+            for energy in slot.energies:
+                if not can_attach_as_energy(energy.definition):
+                    _fail(f"{energy} attached as energy")
+            if in_main_phase and slot.damage >= slot.definition.hp:
+                _fail(f"{slot} should have been Knocked Out")
+    if in_main_phase and game.players[game.current].active is None:
+        _fail("current player has no Active Pokémon in the main phase")
+    if game.stadium is not None and not game.stadium.definition.is_stadium:
+        _fail(f"{game.stadium} is not a Stadium")

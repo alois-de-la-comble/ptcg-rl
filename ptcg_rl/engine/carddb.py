@@ -22,7 +22,7 @@ TYPE_CODES = {
     "Grass": "G",
 }
 # Every energy type except Colorless. A unit providing all of them can pay any cost.
-ALL_TYPES = frozenset(t for t in TYPE_CODES.values() if t != "C")
+ALL_TYPES = frozenset(code for code in TYPE_CODES.values() if code != "C")
 
 
 @dataclass(frozen=True)
@@ -119,14 +119,19 @@ class CardDef:
         return f"CardDef({self.name})"
 
 
-def _damage(raw: str) -> int:
-    m = re.match(r"\d+", raw or "")
-    return int(m.group()) if m else 0
+def _parse_damage(raw: str) -> int:
+    match = re.match(r"\d+", raw or "")
+    return int(match.group()) if match else 0
 
 
-def _parse(raw: dict) -> CardDef:
+def _parse_attack(raw: dict) -> AttackDef:
+    cost = tuple(TYPE_CODES[energy_type] for energy_type in raw["cost"])
+    return AttackDef(raw["name"], cost, _parse_damage(raw.get("damage", "")), raw.get("text", ""))
+
+
+def _parse_card(raw: dict) -> CardDef:
     supertype = "Pokemon" if raw["supertype"].startswith("Pok") else raw["supertype"]
-    kw: dict = dict(
+    fields: dict = dict(
         id=raw["id"],
         name=raw["name"],
         supertype=supertype,
@@ -134,45 +139,42 @@ def _parse(raw: dict) -> CardDef:
         image=raw.get("image", ""),
     )
     if supertype == "Pokemon":
-        kw.update(
+        fields.update(
             hp=int(raw["hp"]),
             type=TYPE_CODES[raw["types"][0]],
             evolves_from=raw.get("evolvesFrom"),
-            attacks=tuple(
-                AttackDef(a["name"], tuple(TYPE_CODES[c] for c in a["cost"]), _damage(a.get("damage", "")), a.get("text", ""))
-                for a in raw.get("attacks", [])
-            ),
+            attacks=tuple(_parse_attack(attack) for attack in raw.get("attacks", [])),
             retreat=len(raw.get("retreatCost", [])),
         )
-        for ab in raw.get("abilities", []):
-            if ab["type"] == "Poké-Power":
-                kw["power"] = ab["name"]
-            elif ab["type"] == "Poké-Body":
-                kw["body"] = ab["name"]
+        for ability in raw.get("abilities", []):
+            if ability["type"] == "Poké-Power":
+                fields["power"] = ability["name"]
+            elif ability["type"] == "Poké-Body":
+                fields["body"] = ability["name"]
         if raw.get("weaknesses"):
-            kw["weakness"] = TYPE_CODES[raw["weaknesses"][0]["type"]]
+            fields["weakness"] = TYPE_CODES[raw["weaknesses"][0]["type"]]
         if raw.get("resistances"):
-            r = raw["resistances"][0]
-            kw["resistance"] = TYPE_CODES[r["type"]]
-            kw["resistance_value"] = abs(int(r["value"]))
+            resistance = raw["resistances"][0]
+            fields["resistance"] = TYPE_CODES[resistance["type"]]
+            fields["resistance_value"] = abs(int(resistance["value"]))
     elif supertype == "Energy" and raw.get("provides"):
-        kw["provides"] = TYPE_CODES[raw["provides"][0]]
-    return CardDef(**kw)
+        fields["provides"] = TYPE_CODES[raw["provides"][0]]
+    return CardDef(**fields)
 
 
 @cache
 def card_db() -> dict[str, CardDef]:
     """All card definitions, keyed by card name (names are unique in this card pool)."""
-    raw = json.loads((DATA_DIR / "cards.json").read_text())
-    defs = [_parse(c) for c in raw.values()]
-    return {d.name: d for d in defs}
+    raw_cards = json.loads((DATA_DIR / "cards.json").read_text())
+    card_defs = [_parse_card(raw) for raw in raw_cards.values()]
+    return {card_def.name: card_def for card_def in card_defs}
 
 
 @cache
 def load_deck(name: str = "destiny") -> tuple[str, ...]:
     """The 60 card names of a deck list in data/deck_<name>.json."""
     deck = json.loads((DATA_DIR / f"deck_{name}.json").read_text())
-    by_id = {d.id: d.name for d in card_db().values()}
-    names = tuple(by_id[c["id"]] for c in deck["cards"] for _ in range(c["count"]))
+    name_by_id = {card_def.id: card_def.name for card_def in card_db().values()}
+    names = tuple(name_by_id[entry["id"]] for entry in deck["cards"] for _ in range(entry["count"]))
     assert len(names) == 60, len(names)
     return names

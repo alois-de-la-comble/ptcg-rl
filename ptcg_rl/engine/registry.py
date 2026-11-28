@@ -1,7 +1,7 @@
-"""Card behaviours register themselves here; the engine looks them up by card name.
+"""Card effects register themselves here; the engine looks them up by card name.
 
-Every hook may be a plain function or a generator function. A generator yields
-Decisions (through the Game helpers) whenever the effect needs a player's choice.
+Every effect may be a plain function or a generator function. A generator asks
+players questions with `yield from game.<helper>(...)` (see the choices section of Game).
 """
 
 from __future__ import annotations
@@ -9,7 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-# (pokemon name, attack name) -> fn(ctx: AttackCtx). Attacks without an entry just do their printed damage.
+# (pokemon name, attack name) -> fn(attack_context: AttackContext).
+# Attacks without an entry just do their printed damage.
 ATTACKS: dict[tuple[str, str], Callable] = {}
 # pokemon name -> fn(game, player, slot): Poké-Power triggered when put onto the Bench from the hand.
 ON_BENCH_FROM_HAND: dict[str, Callable] = {}
@@ -18,41 +19,45 @@ ON_EVOLVE_FROM_HAND: dict[str, Callable] = {}
 
 
 @dataclass(frozen=True)
-class TrainerImpl:
-    playable: Callable  # fn(game, player, card) -> bool (card is still in hand)
+class TrainerEffect:
+    playable: Callable  # fn(game, player, card) -> bool, checked while the card is still in hand
     play: Callable  # fn(game, player, card)
 
 
-TRAINERS: dict[str, TrainerImpl] = {}
+TRAINERS: dict[str, TrainerEffect] = {}
 
 
-def attack(pokemon: str, name: str):
-    def deco(fn):
-        ATTACKS[(pokemon, name)] = fn
-        return fn
+def _always_playable(game, player, card) -> bool:
+    return True
 
-    return deco
+
+def attack(pokemon: str, attack_name: str):
+    def register(effect):
+        ATTACKS[(pokemon, attack_name)] = effect
+        return effect
+
+    return register
 
 
 def on_bench_from_hand(pokemon: str):
-    def deco(fn):
-        ON_BENCH_FROM_HAND[pokemon] = fn
-        return fn
+    def register(effect):
+        ON_BENCH_FROM_HAND[pokemon] = effect
+        return effect
 
-    return deco
+    return register
 
 
 def on_evolve_from_hand(pokemon: str):
-    def deco(fn):
-        ON_EVOLVE_FROM_HAND[pokemon] = fn
-        return fn
+    def register(effect):
+        ON_EVOLVE_FROM_HAND[pokemon] = effect
+        return effect
 
-    return deco
+    return register
 
 
 def trainer(name: str, playable: Callable | None = None):
-    def deco(fn):
-        TRAINERS[name] = TrainerImpl(playable or (lambda g, p, c: True), fn)
-        return fn
+    def register(effect):
+        TRAINERS[name] = TrainerEffect(playable or _always_playable, effect)
+        return effect
 
-    return deco
+    return register

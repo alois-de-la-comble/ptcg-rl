@@ -14,16 +14,16 @@ uv sync
 import random
 from ptcg_rl.engine import Game, observe
 
-g = Game(seed=42)                     # Destiny mirror by default
-while not g.done:
-    d = g.pending                     # Decision: player, kind, prompt, options
-    view = observe(g, d.player)       # what that player sees
-    g.step(random.randrange(len(d.options)))
-print(g.winner, g.end_reason)
-print("\n".join(g.log))
+game = Game(seed=42)                        # Destiny mirror by default
+while not game.done:
+    decision = game.pending                 # Decision: player, kind, prompt, options
+    view = observe(game, decision.player)   # what that player sees
+    game.step(random.randrange(len(decision.options)))
+print(game.winner, game.end_reason)
+print("\n".join(game.log))
 ```
 
-The engine always waits on a decision (`g.pending`), and an agent answers with the index of an option. Decisions with only one option are resolved automatically.
+The engine always waits on a decision (`game.pending`), and an agent answers with the index of an option. Decisions with only one option are resolved automatically.
 
 ## Tests and fuzzing
 

@@ -5,61 +5,63 @@ from __future__ import annotations
 from .state import PlayerState, PokemonSlot
 
 
-def slot_view(s: PokemonSlot | None) -> dict | None:
-    if s is None:
+def _pokemon_view(slot: PokemonSlot | None) -> dict | None:
+    if slot is None:
         return None
     return {
-        "name": s.name,
-        "stack": [c.name for c in s.stack],
-        "hp": s.defn.hp,
-        "damage": s.damage,
-        "energies": [c.name for c in s.energies],
-        "condition": s.rotation,
-        "poisoned": s.poisoned,
-        "burned": s.burned,
-        "protected": s.protected_turn >= 0,
+        "name": slot.name,
+        "stack": [card.name for card in slot.stack],
+        "hp": slot.definition.hp,
+        "damage": slot.damage,
+        "energies": [card.name for card in slot.energies],
+        "condition": slot.rotation,
+        "poisoned": slot.poisoned,
+        "burned": slot.burned,
+        "protected": slot.protected_turn >= 0,
     }
 
 
-def _public(g, p: PlayerState) -> dict:
+def _public_view(player: PlayerState) -> dict:
+    """What both players see of `player`'s side."""
     return {
-        "active": slot_view(p.active),
-        "bench": [slot_view(s) for s in p.bench],
-        "discard": [c.name for c in p.discard],
-        "supporter_zone": [c.name for c in p.supporter_zone],
-        "hand_count": len(p.hand),
-        "deck_count": len(p.deck),
-        "prizes_count": len(p.prizes),
+        "active": _pokemon_view(player.active),
+        "bench": [_pokemon_view(slot) for slot in player.bench],
+        "discard": [card.name for card in player.discard],
+        "supporter_zone": [card.name for card in player.supporter_zone],
+        "hand_count": len(player.hand),
+        "deck_count": len(player.deck),
+        "prizes_count": len(player.prizes),
     }
 
 
-def observe(g, player: int) -> dict:
-    me, opp = g.players[player], g.players[1 - player]
-    mine = _public(g, me)
+def observe(game, player: int) -> dict:
+    """The game as seen by `player`: their own hand and flags, public information for the opponent."""
+    viewer, opponent = game.players[player], game.players[1 - player]
+    mine = _public_view(viewer)
     mine.update(
-        hand=[c.name for c in me.hand],
-        energy_attached=me.energy_attached,
-        supporter_played=me.supporter_played,
-        stadium_played=me.stadium_played,
-        retreated=me.retreated,
+        hand=[card.name for card in viewer.hand],
+        energy_attached=viewer.energy_attached,
+        supporter_played=viewer.supporter_played,
+        stadium_played=viewer.stadium_played,
+        retreated=viewer.retreated,
     )
-    theirs = _public(g, opp)
-    if g.phase == "setup":  # Pokémon are placed face down during setup
+    theirs = _public_view(opponent)
+    if game.phase == "setup":  # Pokémon are placed face down during setup
         theirs["active"] = None
         theirs["bench"] = []
-    dec = g.pending
+    decision = game.pending
     return {
         "player": player,
-        "phase": g.phase,
-        "turn": g.turn,
-        "current": g.current,
-        "first_player": g.first_player,
-        "winner": g.winner,
-        "stadium": None if g.stadium is None else {"name": g.stadium.name, "owner": g.stadium.owner},
-        "bench_limit": g.bench_limit(),
+        "phase": game.phase,
+        "turn": game.turn,
+        "current": game.current,
+        "first_player": game.first_player,
+        "winner": game.winner,
+        "stadium": None if game.stadium is None else {"name": game.stadium.name, "owner": game.stadium.owner},
+        "bench_limit": game.bench_limit(),
         "me": mine,
         "opponent": theirs,
         "decision": None
-        if dec is None or dec.player != player
-        else {"kind": dec.kind, "prompt": dec.prompt, "options": [o.label for o in dec.options]},
+        if decision is None or decision.player != player
+        else {"kind": decision.kind, "prompt": decision.prompt, "options": [option.label for option in decision.options]},
     }

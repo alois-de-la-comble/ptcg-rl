@@ -1,8 +1,12 @@
-"""What attached energy provides, and whether it pays a cost."""
+"""What attached energy provides, and whether it pays a cost.
+
+An energy unit is the set of type codes it can pay for; a basic Lightning Energy is
+one unit {"L"}, Holon's Castform is two units that can each pay any type.
+"""
 
 from __future__ import annotations
 
-from .carddb import ALL_TYPES
+from .carddb import ALL_TYPES, CardDef
 from .state import Card, PokemonSlot
 
 COLORLESS = frozenset({"C"})
@@ -11,49 +15,56 @@ COLORLESS = frozenset({"C"})
 POKEMON_AS_ENERGY = {"Holon's Castform", "Holon's Voltorb"}
 
 
+def can_attach_as_energy(card_def: CardDef) -> bool:
+    return card_def.is_energy or card_def.name in POKEMON_AS_ENERGY
+
+
 def is_special_energy(card: Card) -> bool:
-    d = card.defn
-    return (d.is_energy and not d.is_basic_energy) or d.name in POKEMON_AS_ENERGY
+    card_def = card.definition
+    return (card_def.is_energy and not card_def.is_basic_energy) or card_def.name in POKEMON_AS_ENERGY
 
 
-def card_units(card: Card, slot: PokemonSlot) -> list[frozenset[str]]:
-    """Energy units provided by one attached card. Each unit is the set of types it can pay."""
-    d = card.defn
-    if d.is_basic_energy:
-        return [frozenset({d.provides})]
-    if d.name == "Multi Energy":
+def card_energy_units(card: Card, slot: PokemonSlot) -> list[frozenset[str]]:
+    """Energy units provided by one card attached to `slot`."""
+    card_def = card.definition
+    if card_def.is_basic_energy:
+        return [frozenset({card_def.provides})]
+    if card_def.name == "Multi Energy":
         # Provides Colorless if the Pokémon has any *other* Special Energy (two Multi cancel each other).
-        if any(is_special_energy(e) for e in slot.energies if e is not card):
+        if any(is_special_energy(other) for other in slot.energies if other is not card):
             return [COLORLESS]
         return [ALL_TYPES]
-    if d.name == "Holon's Castform":
+    if card_def.name == "Holon's Castform":
         return [ALL_TYPES, ALL_TYPES]
-    if d.name == "Holon's Voltorb":
+    if card_def.name == "Holon's Voltorb":
         return [COLORLESS]
-    raise ValueError(f"{d.name} is not an energy")
+    raise ValueError(f"{card_def.name} is not an energy")
 
 
-def units(slot: PokemonSlot) -> list[frozenset[str]]:
-    return [u for e in slot.energies for u in card_units(e, slot)]
+def slot_energy_units(slot: PokemonSlot) -> list[frozenset[str]]:
+    """Energy units provided by every card attached to `slot`."""
+    return [unit for energy in slot.energies for unit in card_energy_units(energy, slot)]
 
 
 def can_pay(available: list[frozenset[str]], cost: list[str] | tuple[str, ...]) -> bool:
-    typed = sorted((c for c in cost if c != "C"))
-    n_colorless = len(cost) - len(typed)
+    """Whether the units in `available` can pay `cost` (a list of type codes, "C" = any type)."""
+    typed_cost = sorted(code for code in cost if code != "C")
+    colorless_count = len(cost) - len(typed_cost)
     if len(available) < len(cost):
         return False
 
-    def assign(i: int, used: frozenset[int]) -> bool:
-        if i == len(typed):
-            return len(available) - len(used) >= n_colorless
-        for j, u in enumerate(available):
-            if j not in used and typed[i] in u:
-                if assign(i + 1, used | {j}):
+    def assign(cost_index: int, used: frozenset[int]) -> bool:
+        """Backtracking: give each typed cost a distinct unit, then check enough units remain for Colorless."""
+        if cost_index == len(typed_cost):
+            return len(available) - len(used) >= colorless_count
+        for unit_index, unit in enumerate(available):
+            if unit_index not in used and typed_cost[cost_index] in unit:
+                if assign(cost_index + 1, used | {unit_index}):
                     return True
         return False
 
     return assign(0, frozenset())
 
 
-def provides_type(card: Card, slot: PokemonSlot, t: str) -> bool:
-    return any(t in u for u in card_units(card, slot))
+def provides_type(card: Card, slot: PokemonSlot, energy_type: str) -> bool:
+    return any(energy_type in unit for unit in card_energy_units(card, slot))

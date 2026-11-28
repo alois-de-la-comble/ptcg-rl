@@ -24,20 +24,21 @@ class Decision:
 
     def find(self, kind: str | None = None, card: str | None = None, target=None, label: str | None = None) -> int:
         """Index of the single option matching every given filter. Convenient for tests and scripts."""
-        hits = self._matches(kind, card, target, label)
-        if len(hits) != 1:
-            raise LookupError(f"{len(hits)} options match kind={kind} card={card} target={target} label={label}: {self.options}")
-        return hits[0]
+        matches = self._matching_indices(kind, card, target, label)
+        if len(matches) != 1:
+            raise LookupError(f"{len(matches)} options match kind={kind} card={card} target={target} label={label}: {self.options}")
+        return matches[0]
 
     def has(self, kind: str | None = None, card: str | None = None, target=None, label: str | None = None) -> bool:
-        return bool(self._matches(kind, card, target, label))
+        """Whether at least one option matches every given filter (`label` matches a substring)."""
+        return bool(self._matching_indices(kind, card, target, label))
 
-    def _matches(self, kind, card, target, label) -> list[int]:
+    def _matching_indices(self, kind, card, target, label) -> list[int]:
         return [
-            i
-            for i, o in enumerate(self.options)
-            if (kind is None or o.kind == kind)
-            and (card is None or o.card == card)
-            and (target is None or o.target == tuple(target))
-            and (label is None or label in o.label)
+            index
+            for index, option in enumerate(self.options)
+            if (kind is None or option.kind == kind)
+            and (card is None or option.card == card)
+            and (target is None or option.target == tuple(target))
+            and (label is None or label in option.label)
         ]

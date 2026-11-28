@@ -1,8 +1,11 @@
 """Game engine: setup, turn structure, attacks, Knock Outs, Pokémon Checkup.
 
 The whole game runs as one Python generator. Whenever a player must choose, the
-generator yields a Decision; `Game.step(i)` sends back the chosen Option and runs
+generator yields a Decision; `Game.step(index)` sends back the chosen Option and runs
 until the next Decision. `Game.pending` is the Decision currently waiting.
+
+Card effects (cards/) ask their own questions with `yield from game.<helper>(...)`,
+using the helpers of the "choices" section below.
 
 Rules: 2007 format (after Diamond & Pearl). See PLAN.md and docs/rulings.md.
 """
@@ -17,8 +20,8 @@ from typing import Callable, Iterable
 from . import registry
 from .carddb import AttackDef, CardDef, card_db, load_deck
 from .decisions import Decision, Option
-from .energy import POKEMON_AS_ENERGY, can_pay, card_units, units
-from .state import Card, PlayerState, PokemonSlot
+from .energy import can_attach_as_energy, can_pay, card_energy_units, slot_energy_units
+from .state import Card, PlayerState, PokemonSlot, first_of_each_name
 
 BENCH_SIZE = 5
 HAND_SIZE = 7
@@ -36,33 +39,35 @@ class IllegalAction(Exception):
     pass
 
 
-def _run_hook(result):
-    """Hooks may be generator functions or plain functions; delegate to generators."""
+def _run_effect(result):
+    """Card effects may be generator functions or plain functions; delegate to generators."""
     if inspect.isgenerator(result):
         return (yield from result)
     return result
 
 
 @dataclass
-class AttackCtx:
-    g: "Game"
-    me: PlayerState
-    opp: PlayerState
+class AttackContext:
+    """Everything an attack effect needs; passed to the functions registered with @attack."""
+
+    game: "Game"
+    player: PlayerState  # the attacking player
+    opponent: PlayerState
     attacker: PokemonSlot
     defender: PokemonSlot
     attack: AttackDef
     source: CardDef  # card the attack is printed on (differs from attacker when Mew ex copies it)
 
     def damage(self, target: PokemonSlot, amount: int, *, ignore_resistance=False, ignore_effects=False) -> int:
-        return self.g.attack_damage(self.attacker, target, amount, ignore_resistance=ignore_resistance, ignore_effects=ignore_effects)
+        return self.game.attack_damage(self.attacker, target, amount, ignore_resistance=ignore_resistance, ignore_effects=ignore_effects)
 
-    def place_counters(self, target: PokemonSlot, n: int) -> None:
+    def place_counters(self, target: PokemonSlot, count: int) -> None:
         """Damage counters placed by an attack effect (no Weakness/Resistance, but prevented by Agility)."""
-        if self.g.is_protected(target):
-            self.g.log_(f"  effects on {target.name} are prevented")
+        if self.game.is_protected(target):
+            self.game.log_message(f"  effects on {target.name} are prevented")
             return
-        target.damage += 10 * n
-        self.g.log_(f"  {n} damage counter(s) on {target.name}")
+        target.damage += 10 * count
+        self.game.log_message(f"  {count} damage counter(s) on {target.name}")
 
 
 class Game:
@@ -76,19 +81,20 @@ class Game:
         max_turns: int = 200,
         start: bool = True,
     ):
+        """`start=False` builds the players and their decks without running setup (tests call `begin` later)."""
         decks = decks or (load_deck(), load_deck())
-        self.decks = tuple(tuple(d) for d in decks)
+        self.decks = tuple(tuple(deck) for deck in decks)
         self.seed = seed
         self.rng = random.Random(seed)
-        db = card_db()
+        definitions = card_db()
         self.players: list[PlayerState] = []
-        uid = 0
-        for p, names in enumerate(self.decks):
-            ps = PlayerState(p)
-            for n in names:
-                ps.deck.append(Card(uid, db[n], p))
-                uid += 1
-            self.players.append(ps)
+        next_uid = 0
+        for player_index, card_names in enumerate(self.decks):
+            player = PlayerState(player_index)
+            for name in card_names:
+                player.deck.append(Card(next_uid, definitions[name], player_index))
+                next_uid += 1
+            self.players.append(player)
         self.turn = 0
         self.current = 0
         self.first_player: int | None = None
@@ -103,9 +109,9 @@ class Game:
         self.max_turns = max_turns
         self.history: list[int] = []
         self.pending: Decision | None = None
-        self._gen = None
+        self._generator = None
         if start:
-            self._start(self._run())
+            self._start(self._until_game_over(self._setup_then_play()))
 
     # ------------------------------------------------------------------ driving
 
@@ -114,150 +120,153 @@ class Game:
         return self.phase == "over"
 
     def step(self, index: int) -> None:
+        """Answer the pending decision with the option at `index`, then run until the next decision."""
         if self.pending is None:
             raise IllegalAction("no decision pending")
         if not 0 <= index < len(self.pending.options):
             raise IllegalAction(f"option {index} out of range ({len(self.pending.options)})")
-        opt = self.pending.options[index]
+        option = self.pending.options[index]
         self.history.append(index)
         self.pending = None
-        self._advance(opt)
+        self._advance(option)
 
     def clone(self) -> "Game":
         """Deterministic copy: replays the same seed and choices."""
-        g = Game(self.decks, self.seed, auto_resolve=self.auto_resolve, keep_log=False, max_turns=self.max_turns)
-        for i in self.history:
-            g.step(i)
-        return g
-
-    def _start(self, gen) -> None:
-        self._gen = gen
-        self._advance(None)
-
-    def _advance(self, value) -> None:
-        try:
-            while True:
-                dec = self._gen.send(value)
-                if self.auto_resolve and len(dec.options) == 1:
-                    value = dec.options[0]
-                    continue
-                self.pending = dec
-                return
-        except StopIteration:
-            self.pending = None
-
-    def _run(self):
-        try:
-            yield from self._setup()
-            yield from self._turn_loop(draw_first=True)
-        except GameOver as e:
-            self._finish(e)
-
-    def _finish(self, e: GameOver) -> None:
-        self.phase = "over"
-        self.winner = e.winner
-        self.end_reason = e.reason
-        who = "draw" if e.winner is None else f"P{e.winner} wins"
-        self.log_(f"=== Game over: {who} ({e.reason}) ===")
+        copy = Game(self.decks, self.seed, auto_resolve=self.auto_resolve, keep_log=False, max_turns=self.max_turns)
+        for index in self.history:
+            copy.step(index)
+        return copy
 
     def begin(self, turn: int, current: int, *, draw: bool = False) -> None:
         """Start play from a hand-built position (tests). A player without prizes gets 6 from the top of the deck."""
-        for p in self.players:
-            if not p.prizes:
-                p.prizes = [p.deck.pop() for _ in range(PRIZES)]
+        for player in self.players:
+            if not player.prizes:
+                player.prizes = [player.deck.pop() for _ in range(PRIZES)]
         self.phase = "play"
         self.first_player = 0 if self.first_player is None else self.first_player
         self.turn = turn - 1
         self.current = current
+        self._start(self._until_game_over(self._turn_loop(draw_first=draw)))
 
-        def gen():
-            try:
-                yield from self._turn_loop(draw_first=draw)
-            except GameOver as e:
-                self._finish(e)
+    def _start(self, generator) -> None:
+        self._generator = generator
+        self._advance(None)
 
-        self._start(gen())
+    def _advance(self, answer: Option | None) -> None:
+        """Send `answer` to the game generator; stop at the next decision that needs a player."""
+        try:
+            while True:
+                decision = self._generator.send(answer)
+                if self.auto_resolve and len(decision.options) == 1:
+                    answer = decision.options[0]
+                    continue
+                self.pending = decision
+                return
+        except StopIteration:
+            self.pending = None
+
+    def _until_game_over(self, phases):
+        try:
+            yield from phases
+        except GameOver as game_over:
+            self._finish(game_over)
+
+    def _setup_then_play(self):
+        yield from self._setup()
+        yield from self._turn_loop(draw_first=True)
+
+    def _finish(self, game_over: GameOver) -> None:
+        self.phase = "over"
+        self.winner = game_over.winner
+        self.end_reason = game_over.reason
+        outcome = "draw" if game_over.winner is None else f"P{game_over.winner} wins"
+        self.log_message(f"=== Game over: {outcome} ({game_over.reason}) ===")
 
     # ------------------------------------------------------------------ small helpers
 
-    def log_(self, msg: str) -> None:
+    def log_message(self, message: str) -> None:
         if self.keep_log:
-            self.log.append(msg)
+            self.log.append(message)
 
     @property
-    def me(self) -> PlayerState:
+    def current_player(self) -> PlayerState:
         return self.players[self.current]
 
-    def opponent(self, p: PlayerState | int) -> PlayerState:
-        i = p if isinstance(p, int) else p.index
-        return self.players[1 - i]
+    def opponent(self, player: PlayerState | int) -> PlayerState:
+        index = player if isinstance(player, int) else player.index
+        return self.players[1 - index]
 
-    def flip(self, why: str = "") -> bool:
+    def flip(self, reason: str = "") -> bool:
         heads = self.rng.random() < 0.5
-        self.log_(f"  coin flip{' (' + why + ')' if why else ''}: {'heads' if heads else 'tails'}")
+        self.log_message(f"  coin flip{' (' + reason + ')' if reason else ''}: {'heads' if heads else 'tails'}")
         return heads
 
-    def shuffle(self, p: PlayerState) -> None:
-        self.rng.shuffle(p.deck)
+    def shuffle(self, player: PlayerState) -> None:
+        self.rng.shuffle(player.deck)
 
-    def draw(self, p: PlayerState, n: int) -> int:
-        k = 0
-        for _ in range(n):
-            if not p.deck:
+    def draw(self, player: PlayerState, count: int) -> int:
+        """Draw up to `count` cards (fewer if the deck runs out); returns how many were drawn."""
+        drawn = 0
+        for _ in range(count):
+            if not player.deck:
                 break
-            p.hand.append(p.deck.pop())
-            k += 1
-        if k:
-            self.log_(f"  P{p.index} draws {k}")
-        return k
+            player.hand.append(player.deck.pop())
+            drawn += 1
+        if drawn:
+            self.log_message(f"  P{player.index} draws {drawn}")
+        return drawn
 
     def bench_limit(self) -> int:
         return 3 if self.stadium is not None and self.stadium.name == "Giant Stump" else BENCH_SIZE
 
-    def pos(self, slot: PokemonSlot) -> tuple[int, int]:
-        p = self.players[slot.owner]
-        if slot is p.active:
-            return (p.index, 0)
-        return (p.index, p.bench.index(slot) + 1)
+    def position(self, slot: PokemonSlot) -> tuple[int, int]:
+        """(owner, position) of a Pokémon in play: position 0 = Active, i+1 = Bench i."""
+        owner = self.players[slot.owner]
+        if slot is owner.active:
+            return (owner.index, 0)
+        return (owner.index, owner.bench.index(slot) + 1)
 
     @staticmethod
-    def take(zone: list[Card], name: str) -> Card:
-        for i, c in enumerate(zone):
-            if c.name == name:
-                return zone.pop(i)
+    def take_card(zone: list[Card], name: str) -> Card:
+        """Remove and return the first card called `name` from `zone`."""
+        for index, card in enumerate(zone):
+            if card.name == name:
+                return zone.pop(index)
         raise IllegalAction(f"{name} not found")
 
     def remove_slot(self, slot: PokemonSlot) -> None:
-        p = self.players[slot.owner]
-        if slot is p.active:
-            p.active = None
+        owner = self.players[slot.owner]
+        if slot is owner.active:
+            owner.active = None
         else:
-            p.bench.remove(slot)
+            owner.bench.remove(slot)
 
     def discard_slot(self, slot: PokemonSlot) -> None:
         self.remove_slot(slot)
         self.players[slot.owner].discard.extend(slot.all_cards())
 
-    def switch(self, p: PlayerState, new: PokemonSlot) -> None:
-        old = p.active
-        i = p.bench.index(new)
-        if old is not None:
-            old.clear_conditions_and_effects()
-            p.bench[i] = old
+    def switch(self, player: PlayerState, new_active: PokemonSlot) -> None:
+        """Swap the Active Pokémon (if any) with `new_active`, a Benched Pokémon."""
+        old_active = player.active
+        bench_index = player.bench.index(new_active)
+        if old_active is not None:
+            old_active.clear_conditions_and_effects()
+            player.bench[bench_index] = old_active
         else:
-            p.bench.pop(i)
-        p.active = new
-        self.log_(f"  P{p.index}: {new.name} becomes Active")
+            player.bench.pop(bench_index)
+        player.active = new_active
+        self.log_message(f"  P{player.index}: {new_active.name} becomes Active")
 
-    def can_use_power(self, p: PlayerState, slot: PokemonSlot) -> bool:
-        return p.powers_locked_turn != self.turn and slot.rotation is None and not slot.poisoned and not slot.burned
+    def can_use_power(self, player: PlayerState, slot: PokemonSlot) -> bool:
+        return player.powers_locked_turn != self.turn and slot.rotation is None and not slot.poisoned and not slot.burned
 
     def is_protected(self, target: PokemonSlot, ignore_effects: bool = False) -> bool:
         return not ignore_effects and target.protected_turn == self.turn
 
-    # ------------------------------------------------------------------ choices
+    # ------------------------------------------------------------------ choices (generators: use with `yield from`)
 
     def ask(self, player: int, kind: str, options: list[Option], prompt: str = ""):
+        """Yield a Decision and return the chosen Option."""
         if not options:
             raise RuntimeError(f"decision {kind} without options")
         choice = yield Decision(player, kind, prompt, tuple(options))
@@ -265,150 +274,170 @@ class Game:
 
     def choose_card(self, player: int, cards: list[Card], prompt: str, *, allow_none=False, none_label="None", kind="choose_card"):
         """Pick one card among `cards`; identical cards are one option. Returns the Card or None."""
-        opts, seen = [], set()
-        for c in cards:
-            if c.name not in seen:
-                seen.add(c.name)
-                opts.append(Option("card", c.name, c.name, value=c))
-        if allow_none or not opts:
-            opts.append(Option("skip", none_label))
-        opt = yield from self.ask(player, kind, opts, prompt)
-        return opt.value
+        options = [Option("card", card.name, card.name, value=card) for card in first_of_each_name(cards)]
+        if allow_none or not options:
+            options.append(Option("skip", none_label))
+        choice = yield from self.ask(player, kind, options, prompt)
+        return choice.value
 
     def choose_slot(self, player: int, slots: list[PokemonSlot], prompt: str, *, allow_none=False, none_label="Skip", kind="choose_target"):
-        opts = []
-        for s in slots:
-            o, i = self.pos(s)
-            where = "Active" if i == 0 else f"Bench {i}"
-            opts.append(Option("target", f"{s.name} (P{o} {where})", s.name, (o, i), s))
+        """Pick one Pokémon in play among `slots`. Returns the PokemonSlot or None."""
+        options = []
+        for slot in slots:
+            owner, position = self.position(slot)
+            where = "Active" if position == 0 else f"Bench {position}"
+            options.append(Option("target", f"{slot.name} (P{owner} {where})", slot.name, (owner, position), slot))
         if allow_none:
-            opts.append(Option("skip", none_label))
-        opt = yield from self.ask(player, kind, opts, prompt)
-        return opt.value
+            options.append(Option("skip", none_label))
+        choice = yield from self.ask(player, kind, options, prompt)
+        return choice.value
 
     def choose_count(self, player: int, maximum: int, prompt: str, minimum: int = 0):
-        opts = [Option("count", str(k), value=k) for k in range(minimum, maximum + 1)]
-        opt = yield from self.ask(player, "choose_count", opts, prompt)
-        return opt.value
+        options = [Option("count", str(count), value=count) for count in range(minimum, maximum + 1)]
+        choice = yield from self.ask(player, "choose_count", options, prompt)
+        return choice.value
 
-    def ask_use(self, player: int, what: str, kind: str = "use_power"):
-        opt = yield from self.ask(player, kind, [Option("use", f"Use {what}"), Option("skip", f"Don't use {what}")], f"Use {what}?")
-        return opt.kind == "use"
+    def ask_use_power(self, player: int, power_name: str):
+        """Ask whether to use an optional Poké-Power. Returns True to use it."""
+        options = [Option("use", f"Use {power_name}"), Option("skip", f"Don't use {power_name}")]
+        choice = yield from self.ask(player, "use_power", options, f"Use {power_name}?")
+        return choice.kind == "use"
 
-    def search_deck(self, p: PlayerState, pred: Callable[[Card], bool], up_to: int, prompt: str):
-        """Search the deck for up to `up_to` cards matching `pred` (may fail to find), then shuffle."""
+    def search_deck(self, player: PlayerState, matches: Callable[[Card], bool], up_to: int, prompt: str):
+        """Search the deck for up to `up_to` cards matching `matches` (may fail to find), then shuffle."""
         found: list[Card] = []
         for _ in range(up_to):
-            cands = [c for c in p.deck if pred(c)]
-            c = yield from self.choose_card(p.index, cands, prompt, allow_none=True, none_label="Stop searching", kind="search")
-            if c is None:
+            candidates = [card for card in player.deck if matches(card)]
+            card = yield from self.choose_card(player.index, candidates, prompt, allow_none=True, none_label="Stop searching", kind="search")
+            if card is None:
                 break
-            p.deck.remove(c)
-            found.append(c)
-            self.limbo.append(c)
-        for c in found:
-            self.limbo.remove(c)
-        self.shuffle(p)
+            player.deck.remove(card)
+            found.append(card)
+            self.limbo.append(card)
+        for card in found:
+            self.limbo.remove(card)
+        self.shuffle(player)
         if found:
-            self.log_(f"  P{p.index} finds {', '.join(c.name for c in found)}")
+            self.log_message(f"  P{player.index} finds {', '.join(card.name for card in found)}")
         return found
 
-    def discard_from_hand(self, p: PlayerState, prompt: str = "Discard a card from your hand"):
-        c = yield from self.choose_card(p.index, list(p.hand), prompt, kind="discard")
-        p.hand.remove(c)
-        p.discard.append(c)
-        self.log_(f"  P{p.index} discards {c.name}")
-        return c
+    def discard_from_hand(self, player: PlayerState, prompt: str = "Discard a card from your hand"):
+        card = yield from self.choose_card(player.index, list(player.hand), prompt, kind="discard")
+        player.hand.remove(card)
+        player.discard.append(card)
+        self.log_message(f"  P{player.index} discards {card.name}")
+        return card
+
+    def discard_attached_energy(self, player: PlayerState, slot: PokemonSlot, candidates: list[Card], prompt: str):
+        """The player discards one of the `candidates` attached to `slot`. Returns the discarded card."""
+        energy = yield from self.choose_card(player.index, candidates, prompt, kind="discard_energy")
+        slot.energies.remove(energy)
+        player.discard.append(energy)
+        return energy
+
+    def promote_new_active(self, player: PlayerState):
+        """The player chooses a Benched Pokémon to become their new Active Pokémon."""
+        new_active = yield from self.choose_slot(player.index, list(player.bench), "Choose your new Active Pokémon", kind="promote")
+        self.switch(player, new_active)
 
     # ------------------------------------------------------------------ actions on Pokémon
 
-    def put_on_bench(self, p: PlayerState, card: Card, *, from_hand: bool):
+    def put_on_bench(self, player: PlayerState, card: Card, *, from_hand: bool):
         slot = PokemonSlot([card], turn_played=self.turn)
-        p.bench.append(slot)
-        self.log_(f"  P{p.index} benches {card.name}")
-        hook = registry.ON_BENCH_FROM_HAND.get(card.name)
-        if from_hand and hook and self.can_use_power(p, slot):
-            yield from _run_hook(hook(self, p, slot))
+        player.bench.append(slot)
+        self.log_message(f"  P{player.index} benches {card.name}")
+        power = registry.ON_BENCH_FROM_HAND.get(card.name)
+        if from_hand and power and self.can_use_power(player, slot):
+            yield from _run_effect(power(self, player, slot))
         return slot
 
-    def evolve(self, p: PlayerState, card: Card, slot: PokemonSlot, *, from_hand: bool = True):
-        self.log_(f"  P{p.index} evolves {slot.name} into {card.name}")
+    def evolve(self, player: PlayerState, card: Card, slot: PokemonSlot, *, from_hand: bool = True):
+        self.log_message(f"  P{player.index} evolves {slot.name} into {card.name}")
         slot.stack.append(card)
         slot.turn_evolved = self.turn
         slot.clear_conditions_and_effects()
-        hook = registry.ON_EVOLVE_FROM_HAND.get(card.name)
-        if from_hand and hook and self.can_use_power(p, slot):
-            yield from _run_hook(hook(self, p, slot))
+        power = registry.ON_EVOLVE_FROM_HAND.get(card.name)
+        if from_hand and power and self.can_use_power(player, slot):
+            yield from _run_effect(power(self, player, slot))
 
-    def attach_energy(self, p: PlayerState, card: Card, slot: PokemonSlot):
-        if card.name == "Holon's Castform":
+    def attach_energy(self, player: PlayerState, card: Card, slot: PokemonSlot):
+        if card.name == "Holon's Castform":  # attaching it returns an Energy card from that Pokémon to the hand
             self.limbo.append(card)
-            back = yield from self.choose_card(p.index, list(slot.energies), "Holon's Castform: return an Energy card to your hand", kind="choose_card")
+            returned = yield from self.choose_card(player.index, list(slot.energies), "Holon's Castform: return an Energy card to your hand", kind="choose_card")
             self.limbo.remove(card)
-            slot.energies.remove(back)
-            p.hand.append(back)
-            self.log_(f"  {back.name} returns to P{p.index}'s hand")
+            slot.energies.remove(returned)
+            player.hand.append(returned)
+            self.log_message(f"  {returned.name} returns to P{player.index}'s hand")
         slot.energies.append(card)
-        self.log_(f"  P{p.index} attaches {card.name} to {slot.name}")
+        self.log_message(f"  P{player.index} attaches {card.name} to {slot.name}")
 
     def attack_damage(self, attacker: PokemonSlot, target: PokemonSlot, amount: int, *, ignore_resistance=False, ignore_effects=False) -> int:
         """Damage done by an attack. Weakness and Resistance only apply to the Active Pokémon."""
         if amount <= 0:
             return 0
         if self.is_protected(target, ignore_effects):
-            self.log_(f"  effects on {target.name} are prevented")
+            self.log_message(f"  effects on {target.name} are prevented")
             return 0
         owner = self.players[target.owner]
         if target is owner.active:
-            t = attacker.defn.type
-            if target.defn.weakness == t:
+            attacker_type = attacker.definition.type
+            if target.definition.weakness == attacker_type:
                 amount *= 2
-            if not ignore_resistance and target.defn.resistance == t:
-                amount -= target.defn.resistance_value
+            if not ignore_resistance and target.definition.resistance == attacker_type:
+                amount -= target.definition.resistance_value
         amount = max(0, amount)
         target.damage += amount
-        self.log_(f"  {amount} damage to {target.name} ({target.hp_left}/{target.defn.hp} HP left)")
+        self.log_message(f"  {amount} damage to {target.name} ({target.hp_left}/{target.definition.hp} HP left)")
         return amount
 
     # ------------------------------------------------------------------ setup
 
     def _setup(self):
-        for p in self.players:
-            self.shuffle(p)
-            self.draw(p, HAND_SIZE)
-        for p in self.players:
-            while not any(c.defn.is_basic_pokemon for c in p.hand):
-                p.mulligans += 1
-                self.log_(f"P{p.index} mulligans")
-                p.deck.extend(p.hand)
-                p.hand.clear()
-                self.shuffle(p)
-                self.draw(p, HAND_SIZE)
-        for p in self.players:
-            n = self.opponent(p).mulligans
-            if n:
-                k = yield from self.choose_count(p.index, n, f"Opponent mulliganed {n} time(s): draw how many extra cards?")
-                self.draw(p, k)
-        for p in self.players:
-            basics = [c for c in p.hand if c.defn.is_basic_pokemon]
-            c = yield from self.choose_card(p.index, basics, "Choose your Active Pokémon", kind="setup_active")
-            p.hand.remove(c)
-            p.active = PokemonSlot([c], turn_played=0)
-            while len(p.bench) < BENCH_SIZE:
-                basics = [c for c in p.hand if c.defn.is_basic_pokemon]
-                if not basics:
-                    break
-                c = yield from self.choose_card(p.index, basics, "Put a Basic Pokémon on your Bench", allow_none=True, none_label="Done", kind="setup_bench")
-                if c is None:
-                    break
-                p.hand.remove(c)
-                p.bench.append(PokemonSlot([c], turn_played=0))
-        for p in self.players:
-            p.prizes = [p.deck.pop() for _ in range(PRIZES)]
+        for player in self.players:
+            self.shuffle(player)
+            self.draw(player, HAND_SIZE)
+        for player in self.players:
+            while not any(card.definition.is_basic_pokemon for card in player.hand):
+                player.mulligans += 1
+                self.log_message(f"P{player.index} mulligans")
+                player.deck.extend(player.hand)
+                player.hand.clear()
+                self.shuffle(player)
+                self.draw(player, HAND_SIZE)
+        for player in self.players:
+            opponent_mulligans = self.opponent(player).mulligans
+            if opponent_mulligans:
+                extra = yield from self.choose_count(
+                    player.index, opponent_mulligans, f"Opponent mulliganed {opponent_mulligans} time(s): draw how many extra cards?"
+                )
+                self.draw(player, extra)
+        for player in self.players:
+            yield from self._place_starting_pokemon(player)
+        for player in self.players:
+            player.prizes = [player.deck.pop() for _ in range(PRIZES)]
         self.first_player = 0 if self.rng.random() < 0.5 else 1
         self.current = self.first_player
         self.phase = "play"
-        self.log_(f"P{self.first_player} goes first")
+        self.log_message(f"P{self.first_player} goes first")
+
+    def _place_starting_pokemon(self, player: PlayerState):
+        """Choose the Active Pokémon, then any number of Benched Basic Pokémon."""
+
+        def basics_in_hand():
+            return [card for card in player.hand if card.definition.is_basic_pokemon]
+
+        card = yield from self.choose_card(player.index, basics_in_hand(), "Choose your Active Pokémon", kind="setup_active")
+        player.hand.remove(card)
+        player.active = PokemonSlot([card], turn_played=0)
+        while len(player.bench) < BENCH_SIZE:
+            basics = basics_in_hand()
+            if not basics:
+                break
+            card = yield from self.choose_card(player.index, basics, "Put a Basic Pokémon on your Bench", allow_none=True, none_label="Done", kind="setup_bench")
+            if card is None:
+                break
+            player.hand.remove(card)
+            player.bench.append(PokemonSlot([card], turn_played=0))
 
     # ------------------------------------------------------------------ turn structure
 
@@ -420,203 +449,216 @@ class Game:
 
     def _take_turn(self, draw: bool):
         self.turn += 1
-        p = self.me
+        player = self.current_player
         if self.turn > self.max_turns:
             raise GameOver(None, "turn limit")
-        p.energy_attached = p.supporter_played = p.stadium_played = p.retreated = False
-        self.log_(f"--- Turn {self.turn}: P{p.index} ---")
+        player.energy_attached = player.supporter_played = player.stadium_played = player.retreated = False
+        self.log_message(f"--- Turn {self.turn}: P{player.index} ---")
         if draw:
-            if not p.deck:
-                raise GameOver(1 - p.index, "deck out")
-            self.draw(p, 1)
+            if not player.deck:
+                raise GameOver(1 - player.index, "deck out")
+            self.draw(player, 1)
         while True:
-            opt = yield from self.ask(p.index, "main", self.main_options(p), "Choose an action")
-            if opt.kind == "end_turn":
-                self.log_(f"  P{p.index} ends the turn")
+            option = yield from self.ask(player.index, "main", self.main_options(player), "Choose an action")
+            if option.kind == "end_turn":
+                self.log_message(f"  P{player.index} ends the turn")
                 break
-            if opt.kind == "attack":
-                yield from self._do_attack(p, *opt.value)
+            if option.kind == "attack":
+                yield from self._do_attack(player, *option.value)
                 break
-            yield from getattr(self, f"_do_{opt.kind}")(p, opt)
-            yield from self._check_kos()
-        p.discard.extend(p.supporter_zone)
-        p.supporter_zone.clear()
+            yield from getattr(self, f"_do_{option.kind}")(player, option)
+            yield from self._check_knock_outs()
+        player.discard.extend(player.supporter_zone)
+        player.supporter_zone.clear()
         yield from self._checkup()
         self.current = 1 - self.current
 
-    def main_options(self, p: PlayerState) -> list[Option]:
-        opts: list[Option] = []
-        first_turn_of_game = self.turn == 1
+    def main_options(self, player: PlayerState) -> list[Option]:
+        """Every legal main-phase action: cards from the hand, then retreat, attacks, end turn."""
+        options: list[Option] = []
+        for card in first_of_each_name(player.hand):
+            options.extend(self._hand_card_options(player, card))
+        options.extend(self._active_pokemon_options(player))
+        options.append(Option("end_turn", "End turn"))
+        return options
+
+    def _hand_card_options(self, player: PlayerState, card: Card) -> list[Option]:
+        card_def = card.definition
+        options: list[Option] = []
+        if card_def.is_basic_pokemon and len(player.bench) < self.bench_limit():
+            options.append(Option("play_basic", f"Bench {card_def.name}", card_def.name))
         players_first_turn = self.turn <= 2
-        seen: set[str] = set()
-        for c in p.hand:
-            d = c.defn
-            if d.name in seen:
-                continue
-            seen.add(d.name)
-            if d.is_basic_pokemon and len(p.bench) < self.bench_limit():
-                opts.append(Option("play_basic", f"Bench {d.name}", d.name))
-            if d.is_evolution and not players_first_turn:
-                for s in p.in_play():
-                    if s.name == d.evolves_from and s.turn_played < self.turn and s.turn_evolved < self.turn:
-                        opts.append(Option("evolve", f"Evolve {s.name} into {d.name}", d.name, self.pos(s), s))
-            if not p.energy_attached and (d.is_energy or d.name in POKEMON_AS_ENERGY):
-                for s in p.in_play():
-                    if d.name == "Holon's Castform" and not s.energies:
-                        continue
-                    opts.append(Option("attach", f"Attach {d.name} to {s.name}", d.name, self.pos(s), s))
-            if d.is_trainer and not first_turn_of_game:
-                if d.is_supporter and p.supporter_played:
-                    continue
-                if d.is_stadium and (p.stadium_played or (self.stadium is not None and self.stadium.name == d.name)):
-                    continue
-                if registry.TRAINERS[d.name].playable(self, p, c):
-                    opts.append(Option("play_trainer", f"Play {d.name}", d.name))
-        a = p.active
-        if a is not None:
-            can_move = a.rotation not in ("asleep", "paralyzed")
-            if can_move and p.bench and not p.retreated and len(units(a)) >= a.defn.retreat:
-                for s in p.bench:
-                    opts.append(Option("retreat", f"Retreat {a.name} for {s.name}", s.name, self.pos(s), s))
-            if can_move:
-                for src, atk in self.available_attacks(a):
-                    if can_pay(units(a), self.attack_cost(p, a, src, atk)):
-                        label = atk.name if src is a.defn else f"{atk.name} (from {src.name})"
-                        opts.append(Option("attack", label, src.name, value=(src, atk)))
-        opts.append(Option("end_turn", "End turn"))
-        return opts
+        if card_def.is_evolution and not players_first_turn:
+            for slot in player.in_play():
+                if slot.name == card_def.evolves_from and slot.turn_played < self.turn and slot.turn_evolved < self.turn:
+                    options.append(Option("evolve", f"Evolve {slot.name} into {card_def.name}", card_def.name, self.position(slot), slot))
+        if not player.energy_attached and can_attach_as_energy(card_def):
+            for slot in player.in_play():
+                if card_def.name == "Holon's Castform" and not slot.energies:
+                    continue  # it must return an Energy card already attached
+                options.append(Option("attach", f"Attach {card_def.name} to {slot.name}", card_def.name, self.position(slot), slot))
+        if card_def.is_trainer and self._can_play_trainer(player, card):
+            options.append(Option("play_trainer", f"Play {card_def.name}", card_def.name))
+        return options
+
+    def _can_play_trainer(self, player: PlayerState, card: Card) -> bool:
+        card_def = card.definition
+        if self.turn == 1:  # the first player can't play Trainers on the first turn of the game
+            return False
+        if card_def.is_supporter and player.supporter_played:
+            return False
+        if card_def.is_stadium and (player.stadium_played or (self.stadium is not None and self.stadium.name == card_def.name)):
+            return False
+        return registry.TRAINERS[card_def.name].playable(self, player, card)
+
+    def _active_pokemon_options(self, player: PlayerState) -> list[Option]:
+        active = player.active
+        if active is None or active.rotation in ("asleep", "paralyzed"):
+            return []
+        options: list[Option] = []
+        if player.bench and not player.retreated and len(slot_energy_units(active)) >= active.definition.retreat:
+            for slot in player.bench:
+                options.append(Option("retreat", f"Retreat {active.name} for {slot.name}", slot.name, self.position(slot), slot))
+        for source, attack in self.available_attacks(active):
+            if can_pay(slot_energy_units(active), self.attack_cost(player, active, source, attack)):
+                label = attack.name if source is active.definition else f"{attack.name} (from {source.name})"
+                options.append(Option("attack", label, source.name, value=(source, attack)))
+        return options
 
     def available_attacks(self, slot: PokemonSlot) -> list[tuple[CardDef, AttackDef]]:
-        sources = [slot.defn]
-        if slot.defn.body == "Versatile":  # Mew ex: attacks of every Pokémon in play, both sides
-            for pl in self.players:
-                for s in pl.in_play():
-                    if s.defn not in sources:
-                        sources.append(s.defn)
-        return [(d, atk) for d in sources for atk in d.attacks]
+        """(card the attack is printed on, attack) pairs this Pokémon may use, ignoring energy."""
+        sources = [slot.definition]
+        if slot.definition.body == "Versatile":  # Mew ex: attacks of every Pokémon in play, both sides
+            for player in self.players:
+                for pokemon in player.in_play():
+                    if pokemon.definition not in sources:
+                        sources.append(pokemon.definition)
+        return [(source, attack) for source in sources for attack in source.attacks]
 
-    def attack_cost(self, p: PlayerState, slot: PokemonSlot, src: CardDef, atk: AttackDef) -> list[str]:
-        cost = list(atk.cost)
-        if src is not slot.defn:  # a copied attack gets no discount from the original's Poké-Body
+    def attack_cost(self, player: PlayerState, slot: PokemonSlot, source: CardDef, attack: AttackDef) -> list[str]:
+        """Energy cost after the attacker's cost-reducing Poké-Bodies (Rage Aura, Star Light)."""
+        cost = list(attack.cost)
+        if source is not slot.definition:  # a copied attack gets no discount from the original's Poké-Body
             return cost
-        opp = self.opponent(p)
-        if slot.defn.body == "Rage Aura" and len(p.prizes) > len(opp.prizes):
-            cost = [c for c in cost if c != "C"]
-        if slot.defn.body == "Star Light" and any(s.defn.is_ex or s.defn.stage == 2 for s in opp.in_play()):
+        opponent = self.opponent(player)
+        if slot.definition.body == "Rage Aura" and len(player.prizes) > len(opponent.prizes):
+            cost = [energy_type for energy_type in cost if energy_type != "C"]
+        if slot.definition.body == "Star Light" and any(
+            pokemon.definition.is_ex or pokemon.definition.stage == 2 for pokemon in opponent.in_play()
+        ):
             if "C" in cost:
                 cost.remove("C")
         return cost
 
-    # ------------------------------------------------------------------ main-phase actions
+    # ------------------------------------------------------------------ main-phase actions (dispatched on Option.kind)
 
-    def _do_play_basic(self, p: PlayerState, opt: Option):
-        card = self.take(p.hand, opt.card)
-        yield from self.put_on_bench(p, card, from_hand=True)
+    def _do_play_basic(self, player: PlayerState, option: Option):
+        card = self.take_card(player.hand, option.card)
+        yield from self.put_on_bench(player, card, from_hand=True)
 
-    def _do_evolve(self, p: PlayerState, opt: Option):
-        card = self.take(p.hand, opt.card)
-        yield from self.evolve(p, card, opt.value, from_hand=True)
+    def _do_evolve(self, player: PlayerState, option: Option):
+        card = self.take_card(player.hand, option.card)
+        yield from self.evolve(player, card, option.value, from_hand=True)
 
-    def _do_attach(self, p: PlayerState, opt: Option):
-        card = self.take(p.hand, opt.card)
-        p.energy_attached = True
-        yield from self.attach_energy(p, card, opt.value)
+    def _do_attach(self, player: PlayerState, option: Option):
+        card = self.take_card(player.hand, option.card)
+        player.energy_attached = True
+        yield from self.attach_energy(player, card, option.value)
 
-    def _do_play_trainer(self, p: PlayerState, opt: Option):
-        card = self.take(p.hand, opt.card)
-        d = card.defn
-        impl = registry.TRAINERS[d.name]
-        self.log_(f"  P{p.index} plays {d.name}")
-        if d.is_supporter:
-            p.supporter_played = True
-            p.supporter_zone.append(card)
-            yield from _run_hook(impl.play(self, p, card))
-        elif d.is_stadium:
-            p.stadium_played = True
+    def _do_play_trainer(self, player: PlayerState, option: Option):
+        card = self.take_card(player.hand, option.card)
+        card_def = card.definition
+        effect = registry.TRAINERS[card_def.name]
+        self.log_message(f"  P{player.index} plays {card_def.name}")
+        if card_def.is_supporter:
+            player.supporter_played = True
+            player.supporter_zone.append(card)
+            yield from _run_effect(effect.play(self, player, card))
+        elif card_def.is_stadium:
+            player.stadium_played = True
             if self.stadium is not None:
                 self.players[self.stadium.owner].discard.append(self.stadium)
             self.stadium = card
-            yield from _run_hook(impl.play(self, p, card))
+            yield from _run_effect(effect.play(self, player, card))
         else:
             self.limbo.append(card)
-            yield from _run_hook(impl.play(self, p, card))
+            yield from _run_effect(effect.play(self, player, card))
             self.limbo.remove(card)
-            p.discard.append(card)
+            player.discard.append(card)
 
-    def _do_retreat(self, p: PlayerState, opt: Option):
-        a = p.active
-        p.retreated = True
-        paid, cost = 0, a.defn.retreat
+    def _do_retreat(self, player: PlayerState, option: Option):
+        active = player.active
+        player.retreated = True
+        paid, cost = 0, active.definition.retreat
         while paid < cost:
-            e = yield from self.choose_card(p.index, list(a.energies), f"Retreat: discard Energy ({paid}/{cost} paid)", kind="discard_energy")
-            paid += len(card_units(e, a))
-            a.energies.remove(e)
-            p.discard.append(e)
-        self.log_(f"  P{p.index} retreats {a.name}")
-        self.switch(p, opt.value)
+            energy = yield from self.discard_attached_energy(
+                player, active, list(active.energies), f"Retreat: discard Energy ({paid}/{cost} paid)"
+            )
+            paid += len(card_energy_units(energy, active))
+        self.log_message(f"  P{player.index} retreats {active.name}")
+        self.switch(player, option.value)
 
-    def _do_attack(self, p: PlayerState, src: CardDef, atk: AttackDef):
-        a = p.active
-        opp = self.opponent(p)
-        self.log_(f"  P{p.index}'s {a.name} uses {atk.name}" + ("" if src is a.defn else f" (copied from {src.name})"))
-        if a.confused and not self.flip("Confusion"):
-            a.damage += 30
-            self.log_(f"  {a.name} hurts itself (30)")
+    def _do_attack(self, player: PlayerState, source: CardDef, attack: AttackDef):
+        attacker = player.active
+        opponent = self.opponent(player)
+        copied = "" if source is attacker.definition else f" (copied from {source.name})"
+        self.log_message(f"  P{player.index}'s {attacker.name} uses {attack.name}{copied}")
+        if attacker.confused and not self.flip("Confusion"):
+            attacker.damage += 30
+            self.log_message(f"  {attacker.name} hurts itself (30)")
         else:
-            ctx = AttackCtx(self, p, opp, a, opp.active, atk, src)
-            impl = registry.ATTACKS.get((src.name, atk.name))
-            if impl is None:
-                ctx.damage(ctx.defender, atk.damage)
+            attack_context = AttackContext(self, player, opponent, attacker, opponent.active, attack, source)
+            effect = registry.ATTACKS.get((source.name, attack.name))
+            if effect is None:
+                attack_context.damage(attack_context.defender, attack.damage)
             else:
-                yield from _run_hook(impl(ctx))
-        yield from self._check_kos()
+                yield from _run_effect(effect(attack_context))
+        yield from self._check_knock_outs()
 
     # ------------------------------------------------------------------ Knock Outs, checkup, winning
 
-    def _check_kos(self):
-        knocked = [s for pl in self.players for s in pl.in_play() if s.damage >= s.defn.hp]
-        for s in knocked:
-            taker = self.players[1 - s.owner]
-            n = min(s.defn.prize_value, len(taker.prizes))
-            self.log_(f"  {s.name} (P{s.owner}) is Knocked Out; P{taker.index} takes {n} prize(s)")
-            self.discard_slot(s)
-            for _ in range(n):
+    def _check_knock_outs(self):
+        knocked_out = [slot for player in self.players for slot in player.in_play() if slot.damage >= slot.definition.hp]
+        for slot in knocked_out:
+            taker = self.players[1 - slot.owner]
+            prize_count = min(slot.definition.prize_value, len(taker.prizes))
+            self.log_message(f"  {slot.name} (P{slot.owner}) is Knocked Out; P{taker.index} takes {prize_count} prize(s)")
+            self.discard_slot(slot)
+            for _ in range(prize_count):
                 taker.hand.append(taker.prizes.pop())
         self._check_win()
-        order = [self.players[1 - self.current], self.me]
-        for pl in order:
-            if pl.active is None and pl.bench:
-                s = yield from self.choose_slot(pl.index, list(pl.bench), "Choose your new Active Pokémon", kind="promote")
-                self.switch(pl, s)
+        for player in (self.players[1 - self.current], self.current_player):  # the opponent promotes first
+            if player.active is None and player.bench:
+                yield from self.promote_new_active(player)
 
     def _check_win(self) -> None:
         if self.phase != "play":
             return
-        conds = [0, 0]
-        for pl in self.players:
-            if not pl.prizes:
-                conds[pl.index] += 1
-            if not self.opponent(pl).has_pokemon_in_play():
-                conds[pl.index] += 1
-        if conds[0] == conds[1] == 0:
+        conditions_met = [0, 0]
+        for player in self.players:
+            if not player.prizes:
+                conditions_met[player.index] += 1
+            if not self.opponent(player).has_pokemon_in_play():
+                conditions_met[player.index] += 1
+        if conditions_met[0] == conditions_met[1] == 0:
             return
-        if conds[0] == conds[1]:
+        if conditions_met[0] == conditions_met[1]:
             raise GameOver(None, "simultaneous win (Sudden Death not simulated)")
-        winner = 0 if conds[0] > conds[1] else 1
+        winner = 0 if conditions_met[0] > conditions_met[1] else 1
         reason = "all prizes taken" if not self.players[winner].prizes else "no Pokémon left"
         raise GameOver(winner, reason)
 
     def _checkup(self):
-        for pl in (self.me, self.opponent(self.me)):
-            s = pl.active
-            if s is None:
+        for player in (self.current_player, self.opponent(self.current_player)):
+            active = player.active
+            if active is None:
                 continue
-            if s.poisoned:
-                s.damage += 10
-            if s.burned and not self.flip("Burn"):
-                s.damage += 20
-            if s.asleep and self.flip("Asleep"):
-                s.rotation = None
-            if s.paralyzed and pl.index == self.current:  # Paralysis ends after its owner's turn
-                s.rotation = None
-        yield from self._check_kos()
+            if active.poisoned:
+                active.damage += 10
+            if active.burned and not self.flip("Burn"):
+                active.damage += 20
+            if active.asleep and self.flip("Asleep"):
+                active.rotation = None
+            if active.paralyzed and player.index == self.current:  # Paralysis ends after its owner's turn
+                active.rotation = None
+        yield from self._check_knock_outs()
