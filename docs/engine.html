@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moteur ptcg-rl</title>
+<style>
+  :root {
+    --bg: #f7f6f2;
+    --surface: #ffffff;
+    --surface-2: #f0eee8;
+    --text: #1d1c1a;
+    --muted: #66635c;
+    --border: #dedad1;
+    --accent: #c2410c;
+    --accent-soft: #fde7da;
+    --blue: #1d4ed8;
+    --blue-soft: #dce6fd;
+    --green: #15803d;
+    --green-soft: #d9f2e1;
+    --yellow: #a16207;
+    --yellow-soft: #fbf0cf;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161513; --surface: #201f1c; --surface-2: #2a2925; --text: #eeece6; --muted: #a29e94;
+      --border: #3a3832; --accent: #fb923c; --accent-soft: #3d2416; --blue: #93b4fd; --blue-soft: #1c2742;
+      --green: #6ad48f; --green-soft: #15301f; --yellow: #f0c75e; --yellow-soft: #352b12;
+      --shadow: 0 1px 2px rgba(0,0,0,.3);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161513; --surface: #201f1c; --surface-2: #2a2925; --text: #eeece6; --muted: #a29e94;
+    --border: #3a3832; --accent: #fb923c; --accent-soft: #3d2416; --blue: #93b4fd; --blue-soft: #1c2742;
+    --green: #6ad48f; --green-soft: #15301f; --yellow: #f0c75e; --yellow-soft: #352b12;
+    --shadow: 0 1px 2px rgba(0,0,0,.3);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 16px 96px; }
+  header { margin-bottom: 40px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.15; margin: 8px 0 12px; letter-spacing: -.02em; }
+  .lede { font-size: 19px; color: var(--muted); margin: 0; max-width: 680px; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  nav.toc a { font-size: 13px; color: var(--text); text-decoration: none; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+  nav.toc a:hover { border-color: var(--accent); }
+  section { margin-top: 64px; }
+  h2 { font-size: 26px; letter-spacing: -.01em; margin: 0 0 6px; display: flex; align-items: baseline; gap: 12px; }
+  h2 .n { color: var(--accent); font-variant-numeric: tabular-nums; font-size: 18px; }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p { margin: 12px 0; }
+  .muted { color: var(--muted); }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .grid { display: grid; gap: 14px; }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); }
+  .card h4 { margin: 0 0 4px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .icon { font-size: 22px; line-height: 1; margin-bottom: 10px; display: block; }
+  figure { margin: 24px 0; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; text-align: center; }
+  svg { display: block; width: 100%; height: auto; }
+  .svg-text { fill: var(--text); font: 600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .svg-small { fill: var(--muted); font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+  .callout p { margin: 4px 0; }
+
+  /* decision mock */
+  .decision { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); max-width: 520px; margin: 24px auto; }
+  .decision .head { padding: 12px 16px; background: var(--blue-soft); color: var(--blue); font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; }
+  .decision ol { list-style: none; margin: 0; padding: 6px; counter-reset: opt; }
+  .decision li { counter-increment: opt; display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; font-size: 15px; }
+  .decision li::before { content: counter(opt, decimal); counter-increment: none; font: 600 12px ui-monospace, Menlo, monospace; color: var(--muted); background: var(--surface-2); border-radius: 6px; min-width: 26px; text-align: center; padding: 3px 0; }
+  .decision li:nth-child(1)::before { content: "0"; } .decision li:nth-child(2)::before { content: "1"; } .decision li:nth-child(3)::before { content: "2"; }
+  .decision li:nth-child(4)::before { content: "3"; } .decision li:nth-child(5)::before { content: "4"; } .decision li:nth-child(6)::before { content: "5"; }
+  .decision li.picked { background: var(--accent-soft); }
+  .tag { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-left: auto; }
+
+  /* players */
+  .players { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .player { text-align: center; }
+  .player .phase { display: inline-block; font-size: 12px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 1px 8px; margin-top: 6px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .chip { font-size: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+
+  /* game flow */
+  .flow { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+  .step { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; position: relative; }
+  .step b { display: block; }
+  .step span { color: var(--muted); font-size: 14px; }
+  .q { position: absolute; top: 10px; right: 12px; background: var(--blue-soft); color: var(--blue); font-weight: 700; font-size: 12px; border-radius: 999px; padding: 1px 8px; }
+  .down { text-align: center; color: var(--muted); font-size: 18px; line-height: 1; }
+  .turn { border: 2px dashed var(--accent); border-radius: 16px; padding: 30px 14px 14px; position: relative; }
+  .turn-label { position: absolute; top: -12px; left: 16px; background: var(--bg); color: var(--accent); font-weight: 700; font-size: 14px; padding: 0 8px; }
+  .turn-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .loop { text-align: center; color: var(--accent); font-weight: 600; font-size: 14px; margin-top: 12px; }
+  .end { background: var(--green-soft); border-color: transparent; }
+  .end b { color: var(--green); }
+
+  /* boards */
+  .board { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .board h4 { margin: 0 0 10px; font-size: 15px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+  .row .lbl { font-size: 12px; color: var(--muted); width: 100%; }
+  .c { font-size: 12px; border-radius: 6px; padding: 6px 8px; background: var(--yellow-soft); color: var(--text); border: 1px solid var(--border); white-space: nowrap; }
+  .c.back { background: repeating-linear-gradient(45deg, var(--blue-soft), var(--blue-soft) 4px, var(--surface-2) 4px, var(--surface-2) 8px); color: transparent; width: 34px; }
+  .count { font-size: 13px; color: var(--muted); }
+
+  /* hooks */
+  .hooks { display: grid; gap: 10px; }
+  .hook { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+  .hook .when { background: var(--blue-soft); color: var(--blue); border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 600; }
+  .hook .arrow { color: var(--muted); }
+  .hook .who { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+  @media (max-width: 560px) { .hook { grid-template-columns: 1fr; } .hook .arrow { display: none; } }
+
+  .story { counter-reset: s; list-style: none; padding: 0; margin: 16px 0; }
+  .story li { counter-increment: s; position: relative; padding: 0 0 18px 44px; }
+  .story li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+  .story li::after { content: ""; position: absolute; left: 13px; top: 30px; bottom: 2px; width: 2px; background: var(--border); }
+  .story li:last-child::after { display: none; }
+
+  /* seed */
+  .seedrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin: 20px 0; }
+  .seed { background: var(--accent); color: #fff; font-weight: 700; border-radius: 8px; padding: 6px 12px; }
+  .ans { font: 600 13px ui-monospace, Menlo, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+  .eq { font-size: 22px; color: var(--muted); padding: 0 6px; }
+  .same { background: var(--green-soft); color: var(--green); font-weight: 600; border-radius: 8px; padding: 6px 12px; }
+
+  /* stats */
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .stat .v { font-size: 28px; font-weight: 700; letter-spacing: -.02em; }
+  .stat .k { color: var(--muted); font-size: 14px; }
+  ul.checks { list-style: none; padding: 0; }
+  ul.checks li { padding: 4px 0 4px 28px; position: relative; }
+  ul.checks li::before { content: "✓"; position: absolute; left: 4px; color: var(--green); font-weight: 700; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  td:first-child { white-space: nowrap; }
+  .tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  footer { margin-top: 64px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">ptcg-rl · documentation</div>
+  <h1>Le moteur de jeu</h1>
+  <p class="lede">Le programme qui fait jouer des parties de Pokémon JCC à une machine : ce qu'il fait, pourquoi il est construit ainsi, et comment on s'assure qu'il ne se trompe pas.</p>
+  <nav class="toc">
+    <a href="#pourquoi">Pourquoi</a><a href="#questions">Des questions</a><a href="#partie">Une partie</a>
+    <a href="#voir">Ce qu'on voit</a><a href="#cartes">Les cartes</a><a href="#hasard">Le hasard</a>
+    <a href="#juste">Fiabilité</a><a href="#apprendre">L'apprentissage</a><a href="#fichiers">Les fichiers</a>
+  </nav>
+</header>
+
+<!-- 1 -->
+<section id="pourquoi">
+  <h2><span class="n">01</span>Pourquoi un moteur ?</h2>
+  <p>Le but du projet est qu'un programme apprenne à bien jouer le deck <b>Destiny</b> (champion du monde 2007), en miroir. Un programme apprend en jouant, et il lui faut des <b>millions de parties</b>. Personne ne peut arbitrer autant de parties à la main.</p>
+  <p>Il faut donc un arbitre automatique qui connaît toutes les règles et toutes les cartes. C'est le moteur. Il ne décide jamais à la place d'un joueur : il arbitre. Il a trois rôles :</p>
+  <div class="grid g3">
+    <div class="card"><span class="icon">⚖️</span><h4>Arbitrer</h4><p>Appliquer les règles et les effets des cartes : dégâts, Faiblesse, KO, Récompenses, fin de partie.</p></div>
+    <div class="card"><span class="icon">📋</span><h4>Proposer</h4><p>À chaque instant, dire exactement quels coups sont permis, ni plus ni moins.</p></div>
+    <div class="card"><span class="icon">🙈</span><h4>Cacher</h4><p>Ne montrer à chaque joueur que ce qu'il a le droit de voir, comme autour d'une vraie table.</p></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="questions">
+  <h2><span class="n">02</span>L'idée centrale : le moteur pose des questions</h2>
+  <p>Toute la partie se résume à un dialogue. Le moteur avance tout seul jusqu'au moment où un joueur doit faire un choix. Il s'arrête alors et pose une <b>question</b> : qui doit choisir, et la liste des réponses possibles. Le joueur répond par un simple <b>numéro</b>, et le moteur reprend jusqu'à la question suivante.</p>
+  <figure>
+    <svg viewBox="0 0 640 250" role="img" aria-label="Le moteur envoie une question au joueur, qui renvoie un numéro d'option">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+      </defs>
+      <text x="320" y="20" text-anchor="middle" class="svg-text">Question</text>
+      <text x="320" y="40" text-anchor="middle" class="svg-small">« que fais-tu ? » + options 0, 1, 2…</text>
+      <path d="M200,100 C290,58 350,58 440,100" fill="none" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#ah)"/>
+      <rect x="10" y="75" width="190" height="100" rx="14" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+      <text x="105" y="120" text-anchor="middle" class="svg-text">Moteur</text>
+      <text x="105" y="142" text-anchor="middle" class="svg-small">règles + cartes</text>
+      <rect x="440" y="75" width="190" height="100" rx="14" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.5"/>
+      <text x="535" y="120" text-anchor="middle" class="svg-text">Joueur</text>
+      <text x="535" y="142" text-anchor="middle" class="svg-small">qui qu'il soit</text>
+      <path d="M440,150 C350,192 290,192 200,150" fill="none" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#ah)"/>
+      <text x="320" y="222" text-anchor="middle" class="svg-text">Réponse</text>
+      <text x="320" y="242" text-anchor="middle" class="svg-small">un numéro d'option, par ex. 2</text>
+    </svg>
+  </figure>
+  <p>Voici à quoi ressemble une vraie question, prise au milieu d'une partie :</p>
+  <div class="decision">
+    <div class="head"><span>Joueur 0 — choisis une action</span><span>tour 7</span></div>
+    <ol>
+      <li>Poser Absol ex sur le Banc</li>
+      <li>Évoluer Eevee en Jolteon ex</li>
+      <li class="picked">Attacher Lightning Energy à Eevee<span class="tag">choisi</span></li>
+      <li>Jouer Holon Mentor</li>
+      <li>Rear Kick <span class="muted">(attaque)</span></li>
+      <li>Fin du tour</li>
+    </ol>
+  </div>
+  <p>Les questions ne portent pas toutes sur l'action du tour. Le moteur interroge aussi un joueur pendant la résolution d'un effet :</p>
+  <div class="chips">
+    <span class="chip">Quel Pokémon viser ?</span><span class="chip">Quelle carte prendre dans le deck ?</span>
+    <span class="chip">Quelle carte défausser ?</span><span class="chip">Combien de cartes piocher ?</span>
+    <span class="chip">Utiliser ce Poké-Power ?</span><span class="chip">Quel Pokémon envoyer au front ?</span>
+  </div>
+  <p>Quand il n'y a qu'une seule réponse possible, le moteur la choisit lui-même et ne dérange personne.</p>
+
+  <h3>Pourquoi c'est la bonne idée : n'importe qui peut répondre</h3>
+  <p>Comme le joueur n'a qu'à choisir un numéro dans une liste, le moteur ne sait pas et n'a pas besoin de savoir qui répond. Les quatre types de joueurs prévus dans le projet se branchent tous de la même façon :</p>
+  <div class="players">
+    <div class="card player"><span class="icon">🧑</span><h4>Un humain</h4><p>via une interface</p><span class="phase">phase 3</span></div>
+    <div class="card player"><span class="icon">🎲</span><h4>Le hasard</h4><p>un numéro tiré au sort</p><span class="phase">phase 2</span></div>
+    <div class="card player"><span class="icon">📏</span><h4>Une heuristique</h4><p>des règles écrites à la main</p><span class="phase">phase 4</span></div>
+    <div class="card player"><span class="icon">🧠</span><h4>Un réseau de neurones</h4><p>qui apprend à choisir</p><span class="phase">phase 5</span></div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="partie">
+  <h2><span class="n">03</span>Une partie, du début à la fin</h2>
+  <p>Le moteur suit les règles officielles de 2007. Une partie se déroule ainsi. Les étapes marquées <span class="q" style="position:static">?</span> sont celles où il pose des questions.</p>
+  <div class="flow">
+    <div class="step"><span class="q">?</span><b>Mise en place</b><span>Mélange, 7 cartes en main, mulligan s'il n'y a aucun Pokémon de Base. Chacun place son Pokémon Actif et son Banc, puis 6 cartes Récompense face cachée. Pile ou face pour savoir qui commence.</span></div>
+    <div class="down">↓</div>
+    <div class="turn">
+      <span class="turn-label">Chaque tour</span>
+      <div class="turn-steps">
+        <div class="step"><b>1. Piocher</b><span>Une carte. Impossible si le deck est vide : la partie est perdue.</span></div>
+        <div class="step"><span class="q">?</span><b>2. Agir</b><span>Dans l'ordre qu'on veut : poser des Pokémon, évoluer, attacher une Énergie, jouer des Dresseurs, battre en retraite.</span></div>
+        <div class="step"><span class="q">?</span><b>3. Attaquer</b><span>Facultatif. L'attaque termine le tour. Les Pokémon KO sont défaussés et l'adversaire prend des Récompenses.</span></div>
+        <div class="step"><b>4. Entre les tours</b><span>Effets de fin de tour (Paralysie…) et nouveaux KO éventuels.</span></div>
+      </div>
+      <div class="loop">↺ puis c'est au tour de l'adversaire</div>
+    </div>
+    <div class="down">↓</div>
+    <div class="step end"><b>Fin de la partie</b><span>Dès qu'un joueur a pris ses 6 Récompenses, que l'adversaire n'a plus de Pokémon en jeu, ou qu'il ne peut plus piocher.</span></div>
+  </div>
+  <p class="muted">Quelques règles propres à 2007 sont incluses, par exemple : le joueur qui commence ne peut jouer aucune carte Dresseur à son premier tour, mais il peut attaquer.</p>
+</section>
+
+<!-- 4 -->
+<section id="voir">
+  <h2><span class="n">04</span>Ce que le moteur sait, ce que le joueur voit</h2>
+  <p>Le moteur connaît tout : l'ordre des decks, les mains, les cartes Récompense. Un joueur, lui, ne voit que ce qu'il verrait autour d'une vraie table. Le moteur fabrique donc pour chaque joueur une <b>vue</b> filtrée, et c'est uniquement cette vue que le joueur reçoit avec la question.</p>
+  <div class="grid g2">
+    <div class="board">
+      <h4>🔓 Le moteur</h4>
+      <div class="row"><span class="lbl">Main de l'adversaire</span><span class="c">Mew ex</span><span class="c">Scott</span><span class="c">Lightning</span></div>
+      <div class="row"><span class="lbl">Deck de l'adversaire, dans l'ordre</span><span class="c">Eevee</span><span class="c">Windstorm</span><span class="c">Jirachi ex</span><span class="count">… 38 de plus</span></div>
+      <div class="row"><span class="lbl">Récompenses de l'adversaire</span><span class="c">Absol ex</span><span class="c">Multi</span><span class="c">Psychic</span><span class="count">…</span></div>
+      <div class="row"><span class="lbl">Pokémon en jeu</span><span class="c">Jolteon ex · 30 dégâts</span><span class="c">Eevee</span></div>
+    </div>
+    <div class="board">
+      <h4>🔒 Ce que voit le joueur 0</h4>
+      <div class="row"><span class="lbl">Main de l'adversaire</span><span class="c back">.</span><span class="c back">.</span><span class="c back">.</span><span class="count">3 cartes</span></div>
+      <div class="row"><span class="lbl">Deck de l'adversaire</span><span class="c back">.</span><span class="count">41 cartes</span></div>
+      <div class="row"><span class="lbl">Récompenses de l'adversaire</span><span class="c back">.</span><span class="c back">.</span><span class="c back">.</span><span class="count">6 cartes</span></div>
+      <div class="row"><span class="lbl">Pokémon en jeu</span><span class="c">Jolteon ex · 30 dégâts</span><span class="c">Eevee</span></div>
+    </div>
+  </div>
+  <div class="callout">
+    <p><b>Pourquoi c'est important.</b> Si le programme voyait la main adverse pendant l'entraînement, il apprendrait à s'en servir. Il deviendrait très fort… et incapable de jouer face à un vrai adversaire, où cette information n'existe pas.</p>
+  </div>
+</section>
+
+<!-- 5 -->
+<section id="cartes">
+  <h2><span class="n">05</span>Les cartes : des règles communes et des exceptions</h2>
+  <p>L'essentiel d'une partie est commun à toutes les cartes : une attaque inflige des dégâts, la Faiblesse les double, un Pokémon dont les dégâts atteignent ses PV est KO… Chaque carte ajoute ensuite sa petite exception : un <b>effet</b>.</p>
+  <p>Le moteur est donc séparé en deux. Le <b>cœur</b> applique les règles communes. Un <b>catalogue d'effets</b>, rangé par nom de carte, contient les exceptions. À certains moments précis, le cœur regarde dans le catalogue si la carte concernée a un effet, et le déclenche :</p>
+  <div class="hooks">
+    <div class="hook"><div class="when">Une attaque est lancée</div><div class="arrow">→</div><div class="who">l'effet de l'attaque (ex. Psyloop compte les Dresseurs adverses)</div></div>
+    <div class="hook"><div class="when">Un Pokémon est posé depuis la main</div><div class="arrow">→</div><div class="who">son Poké-Power (ex. Absol ex déplace des marqueurs)</div></div>
+    <div class="hook"><div class="when">On fait évoluer depuis la main</div><div class="arrow">→</div><div class="who">son Poké-Power (ex. Vaporeon ex fait remélanger la main adverse)</div></div>
+    <div class="hook"><div class="when">On joue un Dresseur</div><div class="arrow">→</div><div class="who">son effet (ex. Holon Mentor : défausser, puis chercher 3 Pokémon)</div></div>
+  </div>
+  <p>Un effet peut lui-même poser des questions, avec le même mécanisme que tout le reste. Voici par exemple ce qui se passe quand on fait évoluer Eevee en <b>Jolteon ex</b> :</p>
+  <ol class="story">
+    <li>Le joueur choisit l'option <i>« Évoluer Eevee en Jolteon ex »</i>.</li>
+    <li>Le cœur place Jolteon ex sur Eevee, puis trouve dans le catalogue que Jolteon ex a un pouvoir qui se déclenche à l'évolution.</li>
+    <li>L'effet pose sa question : <i>« Utiliser Evolutionary Thunder ? »</i> Le joueur répond oui.</li>
+    <li>L'effet place 1 marqueur de dégâts sur chaque Pokémon adverse.</li>
+    <li>Le cœur reprend la main et vérifie les KO. Un Eevee adverse déjà blessé tombe, et le joueur prend sa Récompense.</li>
+  </ol>
+  <p class="muted">Certaines cartes sont ambiguës, par exemple Mew ex qui copie l'attaque d'un autre Pokémon. Chaque décision prise et sa source sont notées dans <code>docs/rulings.md</code>.</p>
+</section>
+
+<!-- 6 -->
+<section id="hasard">
+  <h2><span class="n">06</span>Le hasard, sous contrôle</h2>
+  <p>Le jeu contient du hasard : mélanges, pile ou face. Dans le moteur, tout ce hasard vient d'une seule source, initialisée par un nombre appelé la <b>graine</b>. Avec la même graine et les mêmes réponses, on obtient exactement la même partie, au pile ou face près.</p>
+  <div class="seedrow">
+    <span class="seed">graine 42</span><span class="eq">+</span>
+    <span class="ans">3</span><span class="ans">0</span><span class="ans">5</span><span class="ans">1</span><span class="ans">…</span>
+    <span class="eq">=</span><span class="same">toujours la même partie</span>
+  </div>
+  <div class="grid g3">
+    <div class="card"><h4>Reproduire un bug</h4><p>Une partie bizarre se rejoue à l'identique à partir de sa graine.</p></div>
+    <div class="card"><h4>Copier une partie</h4><p>Pour dupliquer une partie en cours, on la rejoue depuis le début.</p></div>
+    <div class="card"><h4>Comparer équitablement</h4><p>Deux joueurs peuvent être testés sur exactement les mêmes mélanges.</p></div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section id="juste">
+  <h2><span class="n">07</span>Comment on sait que c'est juste</h2>
+  <p>Un moteur faux apprendrait au programme un jeu qui n'existe pas. Deux filets de sécurité l'en empêchent.</p>
+  <h3>Des tests ciblés</h3>
+  <p>Pour chaque carte et chaque règle, on construit une situation à la main et on vérifie le résultat. Par exemple : <i>« Jolteon ex évolue et l'adversaire a 3 Pokémon → chacun reçoit 1 marqueur »</i>, ou <i>« le premier joueur ne peut pas jouer de Dresseur à son premier tour »</i>.</p>
+  <h3>Des parties au hasard, par milliers</h3>
+  <p>On fait jouer au moteur des parties où chaque réponse est tirée au sort. Ces parties n'ont aucun sens stratégique, et c'est justement leur intérêt : elles explorent des situations que personne n'aurait pensé à tester. Après chaque question, le moteur vérifie des règles qui doivent toujours être vraies :</p>
+  <ul class="checks">
+    <li>chaque joueur a toujours ses 60 cartes, réparties entre ses zones ;</li>
+    <li>une carte n'est jamais à deux endroits à la fois ;</li>
+    <li>le Banc ne dépasse jamais sa limite (5, ou 3 avec Giant Stump) ;</li>
+    <li>les dégâts sont toujours positifs et multiples de 10 ;</li>
+    <li>aucun Pokémon KO n'est resté en jeu.</li>
+  </ul>
+  <div class="grid g4">
+    <div class="stat"><div class="v">46</div><div class="k">tests ciblés, tous verts</div></div>
+    <div class="stat"><div class="v">100 000</div><div class="k">parties aléatoires</div></div>
+    <div class="stat"><div class="v">0</div><div class="k">erreur ou règle violée</div></div>
+    <div class="stat"><div class="v">73 s</div><div class="k">pour les jouer, sur 8 cœurs</div></div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section id="apprendre">
+  <h2><span class="n">08</span>Et l'apprentissage, dans tout ça ?</h2>
+  <p>Le programme qui apprendra (phase 5) est un joueur comme les autres : il reçoit une question et répond par un numéro. Au début, il répond à peu près au hasard. À la fin de chaque partie, le moteur annonce qui a gagné. Le programme ajuste alors légèrement sa façon de répondre, pour rendre plus probables les choix qui ont mené à la victoire. Puis il rejoue, des millions de fois, contre lui-même.</p>
+  <figure>
+    <svg viewBox="0 0 640 230" role="img" aria-label="Cycle : jouer une partie, connaître le résultat, ajuster ses réponses">
+      <defs>
+        <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
+      </defs>
+      <rect x="225" y="10" width="190" height="62" rx="12" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="320" y="38" text-anchor="middle" class="svg-text">Jouer une partie</text>
+      <text x="320" y="58" text-anchor="middle" class="svg-small">questions → réponses</text>
+      <rect x="430" y="150" width="190" height="62" rx="12" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="525" y="178" text-anchor="middle" class="svg-text">Résultat</text>
+      <text x="525" y="198" text-anchor="middle" class="svg-small">victoire ou défaite</text>
+      <rect x="20" y="150" width="190" height="62" rx="12" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="115" y="178" text-anchor="middle" class="svg-text">Ajuster</text>
+      <text x="115" y="198" text-anchor="middle" class="svg-small">favoriser les bons choix</text>
+      <path d="M415,55 C480,70 520,105 525,148" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#ah2)"/>
+      <path d="M430,195 L212,195" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#ah2)"/>
+      <path d="M115,150 C120,105 160,70 223,55" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#ah2)"/>
+    </svg>
+  </figure>
+  <p>Dans cette boucle, le moteur apporte trois choses :</p>
+  <div class="grid g3">
+    <div class="card"><h4>La situation</h4><p>La vue filtrée, sans information cachée.</p></div>
+    <div class="card"><h4>Les coups permis</h4><p>Le programme n'a jamais à apprendre les règles : il ne voit que des options légales.</p></div>
+    <div class="card"><h4>Le résultat</h4><p>Qui a gagné, et de quelle façon.</p></div>
+  </div>
+  <div class="callout">
+    <p><b>Pourquoi la vitesse compte.</b> Le moteur joue environ <b>170 parties par seconde et par cœur</b> avec des réponses aléatoires, soit à peu près un million de parties en 12 minutes sur 8 cœurs. Avec un réseau de neurones qui réfléchit à chaque coup, ce sera plus lent. Mais c'est le moteur qui fixe la limite, et elle est confortable pour démarrer.</p>
+  </div>
+</section>
+
+<!-- 9 -->
+<section id="fichiers">
+  <h2><span class="n">09</span>Où trouver quoi</h2>
+  <div class="tablewrap">
+    <table>
+      <tr><td><code>engine/game.py</code></td><td>Le cœur : mise en place, tour de jeu, attaques, dégâts, KO, fin de partie.</td></tr>
+      <tr><td><code>engine/decisions.py</code></td><td>La forme d'une question et de ses options.</td></tr>
+      <tr><td><code>engine/cards/</code></td><td>Le catalogue d'effets : attaques et Poké-Powers des Pokémon, effets des Dresseurs.</td></tr>
+      <tr><td><code>engine/observe.py</code></td><td>La vue filtrée d'un joueur.</td></tr>
+      <tr><td><code>engine/state.py</code></td><td>Les objets du jeu : cartes, Pokémon en jeu, zones d'un joueur.</td></tr>
+      <tr><td><code>engine/energy.py</code></td><td>Ce que fournit chaque Énergie, et si elle paie un coût.</td></tr>
+      <tr><td><code>engine/invariants.py</code></td><td>Les règles qui doivent toujours être vraies.</td></tr>
+      <tr><td><code>data/</code></td><td>Le texte des cartes et la liste du deck Destiny.</td></tr>
+      <tr><td><code>tests/</code>, <code>scripts/fuzz.py</code></td><td>Les tests ciblés et les parties aléatoires.</td></tr>
+      <tr><td><code>docs/rulings.md</code></td><td>Les points de règle tranchés et leurs sources.</td></tr>
+    </table>
+  </div>
+</section>
+
+<footer>ptcg-rl · moteur de jeu, phase 1 · novembre 2026</footer>
+</main>
+</body>
+</html>
