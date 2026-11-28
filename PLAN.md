@@ -1,0 +1,136 @@
+# ptcg-rl — apprendre à jouer au JCC Pokémon par reinforcement learning
+
+## Objectif
+
+Entraîner un agent qui joue le deck **Destiny** (Tom Roos, champion du monde Masters 2007, format DX-DP) en miroir : les deux joueurs ont exactement la même liste de 60 cartes.
+
+On avance en cinq phases. Chacune se termine par un critère de validation vérifiable, et on ne passe à la suivante qu'une fois ce critère atteint.
+
+| Phase | Livrable | Critère de validation |
+|---|---|---|
+| 1. Moteur de jeu | Simulateur complet des règles 2007 et des 26 cartes du deck | Tous les tests de cartes et de règles passent ; 100 000 parties aléatoires sans erreur ni état illégal |
+| 2. Agent aléatoire | Agent qui choisit uniformément parmi les actions légales | Parties aléatoires reproductibles à seed donné ; mesure du débit (parties/s) |
+| 3. Interface | Interface web pour jouer contre l'agent aléatoire | On joue une dizaine de parties à la main sans trouver de bug de règle |
+| 4. Heuristique | Bot scripté, conçu ensemble | Bat l'agent aléatoire à plus de 95 % |
+| 5. PPO | Agent entraîné en self-play | Bat l'heuristique à plus de 60 % sur 10 000 parties |
+
+## Le deck
+
+Source : <https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI>
+
+Les données complètes (textes, attaques, PV, faiblesses, illustrations) sont dans [data/cards.json](data/cards.json), la liste dans [data/deck_destiny.json](data/deck_destiny.json). Elles viennent de l'API pokemontcg.io.
+
+**Pokémon (22)**
+
+| Qté | Carte | Ce qui la rend délicate à implémenter |
+|---|---|---|
+| 4 | Absol ex | Cursed Eyes : déclencheur quand on la pose sur le Banc depuis la main ; déplacement de marqueurs de dégâts |
+| 2 | Rayquaza ex δ | Rage Aura : coût d'attaque qui dépend du nombre de Récompenses restantes ; dégâts sur le Banc |
+| 2 | Mew ex | **Versatile : peut utiliser les attaques de tous les Pokémon en jeu** (des deux côtés). La carte la plus complexe du deck |
+| 3 | Jolteon ex | Déclencheur à l'évolution depuis la main ; dégâts qui dépendent des marqueurs |
+| 1 | Espeon ex | Devo Flash : dé-évolue un Pokémon adverse ; Psyloop compte les cartes Dresseur adverses en jeu |
+| 1 | Vaporeon ex | Evolutionary Swirl : l'adversaire mélange sa main et repioche (touche l'information cachée) ; Fastwave ignore les effets défensifs |
+| 4 | Eevee | Call for Family : recherche dans le deck |
+| 1 | Jirachi ex | Star Light : réduction de coût conditionnelle ; Shield Beam bloque les Poké-Powers adverses pendant un tour |
+| 1 | Jolteon ★ | Limite d'une carte Star ; Agility annule l'attaque suivante sur pile ou face |
+| 1 | Lickitung δ | Simple |
+| 1 | Holon's Castform | **Se joue soit comme Pokémon, soit comme Énergie spéciale** (2 énergies de n'importe quel type, en renvoyant une énergie en main) |
+| 1 | Holon's Voltorb | Se joue soit comme Pokémon, soit comme Énergie spéciale Incolore |
+
+**Dresseurs (22)**
+
+| Qté | Carte | Type |
+|---|---|---|
+| 3 | Professor Elm's Training Method | Supporter |
+| 2 | Mary's Request | Supporter |
+| 2 | Holon Mentor | Supporter |
+| 1 | Holon Scientist | Supporter |
+| 1 | Holon Adventurer | Supporter |
+| 1 | Scott | Supporter |
+| 4 | Holon Transceiver | Objet |
+| 4 | Super Scoop Up | Objet |
+| 3 | Windstorm | Objet |
+| 1 | Giant Stump | Stade (Banc limité à 3) |
+
+**Énergies (16)** : 7 Électrique, 4 Psy, 3 Obscurité, 2 Multi Energy (spéciale).
+
+## Règles à implémenter (format 2007, après Diamant & Perle)
+
+Source : <https://www.ptcglegends.com/rules-by-era>, période 2007-2010.
+
+- Deck de 60 cartes, main de départ de 7, 6 cartes Récompense, Banc de 5 maximum.
+- Mise en place : chaque joueur pose un Actif et jusqu'à 5 Pokémon de Base sur le Banc. Pile ou face **après** la mise en place ; le gagnant commence obligatoirement.
+- Mulligan : si la main ne contient aucun Pokémon de Base, on la montre, on remélange et on repioche ; l'adversaire peut piocher 1 carte par mulligan.
+- Premier joueur : pioche au premier tour, **ne peut jouer ni Supporter, ni Objet, ni Stade**, peut attaquer.
+- Pas d'évolution d'un Pokémon le tour où il est posé, ni au premier tour de chaque joueur.
+- Par tour : 1 attachement d'énergie, 1 Supporter, 1 Stade, 1 retraite ; Objets et Pokémon sans limite ; l'attaque termine le tour.
+- Pokémon-ex : l'adversaire prend 2 Récompenses. Pokémon Star : 1 maximum par deck.
+- Faiblesse et Résistance telles qu'imprimées sur la carte (×2 et −30 pour ce deck). Pas de Faiblesse ni de Résistance sur le Banc.
+- États spéciaux : Endormi, Paralysé, Confus, Brûlé, Empoisonné, avec les vérifications entre les tours.
+- Poké-Power (activable, bloqué par les États spéciaux) et Poké-Body (passif) sont deux mécanismes distincts.
+- Fin de partie : toutes les Récompenses prises, plus de Pokémon en jeu chez l'adversaire, ou l'adversaire ne peut pas piocher en début de tour.
+
+**Points de règle** : les décisions prises et leurs sources sont dans [docs/rulings.md](docs/rulings.md). En cas de doute : le [compendium EX](https://compendium.pokegym.net/compendium-ex.html), sinon on tranche ensemble.
+
+## Phase 1 — Moteur de jeu
+
+**Choix technique.** Moteur en Python pur dans un premier temps : on itère vite et on débogue facilement, ce qui compte plus que la vitesse tant que les règles ne sont pas justes. On mesure le débit en phase 2. Si on est sous ~200 parties/s par cœur au moment de lancer PPO, on porte le cœur du moteur en Rust (via PyO3) en gardant la même API et les mêmes tests.
+
+**Architecture** (telle qu'implémentée, voir [README.md](README.md)) : `game.py` porte le déroulement et les primitives (chercher, piocher, dégâts…), `cards/pokemon.py` et `cards/trainers.py` les effets des cartes, enregistrés par nom. Un seul `random.Random(seed)` par partie est l'unique source d'aléa.
+
+**Clonage.** Comme la partie tourne dans un générateur Python, on ne copie pas l'état : `Game.clone()` rejoue la seed et l'historique des choix. C'est suffisant pour le PPO. Une recherche arborescente (ISMCTS) demanderait un état copiable directement, ce qui irait avec le portage Rust.
+
+**Le principe central : le moteur pose toujours une question.** À tout moment, l'état contient une `Decision` en attente : quel joueur doit choisir, quel type de choix (action principale, cible, carte à chercher, défausse…) et la liste fermée des options légales. Un agent répond par l'indice d'une option. Cela donne :
+
+- une interface identique pour l'agent aléatoire, l'heuristique, l'humain dans l'interface et PPO ;
+- un masquage d'actions naturel pour le RL (vecteur d'options de taille fixe, options illégales masquées) ;
+- des effets de carte écrits comme des générateurs Python qui `yield` une Decision quand ils ont besoin d'un choix, ce qui garde le code de chaque carte lisible.
+
+**Information cachée.** Le moteur connaît tout. Une fonction `observe(state, player)` renvoie uniquement ce que le joueur voit : sa main, les cartes en jeu, les défausses, le nombre de cartes en main, deck et Récompenses de l'adversaire. Les agents ne reçoivent que cette vue.
+
+**Tests.**
+
+- Un test par carte, sur des états construits à la main (« Jolteon ex évolue, l'adversaire a 3 Pokémon, chacun prend 1 marqueur »).
+- Des tests de règles (premier tour, mulligan, KO simultanés, deck vide).
+- Un test de fuzzing : 100 000 parties aléatoires avec vérification d'invariants après chaque action (toujours 60 cartes par joueur, PV ≥ 0, au plus 5 sur le Banc, ou 3 avec Giant Stump…).
+- Une partie entièrement journalisée (log lisible) pour relire ce qui s'est passé.
+
+## Phase 2 — Agent aléatoire
+
+- `RandomAgent` : choisit uniformément parmi les options de la Decision en attente.
+- Script `simulate.py` : N parties, seed fixée, statistiques (taux de victoire du premier joueur, durée moyenne en tours et en décisions, répartition des conditions de victoire).
+- Benchmark du débit (parties/s, décisions/s) qui décidera du portage en Rust.
+
+## Phase 3 — Interface pour jouer contre l'agent
+
+- Backend FastAPI qui héberge une partie et expose l'état observé et la Decision en attente.
+- Front web simple (HTML et JS, sans framework au départ) avec les illustrations de `images.pokemontcg.io` : plateau, main, Banc, Récompenses, défausses, compteur de dégâts et d'énergies.
+- Les options de la Decision s'affichent comme boutons ou cartes cliquables ; l'agent aléatoire joue l'autre côté.
+- Journal de partie visible, et bouton « exporter l'état » pour transformer un bug trouvé en test unitaire.
+- Mode « les deux mains visibles » pour le débogage.
+
+## Phase 4 — Heuristique, conçue ensemble
+
+On écrit les règles de décision à deux, à partir de ta connaissance du jeu. Une base de départ à discuter :
+
+- Mise en place : priorité à Eevee et Absol ex sur le Banc, Actif le moins exposé.
+- Ordre d'un tour : pioche (Supporters), recherche, évolution, énergie, puis attaque.
+- Évolution d'Eevee selon la situation : Jolteon ex pour les dégâts répartis, Espeon ex pour dé-évoluer, Vaporeon ex pour vider la main adverse.
+- Attaque choisie par une évaluation à un coup : KO possible ? dégâts infligés ? Récompenses prises ?
+- Gestion du Banc et de Giant Stump.
+
+L'heuristique sert de référence d'évaluation et d'adversaire fixe pour le PPO. Elle peut aussi servir de pré-entraînement par imitation si le PPO a du mal à démarrer.
+
+## Phase 5 — PPO en self-play
+
+- **Observation** : encodage par entités (chaque carte visible = un vecteur : identité de la carte, zone, dégâts, énergies attachées, états) plus des scalaires globaux (Récompenses, tailles de main et de deck, numéro de tour, flags « Supporter déjà joué » etc.). Encodeur transformer léger de 1 à 5 M de paramètres.
+- **Actions** : indice d'option dans la Decision en attente, avec masque. Chaque option est encodée (type d'action, carte concernée, cible) et scorée par le réseau : ça évite un espace d'actions énorme et fixe.
+- **Récompense** : +1 victoire, −1 défaite. Éventuellement un petit bonus par Récompense prise au début, retiré ensuite.
+- **Self-play** : l'agent joue contre un pool de ses versions passées et contre l'heuristique, pour éviter les cycles.
+- **Évaluation** : taux de victoire contre aléatoire et heuristique, Elo entre checkpoints, et un agent « best response » entraîné contre l'agent figé pour mesurer son exploitabilité.
+- **Matériel** : 1 GPU et 16 à 64 cœurs CPU pour les simulations. Ordre de grandeur : 10⁸ décisions, soit de l'ordre d'un million de parties, en 1 à 3 jours si le moteur est rapide. À affiner avec le benchmark de la phase 2.
+
+## Avancement
+
+- **Phase 1 — faite (28/11/2026).** Les 26 cartes et les règles 2007 sont implémentées, avec 46 tests. 100 000 parties aléatoires tournent sans erreur ni invariant violé. Débit mesuré : ~170 parties/s par cœur (~30 000 décisions/s), soit 1 400 parties/s sur 8 cœurs. Les points de règle sont tous tranchés dans [docs/rulings.md](docs/rulings.md).
+- **Phase 2 — à faire.** Le fuzzer joue déjà au hasard. Reste à écrire l'agent aléatoire propre et `simulate.py`. Le débit actuel suffit pour démarrer le PPO en Python ; on reconsidérera Rust si la collecte devient le goulot.

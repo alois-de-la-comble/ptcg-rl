@@ -1,0 +1,57 @@
+# ptcg-rl
+
+Teaching an agent to play the Pokémon TCG with reinforcement learning, starting with the Destiny mirror (Tom Roos, Worlds 2007). The plan is in [PLAN.md](PLAN.md), the rulings applied in [docs/rulings.md](docs/rulings.md).
+
+## Installation
+
+```bash
+uv sync
+```
+
+## Usage
+
+```python
+import random
+from ptcg_rl.engine import Game, observe
+
+g = Game(seed=42)                     # Destiny mirror by default
+while not g.done:
+    d = g.pending                     # Decision: player, kind, prompt, options
+    view = observe(g, d.player)       # what that player sees
+    g.step(random.randrange(len(d.options)))
+print(g.winner, g.end_reason)
+print("\n".join(g.log))
+```
+
+The engine always waits on a decision (`g.pending`), and an agent answers with the index of an option. Decisions with only one option are resolved automatically.
+
+## Tests and fuzzing
+
+```bash
+uv run pytest
+```
+
+```bash
+uv run python scripts/fuzz.py --games 100000 --workers 8
+```
+
+```bash
+uv run python scripts/fuzz.py --seed 123
+```
+
+## Layout
+
+```
+ptcg_rl/engine/
+  carddb.py      card definitions (data/cards.json) and deck lists
+  state.py       Card, PokemonSlot (Pokémon in play), PlayerState (zones)
+  decisions.py   Decision / Option
+  energy.py      energy provided and payment of costs
+  game.py        setup, turn, attack, damage, KO, Checkup, victory
+  registry.py    registry of card effects
+  cards/         effects: pokemon.py (attacks, Poké-Powers), trainers.py
+  observe.py     a player's view (hides hidden information)
+  invariants.py  consistency checks (60 cards, Bench, damage…)
+tests/           one or more tests per card and per rule
+scripts/fuzz.py  random games in parallel
+```

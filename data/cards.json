@@ -1,0 +1,884 @@
+{
+  "dp1-115": {
+    "id": "dp1-115",
+    "name": "Super Scoop Up",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Item"
+    ],
+    "rules": [
+      "Flip a coin. If heads, return 1 of your Pokémon and all cards attached to it to your hand."
+    ],
+    "set": {
+      "id": "dp1",
+      "name": "Diamond & Pearl"
+    },
+    "number": "115",
+    "image": "https://images.pokemontcg.io/dp1/115_hires.png"
+  },
+  "ex10-102": {
+    "id": "ex10-102",
+    "name": "Espeon ex",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Stage 1",
+      "ex"
+    ],
+    "hp": "110",
+    "types": [
+      "Psychic"
+    ],
+    "evolvesFrom": "Eevee",
+    "rules": [
+      "When Pokémon-ex has been Knocked Out, your opponent takes 2 Prize cards."
+    ],
+    "abilities": [
+      {
+        "name": "Devo Flash",
+        "text": "Once during your turn, when you play Espeon ex from your hand to evolve 1 of your Pokémon, you may choose 1 Evolved Pokémon on your opponent's Bench, remove the highest Stage Evolution card from that Pokémon, and put it back into his or her hand.",
+        "type": "Poké-Power"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Snap Tail",
+        "cost": [
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "",
+        "text": "Choose 1 of your opponent's Pokémon. This attack does 30 damage to that Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)"
+      },
+      {
+        "name": "Psyloop",
+        "cost": [
+          "Psychic",
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 3,
+        "damage": "60+",
+        "text": "Does 60 damage plus 30 more damage for each Trainer card your opponent has in play."
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Psychic",
+        "value": "×2"
+      }
+    ],
+    "set": {
+      "id": "ex10",
+      "name": "Unseen Forces"
+    },
+    "number": "102",
+    "image": "https://images.pokemontcg.io/ex10/102_hires.png"
+  },
+  "ex10-86": {
+    "id": "ex10-86",
+    "name": "Mary's Request",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Supporter"
+    ],
+    "rules": [
+      "You can play only one Supporter card each turn. When you play this card, put it next to your Active Pokémon. When your turn ends, discard this card.",
+      "Draw a card. If you don't have any Stage 2 Evolved Pokémon in play, draw 2 more cards."
+    ],
+    "set": {
+      "id": "ex10",
+      "name": "Unseen Forces"
+    },
+    "number": "86",
+    "image": "https://images.pokemontcg.io/ex10/86_hires.png"
+  },
+  "ex10-89": {
+    "id": "ex10-89",
+    "name": "Professor Elm's Training Method",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Supporter"
+    ],
+    "rules": [
+      "You can play only one Supporter card each turn. When you play this card, put it next to your Active Pokémon. When your turn ends, discard this card.",
+      "Search your deck for an Evolution card, show it to your opponent, and put it into your hand. Shuffle your deck afterward."
+    ],
+    "set": {
+      "id": "ex10",
+      "name": "Unseen Forces"
+    },
+    "number": "89",
+    "image": "https://images.pokemontcg.io/ex10/89_hires.png"
+  },
+  "ex11-109": {
+    "id": "ex11-109",
+    "name": "Jolteon ex",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Stage 1",
+      "ex"
+    ],
+    "hp": "100",
+    "types": [
+      "Lightning"
+    ],
+    "evolvesFrom": "Eevee",
+    "rules": [
+      "When Pokémon-ex has been Knocked Out, your opponent takes 2 Prize cards."
+    ],
+    "abilities": [
+      {
+        "name": "Evolutionary Thunder",
+        "text": "Once during your turn, when you play Jolteon ex from your hand to evolve 1 of your Pokémon, you may put 1 damage counter on each of your opponent's Pokémon.",
+        "type": "Poké-Power"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Second Bite",
+        "cost": [
+          "Lightning",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "20+",
+        "text": "Does 20 damage plus 10 more damage for each damage counter on the Defending Pokémon."
+      },
+      {
+        "name": "Thunder Blast",
+        "cost": [
+          "Lightning",
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 3,
+        "damage": "70",
+        "text": "Discard a Lightning Energy card attached to Jolteon ex."
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Fighting",
+        "value": "×2"
+      }
+    ],
+    "resistances": [
+      {
+        "type": "Metal",
+        "value": "-30"
+      }
+    ],
+    "set": {
+      "id": "ex11",
+      "name": "Delta Species"
+    },
+    "number": "109",
+    "image": "https://images.pokemontcg.io/ex11/109_hires.png"
+  },
+  "ex11-110": {
+    "id": "ex11-110",
+    "name": "Vaporeon ex",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Stage 1",
+      "ex"
+    ],
+    "hp": "120",
+    "types": [
+      "Water"
+    ],
+    "evolvesFrom": "Eevee",
+    "rules": [
+      "When Pokémon-ex has been Knocked Out, your opponent takes 2 Prize cards."
+    ],
+    "abilities": [
+      {
+        "name": "Evolutionary Swirl",
+        "text": "Once during your turn, when you play Vaporeon ex from your hand to evolve 1 of your Pokémon, you may have your opponent shuffle his or her hand into his or her deck. Then, your opponent draws up to 4 cards.",
+        "type": "Poké-Power"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Fastwave",
+        "cost": [
+          "Water",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "40",
+        "text": "This attack's damage isn't affected by Resistance, Poké-Powers, Poké-Bodies, or any other effects on the Defending Pokémon."
+      },
+      {
+        "name": "Hydrosplash",
+        "cost": [
+          "Water",
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 3,
+        "damage": "60",
+        "text": ""
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Lightning",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex11",
+      "name": "Delta Species"
+    },
+    "number": "110",
+    "image": "https://images.pokemontcg.io/ex11/110_hires.png"
+  },
+  "ex11-69": {
+    "id": "ex11-69",
+    "name": "Eevee",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic"
+    ],
+    "hp": "50",
+    "types": [
+      "Colorless"
+    ],
+    "attacks": [
+      {
+        "name": "Call for Family",
+        "cost": [
+          "Colorless"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "",
+        "text": "Search your deck for a Basic Pokémon and put it onto your Bench. Shuffle your deck afterward."
+      },
+      {
+        "name": "Rear Kick",
+        "cost": [
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "20",
+        "text": ""
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Fighting",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex11",
+      "name": "Delta Species"
+    },
+    "number": "69",
+    "image": "https://images.pokemontcg.io/ex11/69_hires.png"
+  },
+  "ex11-71": {
+    "id": "ex11-71",
+    "name": "Holon's Voltorb",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic"
+    ],
+    "hp": "40",
+    "types": [
+      "Lightning"
+    ],
+    "rules": [
+      "You may attach this as an Energy card from your hand to 1 of your Pokémon. While attached, this card is a Special Energy card and provides Colorless Energy."
+    ],
+    "attacks": [
+      {
+        "name": "Thundershock",
+        "cost": [
+          "Lightning"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "10",
+        "text": "Flip a coin. If heads, the Defending Pokémon is now Paralyzed."
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Fighting",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex11",
+      "name": "Delta Species"
+    },
+    "number": "71",
+    "image": "https://images.pokemontcg.io/ex11/71_hires.png"
+  },
+  "ex11-97": {
+    "id": "ex11-97",
+    "name": "Holon Scientist",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Supporter"
+    ],
+    "rules": [
+      "You can play only one Supporter card each turn. When you play this card, put it next to your Active Pokémon. When your turn ends, discard this card.",
+      "Discard a card from your hand. If you can't discard a card from your hand, you can't play this card.",
+      "If you have less cards in your hand than your opponent, draw cards until you have the same number of cards as your opponent."
+    ],
+    "set": {
+      "id": "ex11",
+      "name": "Delta Species"
+    },
+    "number": "97",
+    "image": "https://images.pokemontcg.io/ex11/97_hires.png"
+  },
+  "ex11-98": {
+    "id": "ex11-98",
+    "name": "Holon Transceiver",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Item"
+    ],
+    "rules": [
+      "Search your deck for a Supporter card that has Holon in its name, show it to your opponent, and put it into your hand. Shuffle your deck afterward. Or, search your discard pile for a Supporter card that has Holon in its name, show it to your opponent, and put it into your hand."
+    ],
+    "set": {
+      "id": "ex11",
+      "name": "Delta Species"
+    },
+    "number": "98",
+    "image": "https://images.pokemontcg.io/ex11/98_hires.png"
+  },
+  "ex12-75": {
+    "id": "ex12-75",
+    "name": "Giant Stump",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Stadium"
+    ],
+    "rules": [
+      "This card stays in play when you play it. Discard this card if another Stadium card comes into play. If another card with the same name is in play, you can't play this card.",
+      "Each player can't have more than 3 Benched Pokémon.",
+      "When Giant Stump comes into play, each player discards Benched Pokémon and any cards attached to them until he or she has 3 Benched Pokémon. (You discard your Pokémon first.)"
+    ],
+    "set": {
+      "id": "ex12",
+      "name": "Legend Maker"
+    },
+    "number": "75",
+    "image": "https://images.pokemontcg.io/ex12/75_hires.png"
+  },
+  "ex12-88": {
+    "id": "ex12-88",
+    "name": "Mew ex",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic",
+      "ex"
+    ],
+    "hp": "90",
+    "types": [
+      "Psychic"
+    ],
+    "rules": [
+      "When Pokémon-ex has been Knocked Out, your opponent takes 2 Prize cards."
+    ],
+    "abilities": [
+      {
+        "name": "Versatile",
+        "text": "Mew ex can use the attacks of all Pokémon in play as its own. (You still need the necessary Energy to use each attack.)",
+        "type": "Poké-Body"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Power Move",
+        "cost": [
+          "Psychic",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "",
+        "text": "Search your deck for an Energy card and attach it to Mew ex. Shuffle your deck afterward. Then, you may switch Mew ex with 1 of your Benched Pokémon."
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Psychic",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex12",
+      "name": "Legend Maker"
+    },
+    "number": "88",
+    "image": "https://images.pokemontcg.io/ex12/88_hires.png"
+  },
+  "ex13-44": {
+    "id": "ex13-44",
+    "name": "Holon's Castform",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic"
+    ],
+    "hp": "50",
+    "types": [
+      "Colorless"
+    ],
+    "rules": [
+      "You may attach this as an Energy card from your hand to 1 of your Pokémon that already has an Energy card attached to it. When you attach this card, return an Energy card attached to that Pokémon to your hand. While attached, this card is a Special Energy card and provides every type of Energy but 2 Energy at a time. (Has no effect other than providing Energy.)"
+    ],
+    "attacks": [
+      {
+        "name": "Delta Draw",
+        "cost": [
+          "Colorless"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "",
+        "text": "Count the number of Pokémon you have in play that has δ on its card. Draw up to that many cards."
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Fighting",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex13",
+      "name": "Holon Phantoms"
+    },
+    "number": "44",
+    "image": "https://images.pokemontcg.io/ex13/44_hires.png"
+  },
+  "ex13-85": {
+    "id": "ex13-85",
+    "name": "Holon Adventurer",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Supporter"
+    ],
+    "rules": [
+      "You can play only one Supporter card each turn. When you play this card, put it next to your Active Pokémon. When your turn ends, discard this card.",
+      "Discard a card from your hand. If you can't discard a card from your hand, you can't play this card.",
+      "Draw 3 cards. If you discarded a Pokémon that has δ on its card, draw 4 cards instead."
+    ],
+    "set": {
+      "id": "ex13",
+      "name": "Holon Phantoms"
+    },
+    "number": "85",
+    "image": "https://images.pokemontcg.io/ex13/85_hires.png"
+  },
+  "ex14-85": {
+    "id": "ex14-85",
+    "name": "Windstorm",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Item"
+    ],
+    "rules": [
+      "Choose up to 2 in any combination of Pokémon Tool cards and Stadium cards in play (both yours and your opponent's) and discard them."
+    ],
+    "set": {
+      "id": "ex14",
+      "name": "Crystal Guardians"
+    },
+    "number": "85",
+    "image": "https://images.pokemontcg.io/ex14/85_hires.png"
+  },
+  "ex14-94": {
+    "id": "ex14-94",
+    "name": "Jirachi ex",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic",
+      "ex"
+    ],
+    "hp": "90",
+    "types": [
+      "Psychic"
+    ],
+    "rules": [
+      "When Pokémon-ex has been Knocked Out, your opponent takes 2 Prize cards."
+    ],
+    "abilities": [
+      {
+        "name": "Star Light",
+        "text": "As long as your opponent has any Pokémon-ex or Stage 2 Evolved Pokémon in play, Jirachi ex pays Colorless less Energy to use Shield Beam or Super Psy Bolt.",
+        "type": "Poké-Body"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Shield Beam",
+        "cost": [
+          "Psychic",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "30",
+        "text": "During your opponent's next turn, your opponent can't use any Poké-Powers on his or her Pokémon."
+      },
+      {
+        "name": "Super Psy Bolt",
+        "cost": [
+          "Psychic",
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 3,
+        "damage": "50",
+        "text": ""
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex14",
+      "name": "Crystal Guardians"
+    },
+    "number": "94",
+    "image": "https://images.pokemontcg.io/ex14/94_hires.png"
+  },
+  "ex15-19": {
+    "id": "ex15-19",
+    "name": "Lickitung δ",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic"
+    ],
+    "hp": "60",
+    "types": [
+      "Psychic"
+    ],
+    "attacks": [
+      {
+        "name": "Lap Up",
+        "cost": [
+          "Colorless"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "",
+        "text": "Draw 2 cards."
+      },
+      {
+        "name": "Delta Mind",
+        "cost": [
+          "Psychic"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "",
+        "text": "Put 1 damage counter on 1 of your opponent's Pokémon. If that Pokémon has δ on its card, put 3 damage counters instead."
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Fighting",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex15",
+      "name": "Dragon Frontiers"
+    },
+    "number": "19",
+    "image": "https://images.pokemontcg.io/ex15/19_hires.png"
+  },
+  "ex15-75": {
+    "id": "ex15-75",
+    "name": "Holon Mentor",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Supporter"
+    ],
+    "rules": [
+      "You can play only one Supporter card each turn. When you play this card, put it next to your Active Pokémon. When your turn ends, discard this card.",
+      "Discard a card from your hand. If you can't discard a card from your hand, you can't play this card.",
+      "Search your deck for up to 3 Basic Pokémon that each has 100 HP or less, show them to your opponent, and put them into your hand. Shuffle your deck afterward."
+    ],
+    "set": {
+      "id": "ex15",
+      "name": "Dragon Frontiers"
+    },
+    "number": "75",
+    "image": "https://images.pokemontcg.io/ex15/75_hires.png"
+  },
+  "ex15-97": {
+    "id": "ex15-97",
+    "name": "Rayquaza ex δ",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic",
+      "ex"
+    ],
+    "hp": "110",
+    "types": [
+      "Lightning"
+    ],
+    "rules": [
+      "When Pokémon-ex has been Knocked Out, your opponent takes 2 Prize cards."
+    ],
+    "abilities": [
+      {
+        "name": "Rage Aura",
+        "text": "If you have more Prize cards left than your opponent, ignore all Colorless Energy necessary to use Rayquaza ex's Special Circuit and Sky-high Claws attacks.",
+        "type": "Poké-Body"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Special Circuit",
+        "cost": [
+          "Lightning",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "",
+        "text": "Choose 1 of your opponent's Pokémon. This attack does 30 damage to the Pokémon. If you choose a Pokémon that has any Poké-Powers or Poké-Bodies, this attack does 50 damage instead. (Don't apply Weakness and Resistance for Benched Pokémon.)"
+      },
+      {
+        "name": "Sky-high Claws",
+        "cost": [
+          "Lightning",
+          "Lightning",
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 4,
+        "damage": "70",
+        "text": ""
+      }
+    ],
+    "retreatCost": [
+      "Colorless",
+      "Colorless"
+    ],
+    "convertedRetreatCost": 2,
+    "set": {
+      "id": "ex15",
+      "name": "Dragon Frontiers"
+    },
+    "number": "97",
+    "image": "https://images.pokemontcg.io/ex15/97_hires.png"
+  },
+  "ex16-101": {
+    "id": "ex16-101",
+    "name": "Jolteon ★",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic",
+      "Star"
+    ],
+    "hp": "70",
+    "types": [
+      "Lightning"
+    ],
+    "rules": [
+      "You can't have more than 1 Pokémon Star in your deck."
+    ],
+    "abilities": [
+      {
+        "name": "Yellow Ray",
+        "text": "Once during your turn, when you put Jolteon Star from your hand onto your Bench, you may put 1 damage counter on each Active Pokémon (both yours and your opponent's).",
+        "type": "Poké-Power"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Agility",
+        "cost": [
+          "Lightning",
+          "Lightning",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 3,
+        "damage": "40",
+        "text": "Flip a coin. If heads, prevent all effects of an attack, including damage, done to Jolteon Star during your opponent's next turn."
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Fighting",
+        "value": "×2"
+      }
+    ],
+    "resistances": [
+      {
+        "type": "Metal",
+        "value": "-30"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex16",
+      "name": "Power Keepers"
+    },
+    "number": "101",
+    "image": "https://images.pokemontcg.io/ex16/101_hires.png"
+  },
+  "ex16-106": {
+    "id": "ex16-106",
+    "name": "Lightning Energy",
+    "supertype": "Energy",
+    "subtypes": [
+      "Basic"
+    ],
+    "provides": [
+      "Lightning"
+    ],
+    "image": "https://images.pokemontcg.io/ex16/106.png"
+  },
+  "ex16-107": {
+    "id": "ex16-107",
+    "name": "Psychic Energy",
+    "supertype": "Energy",
+    "subtypes": [
+      "Basic"
+    ],
+    "provides": [
+      "Psychic"
+    ],
+    "image": "https://images.pokemontcg.io/ex16/107.png"
+  },
+  "ex16-89": {
+    "id": "ex16-89",
+    "name": "Multi Energy",
+    "supertype": "Energy",
+    "subtypes": [
+      "Special"
+    ],
+    "rules": [
+      "Attach Multi Energy to 1 of your Pokémon. While in play, Multi Energy provides every type of Energy but provides only 1 Energy at a time. (Has no effect other than providing Energy.) Multi Energy provides Colorless Energy when attached to a Pokémon that already has Special Energy cards attached to it."
+    ],
+    "set": {
+      "id": "ex16",
+      "name": "Power Keepers"
+    },
+    "number": "89",
+    "image": "https://images.pokemontcg.io/ex16/89_hires.png"
+  },
+  "ex16-92": {
+    "id": "ex16-92",
+    "name": "Absol ex",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic",
+      "ex"
+    ],
+    "hp": "100",
+    "types": [
+      "Darkness"
+    ],
+    "rules": [
+      "When Pokémon-ex has been Knocked Out, your opponent takes 2 Prize cards."
+    ],
+    "abilities": [
+      {
+        "name": "Cursed Eyes",
+        "text": "Once during your turn, when you put Absol ex from your hand onto your Bench, you may move 3 damage counters from 1 of your opponent's Pokémon to another of his or her Pokémon.",
+        "type": "Poké-Power"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Psychic Pulse",
+        "cost": [
+          "Darkness",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "30",
+        "text": "Does 10 damage to each of your opponent's Benched Pokémon that has any damage counters on it. (Don't apply Weakness and Resistance for Benched Pokémon.)"
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Fighting",
+        "value": "×2"
+      }
+    ],
+    "resistances": [
+      {
+        "type": "Psychic",
+        "value": "-30"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex16",
+      "name": "Power Keepers"
+    },
+    "number": "92",
+    "image": "https://images.pokemontcg.io/ex16/92_hires.png"
+  },
+  "ex9-84": {
+    "id": "ex9-84",
+    "name": "Scott",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Supporter"
+    ],
+    "rules": [
+      "You can play only one Supporter card each turn. When you play this card, put it next to your Active Pokémon. When your turn ends, discard this card.",
+      "Search your deck for up to 3 cards in any combination of Supporter cards and Stadium cards, show them to your opponent, and put them into your hand. Shuffle your deck afterward."
+    ],
+    "set": {
+      "id": "ex9",
+      "name": "Emerald"
+    },
+    "number": "84",
+    "image": "https://images.pokemontcg.io/ex9/84_hires.png"
+  },
+  "ex9-86": {
+    "id": "ex9-86",
+    "name": "Darkness Energy",
+    "supertype": "Energy",
+    "subtypes": [
+      "Basic"
+    ],
+    "provides": [
+      "Darkness"
+    ],
+    "image": "https://images.pokemontcg.io/ex9/86.png"
+  }
+}
