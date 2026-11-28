@@ -39,6 +39,11 @@ uv run python scripts/fuzz.py --games 100000 --workers 8
 uv run python scripts/fuzz.py --seed 123
 ```
 
+```bash
+uv run python scripts/bench.py --games 2000            # single-process throughput: training loop and fuzz loop
+uv run python scripts/bench.py --mode training --profile
+```
+
 ## Layout
 
 ```
@@ -54,4 +59,5 @@ ptcg_rl/engine/
   invariants.py  consistency checks (60 cards, Bench, damage…)
 tests/           one or more tests per card and per rule
 scripts/fuzz.py  random games in parallel
+scripts/bench.py single-process throughput (games/s, decisions/s), optional cProfile
 ```

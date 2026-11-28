@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, cached_property
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -35,6 +35,9 @@ class AttackDef:
 
 @dataclass(frozen=True)
 class CardDef:
+    """A card's printed data. The derived flags below are computed on first use, then cached:
+    the engine reads them in its innermost loops."""
+
     id: str
     name: str
     supertype: str  # "Pokemon" | "Trainer" | "Energy"
@@ -53,15 +56,15 @@ class CardDef:
     provides: str | None = None  # basic energy type code
 
     # --- Pokémon ---
-    @property
+    @cached_property
     def is_pokemon(self) -> bool:
         return self.supertype == "Pokemon"
 
-    @property
+    @cached_property
     def is_basic_pokemon(self) -> bool:
         return self.is_pokemon and "Basic" in self.subtypes
 
-    @property
+    @cached_property
     def stage(self) -> int:
         if "Stage 2" in self.subtypes:
             return 2
@@ -69,49 +72,49 @@ class CardDef:
             return 1
         return 0
 
-    @property
+    @cached_property
     def is_evolution(self) -> bool:
         return self.is_pokemon and self.stage > 0
 
-    @property
+    @cached_property
     def is_ex(self) -> bool:
         return "ex" in self.subtypes
 
-    @property
+    @cached_property
     def is_delta(self) -> bool:
         return "δ" in self.name
 
-    @property
+    @cached_property
     def has_power_or_body(self) -> bool:
         return self.power is not None or self.body is not None
 
-    @property
+    @cached_property
     def prize_value(self) -> int:
         return 2 if self.is_ex else 1
 
     # --- Trainers ---
-    @property
+    @cached_property
     def is_trainer(self) -> bool:
         return self.supertype == "Trainer"
 
-    @property
+    @cached_property
     def is_supporter(self) -> bool:
         return self.is_trainer and "Supporter" in self.subtypes
 
-    @property
+    @cached_property
     def is_stadium(self) -> bool:
         return self.is_trainer and "Stadium" in self.subtypes
 
-    @property
+    @cached_property
     def is_item(self) -> bool:
         return self.is_trainer and not self.is_supporter and not self.is_stadium
 
     # --- Energy ---
-    @property
+    @cached_property
     def is_energy(self) -> bool:
         return self.supertype == "Energy"
 
-    @property
+    @cached_property
     def is_basic_energy(self) -> bool:
         return self.is_energy and "Basic" in self.subtypes
 

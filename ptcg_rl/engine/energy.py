@@ -48,10 +48,10 @@ def slot_energy_units(slot: PokemonSlot) -> list[frozenset[str]]:
 
 def can_pay(available: list[frozenset[str]], cost: list[str] | tuple[str, ...]) -> bool:
     """Whether the units in `available` can pay `cost` (a list of type codes, "C" = any type)."""
+    if len(available) < len(cost):  # the usual reason an attack is not available: check it first
+        return False
     typed_cost = sorted(code for code in cost if code != "C")
     colorless_count = len(cost) - len(typed_cost)
-    if len(available) < len(cost):
-        return False
 
     def assign(cost_index: int, used: frozenset[int]) -> bool:
         """Backtracking: give each typed cost a distinct unit, then check enough units remain for Colorless."""

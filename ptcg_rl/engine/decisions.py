@@ -6,7 +6,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
-@dataclass(frozen=True)
+# Options and Decisions are read-only by convention. They are not frozen dataclasses: those are about
+# three times slower to build, and the engine builds several Options per decision. Equality and
+# hashing are the same as if they were frozen.
+@dataclass(slots=True, unsafe_hash=True)
 class Option:
     kind: str  # e.g. "play_basic", "attack", "end_turn", "card", "target", "count", "skip"
     label: str  # human readable
@@ -15,7 +18,7 @@ class Option:
     value: Any = field(default=None, compare=False, repr=False)  # engine-internal payload
 
 
-@dataclass(frozen=True)
+@dataclass(slots=True, unsafe_hash=True)
 class Decision:
     player: int
     kind: str  # "main", "setup_active", "setup_bench", "promote", "choose_card", ...

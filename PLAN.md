@@ -132,5 +132,5 @@ L'heuristique sert de référence d'évaluation et d'adversaire fixe pour le PPO
 
 ## Avancement
 
-- **Phase 1 — faite (28/11/2026).** Les 26 cartes et les règles 2007 sont implémentées, avec 46 tests. 100 000 parties aléatoires tournent sans erreur ni invariant violé. Débit mesuré : ~170 parties/s par cœur (~30 000 décisions/s), soit 1 400 parties/s sur 8 cœurs. Les points de règle sont tous tranchés dans [docs/rulings.md](docs/rulings.md).
+- **Phase 1 — faite (28/11/2026).** Les 26 cartes et les règles 2007 sont implémentées, avec 46 tests. 100 000 parties aléatoires tournent sans erreur ni invariant violé. Débit mesuré (invariants vérifiés à chaque décision) : ~245 parties/s par cœur (~44 000 décisions/s), soit ~2 000 parties/s sur 8 cœurs. `scripts/bench.py` mesure le débit d'un seul processus, en mode fuzz et en mode entraînement (`observe` à chaque décision, sans invariants). Les points de règle sont tous tranchés dans [docs/rulings.md](docs/rulings.md).
 - **Phase 2 — à faire.** Le fuzzer joue déjà au hasard. Reste à écrire l'agent aléatoire propre et `simulate.py`. Le débit actuel suffit pour démarrer le PPO en Python ; on reconsidérera Rust si la collecte devient le goulot.

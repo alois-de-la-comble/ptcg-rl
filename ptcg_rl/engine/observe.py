@@ -8,10 +8,11 @@ from .state import PlayerState, PokemonSlot
 def _pokemon_view(slot: PokemonSlot | None) -> dict | None:
     if slot is None:
         return None
+    definition = slot.definition
     return {
-        "name": slot.name,
+        "name": definition.name,
         "stack": [card.name for card in slot.stack],
-        "hp": slot.definition.hp,
+        "hp": definition.hp,
         "damage": slot.damage,
         "energies": [card.name for card in slot.energies],
         "condition": slot.rotation,

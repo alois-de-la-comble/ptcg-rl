@@ -8,17 +8,17 @@ from typing import Iterable, Iterator
 from .carddb import CardDef
 
 
-@dataclass(eq=False)
+@dataclass(eq=False, slots=True)
 class Card:
     """One physical card. Identity matters (eq=False): two Eevee are two objects."""
 
     uid: int
     definition: CardDef
     owner: int
+    name: str = field(init=False)  # copy of definition.name, the most read attribute of the engine
 
-    @property
-    def name(self) -> str:
-        return self.definition.name
+    def __post_init__(self) -> None:
+        self.name = self.definition.name
 
     def __repr__(self) -> str:
         return f"<{self.name}#{self.uid}>"
@@ -33,7 +33,7 @@ def first_of_each_name(cards: Iterable[Card]) -> Iterator[Card]:
             yield card
 
 
-@dataclass(eq=False)
+@dataclass(eq=False, slots=True)
 class PokemonSlot:
     """A Pokémon in play: its evolution stack, attached energy and status."""
 
@@ -56,7 +56,7 @@ class PokemonSlot:
 
     @property
     def name(self) -> str:
-        return self.definition.name
+        return self.stack[-1].name
 
     @property
     def owner(self) -> int:
@@ -101,7 +101,7 @@ class PokemonSlot:
         return f"<{self.name} {self.hp_left}/{self.definition.hp} [{energy_names}]>"
 
 
-@dataclass(eq=False)
+@dataclass(eq=False, slots=True)
 class PlayerState:
     index: int
     deck: list[Card] = field(default_factory=list)  # deck[-1] is the top card
@@ -121,7 +121,9 @@ class PlayerState:
 
     def in_play(self) -> list[PokemonSlot]:
         """Active first, then the Bench in order."""
-        return ([self.active] if self.active else []) + list(self.bench)
+        if self.active is None:
+            return list(self.bench)
+        return [self.active, *self.bench]
 
     def has_pokemon_in_play(self) -> bool:
         return self.active is not None or bool(self.bench)
