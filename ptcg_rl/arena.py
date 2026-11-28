@@ -1,0 +1,127 @@
+"""Play games between agents and summarize the results.
+
+Two agents, called A and B, play a series of seeded games. With `swap_seats`, they
+exchange seats every other game, so neither always sits in seat 0. Who plays first is
+decided by the engine's coin flip, as in a real game.
+"""
+
+from __future__ import annotations
+
+import collections
+import math
+import multiprocessing
+import statistics
+from dataclasses import dataclass
+from typing import Sequence
+
+from .agents import Agent, make_agent
+from .engine import Game, observe
+
+LABELS = ("A", "B")
+
+
+@dataclass(frozen=True)
+class GameRecord:
+    seed: int
+    seats: tuple[str, str]  # label ("A" or "B") of the agent in seat 0 and seat 1
+    winner: str | None  # label of the winner, None for a draw
+    first: str  # label of the agent that went first
+    end_reason: str
+    turns: int
+    decisions: int
+    prizes_taken: tuple[int, int]  # by A, by B
+
+
+def play_game(agents: Sequence[Agent], seed: int, *, keep_log: bool = False) -> Game:
+    """Play one game; `agents[i]` sits in seat i. Returns the finished game."""
+    game = Game(seed=seed, keep_log=keep_log)
+    for seat, agent in enumerate(agents):
+        agent.start_game(seat, seed)
+    while not game.done:
+        decision = game.pending
+        game.step(agents[decision.player].choose(observe(game, decision.player)))
+    return game
+
+
+def seats_for(game_number: int, swap_seats: bool) -> tuple[str, str]:
+    return ("B", "A") if swap_seats and game_number % 2 else ("A", "B")
+
+
+def record_game(agent_names: Sequence[str], seed: int, seats: tuple[str, str]) -> GameRecord:
+    """Build both agents, play one game and describe its outcome."""
+    by_label = dict(zip(LABELS, agent_names))
+    agents = [make_agent(by_label[label]) for label in seats]
+    game = play_game(agents, seed)
+    prizes_taken = {label: 6 - len(game.players[seat].prizes) for seat, label in enumerate(seats)}
+    return GameRecord(
+        seed=seed,
+        seats=seats,
+        winner=None if game.winner is None else seats[game.winner],
+        first=seats[game.first_player],
+        end_reason=game.end_reason,
+        turns=game.turn,
+        decisions=len(game.history),
+        prizes_taken=(prizes_taken["A"], prizes_taken["B"]),
+    )
+
+
+def _play_chunk(task: tuple[tuple[str, str], list[tuple[int, int]], bool]) -> list[GameRecord]:
+    agent_names, numbered_seeds, swap_seats = task
+    return [record_game(agent_names, seed, seats_for(number, swap_seats)) for number, seed in numbered_seeds]
+
+
+def play_match(
+    agent_names: Sequence[str],
+    games: int,
+    *,
+    first_seed: int = 0,
+    workers: int = 1,
+    swap_seats: bool = True,
+    chunk_size: int = 250,
+) -> list[GameRecord]:
+    """Play `games` games between agents A and B (built by name), on seeds first_seed, first_seed+1, …
+
+    The result does not depend on `workers`: every game only depends on its seed and seats.
+    """
+    names = (agent_names[0], agent_names[1])
+    numbered_seeds = [(number, first_seed + number) for number in range(games)]
+    tasks = [(names, numbered_seeds[start : start + chunk_size], swap_seats) for start in range(0, games, chunk_size)]
+    if workers <= 1:
+        chunks = map(_play_chunk, tasks)
+        return [record for chunk in chunks for record in chunk]
+    with multiprocessing.Pool(workers) as pool:
+        return [record for chunk in pool.map(_play_chunk, tasks) for record in chunk]
+
+
+def _win_rate(wins: int, games: int) -> tuple[float, float]:
+    """Win rate and the half-width of its 95% confidence interval (normal approximation)."""
+    if games == 0:
+        return 0.0, 0.0
+    rate = wins / games
+    return rate, 1.96 * math.sqrt(rate * (1 - rate) / games)
+
+
+def summarize(records: Sequence[GameRecord], agent_names: Sequence[str]) -> str:
+    """A human-readable report of a match."""
+    total = len(records)
+    winners = collections.Counter(record.winner for record in records)
+    decided = [record for record in records if record.winner is not None]
+    first_wins = sum(record.winner == record.first for record in decided)
+    reasons = collections.Counter(record.end_reason for record in records)
+    turns = [record.turns for record in records]
+    lines = [f"{total} games: A = {agent_names[0]}, B = {agent_names[1]}"]
+    for label in LABELS:
+        rate, margin = _win_rate(winners[label], total)
+        lines.append(f"  {label} wins {winners[label]:>6}  ({rate:6.1%} ± {margin:.1%})")
+    lines.append(f"  draws  {winners[None]:>6}")
+    rate, margin = _win_rate(first_wins, len(decided))
+    lines.append(f"first player wins {rate:.1%} ± {margin:.1%} of decided games")
+    lines.append(
+        f"length: {statistics.mean(turns):.1f} turns on average (median {statistics.median(turns):.0f}), "
+        f"{statistics.mean(record.decisions for record in records):.0f} decisions"
+    )
+    for label_index, label in enumerate(LABELS):
+        taken = statistics.mean(record.prizes_taken[label_index] for record in records)
+        lines.append(f"prizes taken by {label}: {taken:.2f} on average")
+    lines.append("end reasons: " + ", ".join(f"{reason} {count / total:.1%}" for reason, count in reasons.most_common()))
+    return "\n".join(lines)

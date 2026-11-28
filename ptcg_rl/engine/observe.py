@@ -62,7 +62,17 @@ def observe(game, player: int) -> dict:
         "bench_limit": game.bench_limit(),
         "me": mine,
         "opponent": theirs,
-        "decision": None
-        if decision is None or decision.player != player
-        else {"kind": decision.kind, "prompt": decision.prompt, "options": [option.label for option in decision.options]},
+        "decision": None if decision is None or decision.player != player else _decision_view(decision),
+    }
+
+
+def _decision_view(decision) -> dict:
+    """The pending question, without the engine-internal payload of its options."""
+    return {
+        "kind": decision.kind,
+        "prompt": decision.prompt,
+        "options": [
+            {"kind": option.kind, "label": option.label, "card": option.card, "target": option.target}
+            for option in decision.options
+        ],
     }

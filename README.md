@@ -25,6 +25,27 @@ print("\n".join(game.log))
 
 The engine always waits on a decision (`game.pending`), and an agent answers with the index of an option. Decisions with only one option are resolved automatically.
 
+### Agents and matches
+
+An agent (`ptcg_rl.agents.Agent`) only receives `observe(game, player)`, where `observation["decision"]["options"]` describes each option (`kind`, `label`, `card`, `target`). It returns an index. `ptcg_rl.arena` plays games between two agents A and B, who swap seats every other game.
+
+```python
+from ptcg_rl.agents import RandomAgent
+from ptcg_rl.arena import play_game, play_match, summarize
+
+game = play_game([RandomAgent(), RandomAgent()], seed=42)
+records = play_match(["random", "random"], games=1000, workers=8)
+print(summarize(records, ["random", "random"]))
+```
+
+```bash
+uv run python scripts/simulate.py --games 10000 --workers 8
+```
+
+```bash
+uv run python scripts/simulate.py --show 42
+```
+
 ## Tests and fuzzing
 
 ```bash
@@ -57,7 +78,10 @@ ptcg_rl/engine/
   cards/         effects: pokemon.py (attacks, Poké-Powers), trainers.py
   observe.py     a player's view (hides hidden information)
   invariants.py  consistency checks (60 cards, Bench, damage…)
-tests/           one or more tests per card and per rule
+ptcg_rl/agents/  Agent interface, RandomAgent, registry by name
+ptcg_rl/arena.py play_game, play_match (parallel, reproducible), summarize
+tests/           one or more tests per card and per rule, plus agents and matches
+scripts/simulate.py  match between two agents, with statistics
 scripts/fuzz.py  random games in parallel
 scripts/bench.py single-process throughput (games/s, decisions/s), optional cProfile
 ```

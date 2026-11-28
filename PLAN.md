@@ -133,4 +133,9 @@ L'heuristique sert de référence d'évaluation et d'adversaire fixe pour le PPO
 ## Avancement
 
 - **Phase 1 — faite (28/11/2026).** Les 26 cartes et les règles 2007 sont implémentées, avec 46 tests. 100 000 parties aléatoires tournent sans erreur ni invariant violé. Débit mesuré (invariants vérifiés à chaque décision) : ~245 parties/s par cœur (~44 000 décisions/s), soit ~2 000 parties/s sur 8 cœurs. `scripts/bench.py` mesure le débit d'un seul processus, en mode fuzz et en mode entraînement (`observe` à chaque décision, sans invariants). Les points de règle sont tous tranchés dans [docs/rulings.md](docs/rulings.md).
-- **Phase 2 — à faire.** Le fuzzer joue déjà au hasard. Reste à écrire l'agent aléatoire propre et `simulate.py`. Le débit actuel suffit pour démarrer le PPO en Python ; on reconsidérera Rust si la collecte devient le goulot.
+- **Phase 2 — faite (28/11/2026).** Interface `Agent` (elle ne reçoit que `observe`), `RandomAgent`, `ptcg_rl/arena.py` (parties entre deux agents A et B qui alternent les sièges, en parallèle, reproductibles à seed donné) et `scripts/simulate.py`.
+  - Sur 10 000 parties aléatoire contre aléatoire, A gagne 50,2 % ± 1,0 % et la partie dure 56 tours en moyenne (179 décisions).
+  - Le premier joueur ne gagne que 47,7 % des parties, parce que 98,6 % d'entre elles finissent par deck vide et que c'est lui qui pioche en premier.
+  - Seulement 0,3 Récompense prise par joueur en moyenne : l'agent aléatoire n'attaque presque jamais, car « Fin du tour » n'est qu'une option parmi beaucoup d'autres.
+  - Débit avec `observe` à chaque décision : ~540 parties/s sur un cœur, ~2 500 parties/s sur 8. C'est suffisant pour démarrer le PPO en Python ; on reconsidérera Rust si la collecte devient le goulot.
+- **Phase 3 — à faire.** Interface web pour jouer contre l'agent aléatoire.
