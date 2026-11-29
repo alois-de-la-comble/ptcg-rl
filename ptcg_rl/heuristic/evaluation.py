@@ -397,9 +397,22 @@ def energy_left(side: Side) -> int:
     return attached + in_hand + unseen
 
 
+ATTACHED_ENERGY_POINTS = 8.0  # per energy card attached: one attachment per turn makes them worth more than in hand
+
+
+def energy_attached_count(side: Side) -> int:
+    return sum(1 for pokemon in side.pokemon for name in pokemon.energies if is_attachable_energy(name))
+
+
 def board_value(side: Side, position: Position) -> float:
     points_per_energy = setting(position, "energy_left", ENERGY_LEFT_POINTS)
-    return threat_value(side, position) - 20 * no_pokemon_left_risk(side, position) + points_per_energy * energy_left(side)
+    points_per_attached = setting(position, "attached_energy", ATTACHED_ENERGY_POINTS)
+    return (
+        threat_value(side, position)
+        - 20 * no_pokemon_left_risk(side, position)
+        + points_per_energy * energy_left(side)
+        + points_per_attached * energy_attached_count(side)
+    )
 
 
 # ---------------------------------------------------------------- 2.2 hand
