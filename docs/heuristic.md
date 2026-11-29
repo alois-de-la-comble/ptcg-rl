@@ -402,6 +402,17 @@ The threat schedule already counts the opponent's attacks, but only as a number:
 
 **Result.** Against `greedy_v1`, 2000 games at `plan_depth=0`: **84.4 ± 1.6** against 82.1 ± 1.7 for the control, 2.02 prizes conceded per game instead of 2.23. Deck outs rise from 24 to 44: a turn without attack looks safer once their reply is seen, so the agent draws more while it waits.
 
+**With evolution bases and the plan.** Measured again after the owner's observations (next section):
+
+| Variant | Games | Win % | Prizes conceded | Turns | Deck outs | Time |
+|---|---|---|---|---|---|---|
+| `plan_depth=0` (control) | 2000 | 86.9 ± 1.5 | 1.92 | 18.9 | 6 | 411 s |
+| `plan_depth=0,reply=1` | 2000 | 88.5 ± 1.4 | 1.79 | 20.0 | 18 | 632 s |
+| default (`plan_depth=1`) | 1000 | **91.7 ± 1.7** | 1.52 | 16.9 | 0 | 1819 s |
+| `reply=1` (`plan_depth=1`) | 1000 | 91.2 ± 1.8 | 1.48 | 18.0 | 4 | 2156 s |
+
+The reply still helps the agent that doesn't plan, but the plan already finds what it brought: at depth 1 it concedes slightly fewer prizes, wins no more, plays longer games and decks out more often, for 20 % more time. It stays an option, off by default.
+
 ### The owner's observations after a game (29/11/2026)
 
 The owner played the agent of 20:14 (plan depth 1, no reply). The patterns were counted over 200 games against `greedy_v1` (a throwaway script), then fixed one by one.

@@ -171,4 +171,5 @@ L'heuristique sert de référence d'évaluation, d'adversaire fixe et de profess
     - Darkness Energy est une Énergie spéciale : +10 à l'Actif pour un attaquant Obscurité (corrigé dans les données, le moteur et le modèle) ;
     - Giant Stump n'est joué que s'il améliore strictement la fin de tour ;
     - bases d'évolution (4 points par Pokémon en jeu qui peut encore évoluer) : Eevee n'est plus gardé en main, 86,9 % contre 83,2 %.
-  - Prochaine étape : Absol ex au bon moment (garder la valeur de Cursed Eyes en main), progression par attaques économisées, puis confirmer réponse + bases d'évolution à profondeur 1.
+  - Avec les bases d'évolution, l'agent par défaut (profondeur 1) gagne 91,7 % contre `greedy_v1` (1000 parties). La réponse adverse aide encore à profondeur 0 (88,5 % contre 86,9 %) mais plus à profondeur 1 (91,2 %) : elle reste une option.
+  - Prochaine étape : Absol ex au bon moment (garder la valeur de Cursed Eyes en main), progression par attaques économisées, Lickitung δ (en attente de la position).
