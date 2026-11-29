@@ -359,9 +359,28 @@ Goal set by the owner: raise the win rate against `greedy_v1`, one idea at a tim
 
 The plan concedes fewer prizes (1.75 per game instead of 2.14). It costs time: a game takes 4.4 s at depth 1 and 6.7 s at depth 2, against 0.7 s without it. Depth 1 is the default; `greedy:plan_depth=0` gives the fast agent back, e.g. to generate many games for behaviour cloning.
 
-**Where the loop stops (29/11/2026, 20:00).** From 52.8 % to 86.5 % against `greedy_v1`. Each of the last steps gains less than the margin of 400 games, so measuring the next ideas needs larger samples (2000 games for ±1.5 %). Next ideas, from the losses:
-- the opponent's reply in the plan (a depth-2 search over their best attack, not only the threat schedule);
-- fitting the weights by logistic regression on the outcome of heuristic games (section 6).
+**Where the loop stops (29/11/2026, 20:00).** From 52.8 % to 86.5 % against `greedy_v1`. Each of the last steps gains less than the margin of 400 games, so measuring the next ideas needs larger samples (2000 games for ±1.5 %). The two next ideas are below.
+
+**How they are measured.** A game with the plan takes ~6 times longer, and 2000 games at depth 1 would take hours. Each idea is therefore compared at `plan_depth=0`, 2000 games against `greedy_v1`, with its own control on the same seeds. The ideas that help are then confirmed with the plan.
+
+### Fitted weights
+
+The weights of the components (prizes 1, hand 0.1, board 1, last Pokémon 20) were set by hand and by sweeps. Section 6 planned to fit them on the outcome of games instead, as chess engines tune their evaluation.
+
+- **Data.** Games of the current greedy against itself. At the start of each turn, the components of Φ seen by the player whose turn it is (the log ratios of prizes, hand and board, and the difference of last-Pokémon risks), labelled 1 if that player wins.
+- **Model.** A logistic regression without intercept: P(win) = σ(Σ wᵢ · componentᵢ). No intercept keeps Φ antisymmetric: swapping the players negates every component and the prediction.
+- **Use.** The fitted wᵢ replace the weights. Φ is then the log-odds of winning, which gives its scale a meaning; a finished game stays at ±100.
+- **Check.** The fit predicts the winner on games it hasn't seen (log-loss and accuracy against the hand weights), and the agent plays the mirror against `greedy_v1`.
+
+The fit rewards components that *predict* the winner under the current play, which isn't quite the same as components worth *pursuing*. The match against `greedy_v1` decides.
+
+### The opponent's reply
+
+The threat schedule already counts the opponent's attacks, but only as a number: how many of our attacks survive them. It doesn't show which Pokémon they Knock Out, what damage stays on the Bench, or whether the Pokémon we leave Active is the one they can reach. The reply plays their turn on the model:
+
+- **Their options.** Optionally one energy attached (to the Pokémon that will attack), optionally a retreat to a Benched Pokémon, then an attack of their Active, or no attack. They pick the reply that minimizes our Φ (Φ is antisymmetric, so that is their best).
+- **Hidden cards.** Their hand is mostly unknown. They attach an energy only with the probability that they hold one (known cards, or the share of energy among their unseen cards), and then of the type that suits them best among those they may hold. The value is p · (best reply with an energy) + (1 − p) · (best reply without). Draw Supporters, evolutions and Trainers are not played in the reply.
+- **Where it applies.** The reply costs 10 to 30 evaluations per ending, too many for every position the plan visits. The plan picks its path with the plain ending value, and only the endings reached by each option (end the turn, or each attack) get the reply.
 
 ## Open points
 
