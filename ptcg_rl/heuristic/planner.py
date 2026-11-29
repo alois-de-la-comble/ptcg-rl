@@ -80,7 +80,12 @@ def _can_play_trainer(position: Position, side, name: str) -> bool:
 
 def plan_value(position: Position, depth: int, ending_value: Callable[[Position], float], evaluate: Callable[[Position], float]) -> float:
     """Best end-of-turn value reachable from `position` with up to `depth` more planned actions."""
-    best = ending_value(position)
+    return best_plan(position, depth, ending_value, evaluate)[0]
+
+
+def best_plan(position: Position, depth: int, ending_value: Callable[[Position], float], evaluate: Callable[[Position], float]) -> tuple[float, Position]:
+    """(best end-of-turn value, the position on the plan's path from which it is reached)."""
+    best, best_position = ending_value(position), position
     current = position
     for _ in range(depth):
         if current.phase != "play" or current.current != current.viewer:
@@ -93,6 +98,7 @@ def plan_value(position: Position, depth: int, ending_value: Callable[[Position]
                     best_next, best_next_value = outcome, value
         if best_next is None:
             break
-        best = max(best, best_next_value)
+        if best_next_value > best:
+            best, best_position = best_next_value, best_next
         current = best_next
-    return best
+    return best, best_position

@@ -11,7 +11,7 @@ from collections import Counter
 
 from ..engine.carddb import card_db
 from ..engine.energy import POKEMON_AS_ENERGY
-from ..heuristic import forward, planner
+from ..heuristic import forward, planner, reply
 from ..heuristic.evaluation import BASE_CARD_VALUES, DEFAULT_WEIGHTS, evaluate_position
 from ..heuristic.position import Pokemon, Position, position_from_observation
 from .base import Agent
@@ -99,19 +99,25 @@ class GreedyAgent(Agent):
         """The value of a position reached by an option: the best end of turn the plan can reach
         from it (docs/heuristic.md, section 3), with `plan_depth` more actions."""
         depth = int(self.settings.get("plan_depth", "1"))
+        if self.settings.get("reply", "0") == "1":
+            # The plan picks its path with the plain ending value; the reply only scores where it leads.
+            if depth > 0:
+                position = planner.best_plan(position, depth, self.ending_value, self.evaluate)[1]
+            return self.ending_value(position, reply_value=lambda ending: reply.reply_value(ending, self.evaluate))
         if depth <= 0:
             return self.ending_value(position)
         return planner.plan_value(position, depth, self.ending_value, self.evaluate)
 
-    def ending_value(self, position: Position) -> float:
+    def ending_value(self, position: Position, reply_value=None) -> float:
         """Φ compared at the end of our turn: a position where our turn goes on is worth its best
         ending, either ending the turn now or attacking now. Otherwise an attack, which ends the turn,
         would always be compared with positions where the turn hasn't ended yet (and win against
-        attaching an energy first)."""
+        attaching an energy first). `reply_value`, if given, scores each ending instead of Φ."""
+        score = reply_value or self.evaluate
         if self.settings.get("end_of_turn", "1") == "0" or position.phase != "play" or position.current != position.viewer:
-            return self.evaluate(position)
+            return score(position)
         endings = forward.end_turn_now(position) + forward.attack_continuations(position)
-        return max(self.evaluate(ending) for ending in endings)
+        return max(score(ending) for ending in endings)
 
     # ------------------------------------------------------------ what each option does
 

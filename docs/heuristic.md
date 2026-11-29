@@ -374,13 +374,33 @@ The weights of the components (prizes 1, hand 0.1, board 1, last Pokémon 20) we
 
 The fit rewards components that *predict* the winner under the current play, which isn't quite the same as components worth *pursuing*. The match against `greedy_v1` decides.
 
+**Result (`scripts/fit_weights.py`, 2000 games, 32 000 positions to fit, 8 000 to test).**
+
+| Weights | prizes | hand | board | last Pokémon | test log-loss | accuracy |
+|---|---|---|---|---|---|---|
+| by hand (rescaled to their best fit) | 0.46 | 0.05 | 0.46 | 9.1 | 0.644 | 66.3 % |
+| fitted | 0.40 | 0.25 | 0.69 | 1.27 | 0.634 | 65.9 % |
+
+Against `greedy_v1` (2000 games, `plan_depth=0`):
+
+| Variant | Win % | prizes for / against | deck outs |
+|---|---|---|---|
+| control | 82.1 ± 1.7 | 5.01 / 2.23 | 24 |
+| fitted weights (prizes 1, hand 0.63, board 1.71, last Pokémon 3.2) | 77.7 ± 1.8 | 4.84 / 2.56 | 46 |
+| board 1.71 only | 82.0 ± 1.7 | 5.01 / 2.19 | 32 |
+
+**The fitted weights are rejected.** They predict the winner barely better, and they play worse. The hand is the reason: a big hand predicts winning (the player who drew well is ahead), but pursuing a big hand is compulsive drawing again, and the deck outs double. This is the gap between predicting and pursuing noted above. The board weight alone changes nothing. The hand weights stay.
+
 ### The opponent's reply
 
 The threat schedule already counts the opponent's attacks, but only as a number: how many of our attacks survive them. It doesn't show which Pokémon they Knock Out, what damage stays on the Bench, or whether the Pokémon we leave Active is the one they can reach. The reply plays their turn on the model:
 
 - **Their options.** Optionally one energy attached (to the Pokémon that will attack), optionally a retreat to a Benched Pokémon, then an attack of their Active, or no attack. They pick the reply that minimizes our Φ (Φ is antisymmetric, so that is their best).
 - **Hidden cards.** Their hand is mostly unknown. They attach an energy only with the probability that they hold one (known cards, or the share of energy among their unseen cards), and then of the type that suits them best among those they may hold. The value is p · (best reply with an energy) + (1 − p) · (best reply without). Draw Supporters, evolutions and Trainers are not played in the reply.
-- **Where it applies.** The reply costs 10 to 30 evaluations per ending, too many for every position the plan visits. The plan picks its path with the plain ending value, and only the endings reached by each option (end the turn, or each attack) get the reply.
+- **Their choice.** Evaluating Φ after each of their replies cost ~23 evaluations per ending and made games 13 times slower. They pick instead the reply that does the most prize progress against us (a win first, then the prizes they still need, then the energy they keep), and Φ is evaluated after that reply only.
+- **Where it applies.** The plan picks its path with the plain ending value, and only the endings reached by each option (end the turn, or each attack) get the reply. Setting `reply=1` (`ptcg_rl/heuristic/reply.py`); it costs 40 % more time at depth 0.
+
+**Result.** Against `greedy_v1`, 2000 games at `plan_depth=0`: **84.4 ± 1.6** against 82.1 ± 1.7 for the control, 2.02 prizes conceded per game instead of 2.23. Deck outs rise from 24 to 44: a turn without attack looks safer once their reply is seen, so the agent draws more while it waits.
 
 ## Open points
 
