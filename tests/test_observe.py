@@ -102,3 +102,15 @@ def test_unseen_cards_are_the_decklist_minus_everything_visible():
                         assert me["prize_cards"].total() == me["prizes_count"]
                         assert not me["prize_cards"] - me["unseen_cards"]
             game.step(rng.randrange(len(game.pending.options)))
+
+
+def test_agility_protection_shows_until_the_end_of_the_opponents_next_turn():
+    game = new_game(heads=True)
+    active(game, 0, "Jolteon ★", energies=["L", "L", "L"])
+    active(game, 1, "Eevee")
+    hand(game, 1, "Lightning Energy")  # so that player 1 has a decision to take
+    start(game)
+    act(game, kind="attack", label="Agility")
+    assert game.pending.player == 1 and observe(game, 1)["opponent"]["active"]["protected"]
+    act(game, kind="end_turn")
+    assert game.pending.player == 0 and not observe(game, 0)["me"]["active"]["protected"]

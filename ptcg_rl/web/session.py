@@ -147,9 +147,9 @@ class Session:
         return {
             "index": player.index,
             "label": "You" if player.index == self.human else self.agent_name.capitalize(),
-            "active": None if face_down else _slot_view(player.active, (player.index, 0)),
+            "active": None if face_down else _slot_view(player.active, (player.index, 0), game.turn),
             "face_down_count": len(player.in_play()) if face_down else 0,
-            "bench": [] if face_down else [_slot_view(slot, (player.index, position + 1)) for position, slot in enumerate(player.bench)],
+            "bench": [] if face_down else [_slot_view(slot, (player.index, position + 1), game.turn) for position, slot in enumerate(player.bench)],
             "hand": None if hidden else [card.name for card in player.hand],
             "hand_count": len(player.hand),
             "deck": [card.name for card in reversed(player.deck)] if reveal else None,  # top card first
@@ -192,7 +192,7 @@ class Session:
         }
 
 
-def _slot_view(slot: PokemonSlot | None, position: tuple[int, int]) -> dict | None:
+def _slot_view(slot: PokemonSlot | None, position: tuple[int, int], turn: int) -> dict | None:
     if slot is None:
         return None
     definition = slot.definition
@@ -206,7 +206,7 @@ def _slot_view(slot: PokemonSlot | None, position: tuple[int, int]) -> dict | No
         "condition": slot.rotation,
         "poisoned": slot.poisoned,
         "burned": slot.burned,
-        "protected": slot.protected_turn >= 0,
+        "protected": slot.protected_turn >= turn,
         "retreat": definition.retreat,
     }
 

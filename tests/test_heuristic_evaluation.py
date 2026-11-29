@@ -1,0 +1,192 @@
+"""Position evaluation Φ of the heuristic (docs/heuristic.md, section 2), on hand-built positions."""
+
+import random
+
+import pytest
+from helpers import active, bench, hand, new_game, prizes, start
+
+from ptcg_rl.engine import Game, card_db, observe
+from ptcg_rl.heuristic import evaluate, features, position_from_observation
+from ptcg_rl.heuristic.evaluation import (
+    attack_options,
+    damage_points,
+    evolution_factor,
+    expected_energy_in_hand,
+    hand_value,
+    prize_progress,
+    threat_value,
+)
+
+
+def _position(game, viewer=0):
+    return position_from_observation(observe(game, viewer))
+
+
+# ---------------------------------------------------------------- prizes and progress
+
+
+def test_progress_reaches_the_prize_value_at_the_knock_out():
+    absol = card_db()["Absol ex"]
+    progress = [damage_points(absol, damage) / damage_points(absol, absol.hp) * 2 for damage in range(0, 110, 10)]
+    assert progress[0] == 0 and progress[-1] == 2
+    assert all(earlier < later for earlier, later in zip(progress, progress[1:]))
+
+
+def test_damage_bonuses_do_not_add_up():
+    eevee = card_db()["Eevee"]  # 50 HP
+    assert damage_points(eevee, 10) == 4 + 3  # 40 HP left: the "less than 50" bonus
+    assert damage_points(eevee, 30) == 12 + 4  # 20 HP left: only the "20 or less" bonus
+    absol = card_db()["Absol ex"]  # 100 HP
+    assert damage_points(absol, 90) == 36 + 8
+
+
+def test_damage_counts_as_prize_progress():
+    game = new_game()
+    active(game, 0, "Absol ex")
+    active(game, 1, "Absol ex", damage=50)
+    start(game)
+    position = _position(game)
+    assert prize_progress(position.opponent.active) == pytest.approx(2 * 20 / 48)
+    assert evaluate(observe(game, 0)).components["prizes"] > 0
+
+
+# ---------------------------------------------------------------- attacks and threats
+
+
+def _option_values(side, position, pokemon_index=0):
+    return {option.missing: option.value for option in attack_options(side, position) if option.pokemon_index == pokemon_index}
+
+
+def test_knock_out_is_worth_20_per_prize_and_the_last_prizes_are_lethal():
+    game = new_game()
+    active(game, 0, "Eevee", evolutions=["Jolteon ex"], energies=["L", "L", "L"])
+    active(game, 1, "Eevee")
+    start(game)
+    position = _position(game)
+    assert _option_values(position.me, position)[0] == 20  # Thunder Blast KOs Eevee: 1 prize
+    game = new_game()
+    active(game, 0, "Eevee", evolutions=["Jolteon ex"], energies=["L", "L", "L"])
+    active(game, 1, "Eevee")
+    prizes(game, 0, 1)
+    start(game)
+    position = _position(game)
+    assert _option_values(position.me, position)[0] == 1000
+
+
+def test_weakness_doubles_damage_to_the_active():
+    game = new_game()
+    active(game, 0, "Eevee", evolutions=["Jolteon ex"], energies=["L", "L", "L"])
+    active(game, 1, "Eevee", evolutions=["Vaporeon ex"])  # 120 HP, weak to Lightning: Thunder Blast does 140
+    start(game)
+    position = _position(game)
+    assert _option_values(position.me, position)[0] == 40  # a 2-prize Knock Out
+
+
+def test_energy_still_missing_is_counted_per_attack():
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D"])
+    active(game, 1, "Absol ex")
+    start(game)
+    position = _position(game)
+    assert _option_values(position.me, position) == {1: 4 * 3}  # Psychic Pulse needs D + C; 3 counters (Resistance doesn't apply: Absol is Dark)
+
+
+def test_evolution_factor_depends_on_when_we_can_evolve():
+    game = new_game()
+    eevee = active(game, 0, "Eevee", turn_played=0)
+    active(game, 1, "Eevee")
+    hand(game, 0, "Jolteon ex")
+    start(game)
+    position = _position(game)
+    jolteon, espeon = card_db()["Jolteon ex"], card_db()["Espeon ex"]
+    assert evolution_factor(position.me, position.me.active, jolteon, position) == 1.0
+    assert evolution_factor(position.me, position.me.active, espeon, position) == 0.5  # still in the deck
+    eevee.turn_played = 5  # played this turn: has to wait
+    position = _position(game)
+    assert evolution_factor(position.me, position.me.active, jolteon, position) == 0.75
+
+
+def _threats_with_spare_attacker(energy_in_hand: list[str], spare_is_ready: bool) -> float:
+    """Our damaged Absol ex will fall to the opponent's Thunder Blast after attacking once."""
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D", "L"], damage=40)
+    bench(game, 0, "Absol ex", energies=["D", "P"] if spare_is_ready else [])
+    active(game, 1, "Eevee", evolutions=["Jolteon ex"], energies=["L", "L", "L"])
+    hand(game, 0, *energy_in_hand)
+    start(game)
+    position = _position(game)
+    return threat_value(position.me, position)
+
+
+def test_a_second_ready_attacker_matters_when_energy_is_scarce():
+    scarce, plenty = ["M"], ["M", "M", "D"]
+    scarce_gain = _threats_with_spare_attacker(scarce, True) - _threats_with_spare_attacker(scarce, False)
+    plenty_gain = _threats_with_spare_attacker(plenty, True) - _threats_with_spare_attacker(plenty, False)
+    assert scarce_gain > 0
+    assert plenty_gain < scarce_gain
+
+
+# ---------------------------------------------------------------- hand and the opponent model
+
+
+def test_copies_count_less_and_missing_supporter_or_energy_costs_10():
+    game = new_game()
+    active(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    hand(game, 0, "Holon Transceiver", "Holon Transceiver")
+    start(game)
+    position = _position(game)
+    # 7 + 3.5, the Transceiver reaches a Holon Supporter (no penalty), but no energy: -10.
+    assert hand_value(position.me, position) == pytest.approx(7 + 3.5 - 10)
+
+
+def test_an_opponent_who_attached_no_energy_is_assumed_to_have_none():
+    game = new_game()
+    active(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    hand(game, 0, "Lightning Energy")  # so that player 0 has a decision to take
+    hand(game, 1, "Psychic Energy", "Eevee", "Eevee")
+    start(game, turn=5, current=0)
+    observation = observe(game, 0)
+    position = position_from_observation(observation)
+    assert not position.opponent.energy_attached
+    assert expected_energy_in_hand(position.opponent, position) == 0
+    position.opponent.energy_attached = True  # had they attached one, their hidden cards could hold more
+    assert expected_energy_in_hand(position.opponent, position) > 0
+
+
+# ---------------------------------------------------------------- Φ
+
+
+def test_phi_is_antisymmetric_when_both_players_know_the_same():
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D", "L"], damage=30)
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee", evolutions=["Jolteon ex"], energies=["L"], damage=60)
+    start(game)
+    assert evaluate(observe(game, 0)).phi == pytest.approx(-evaluate(observe(game, 1)).phi)
+
+
+def test_phi_on_random_games_is_finite_and_ends_on_the_winner():
+    for seed in range(5):
+        game = Game(seed=seed)
+        rng = random.Random(seed)
+        while not game.done:
+            for viewer in (0, 1):
+                assert abs(evaluate(observe(game, viewer)).phi) < 50
+            game.step(rng.randrange(len(game.pending.options)))
+        if game.winner is not None:
+            assert evaluate(observe(game, game.winner)).phi > 0
+            assert "phi" in features(observe(game, 1 - game.winner))
+
+
+def test_super_scoop_up_values_a_damaged_ex_that_wont_attack_this_turn():
+    from ptcg_rl.heuristic.evaluation import card_value
+
+    game = new_game()
+    active(game, 0, "Absol ex", damage=80)  # no energy: it won't attack, the ready Absol ex will
+    bench(game, 0, "Absol ex", energies=["D", "P"], damage=50)
+    active(game, 1, "Eevee")
+    start(game)
+    position = _position(game)
+    assert card_value("Super Scoop Up", position.me, position) == pytest.approx(6 + 3 * 0.8)

@@ -7,7 +7,7 @@ from collections import Counter
 from .state import PlayerState, PokemonSlot
 
 
-def _pokemon_view(slot: PokemonSlot | None) -> dict | None:
+def _pokemon_view(slot: PokemonSlot | None, turn: int) -> dict | None:
     if slot is None:
         return None
     definition = slot.definition
@@ -20,7 +20,10 @@ def _pokemon_view(slot: PokemonSlot | None) -> dict | None:
         "condition": slot.rotation,
         "poisoned": slot.poisoned,
         "burned": slot.burned,
-        "protected": slot.protected_turn >= 0,
+        # Agility: attacks can't affect it during this turn or the next one.
+        "protected": slot.protected_turn >= turn,
+        "turn_played": slot.turn_played,  # game turn its Basic was put into play (0 = setup)
+        "turn_evolved": slot.turn_evolved,  # -1 if never evolved
     }
 
 
@@ -28,8 +31,8 @@ def _public_view(game, player: PlayerState) -> dict:
     """What both players see of `player`'s side. The turn flags are those of the player's current or
     most recent turn: during your turn, the opponent's flags tell what they did last turn."""
     return {
-        "active": _pokemon_view(player.active),
-        "bench": [_pokemon_view(slot) for slot in player.bench],
+        "active": _pokemon_view(player.active, game.turn),
+        "bench": [_pokemon_view(slot, game.turn) for slot in player.bench],
         "discard": [card.name for card in player.discard],
         "supporter_zone": [card.name for card in player.supporter_zone],
         "limbo": [card.name for card in game.limbo if card.owner == player.index],
@@ -40,6 +43,7 @@ def _public_view(game, player: PlayerState) -> dict:
         "supporter_played": player.supporter_played,
         "stadium_played": player.stadium_played,
         "retreated": player.retreated,
+        "powers_locked": player.powers_locked_turn >= game.turn,  # Shield Beam, now or during their next turn
     }
 
 

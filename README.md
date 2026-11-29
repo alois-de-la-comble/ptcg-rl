@@ -98,6 +98,7 @@ ptcg_rl/engine/
   observe.py     a player's view (hides hidden information)
   invariants.py  consistency checks (60 cards, Bench, damage…)
 ptcg_rl/agents/  Agent interface, RandomAgent, registry by name
+ptcg_rl/heuristic/  position model from an observation, attack estimates, evaluation Φ (docs/heuristic.md)
 ptcg_rl/arena.py play_game, play_match (parallel, reproducible), summarize
 ptcg_rl/web/     play against an agent: session.py (game, undo, export), server.py (JSON API), static/ (page)
 tests/           one or more tests per card and per rule, plus agents, matches and the web session

@@ -144,4 +144,8 @@ L'heuristique sert de référence d'évaluation, d'adversaire fixe et de profess
 - **Phase 4 — en cours.** Conception écrite dans [docs/heuristic.md](docs/heuristic.md) (29/11/2026).
   - Étape 1 faite : `observe()` donne ce qu'un bon joueur sait. Les drapeaux du dernier tour adverse (énergie, Supporter, Stade, retraite), les cartes vues entrer dans la main adverse (recherches, cartes revenues du jeu), et les cartes non localisées de chaque côté (`unseen_cards`, en `{nom: nombre}`, jamais en liste pour ne pas trahir l'ordre du deck). Elles s'y ajoutent avec mes Récompenses une fois mon deck fouillé (`prize_cards`).
   - Coût : ~3 µs de plus par `observe`, soit ~410 parties/s au lieu de ~540 en mode entraînement avec l'agent aléatoire. C'est négligeable devant l'encodage par le réseau.
-  - Prochaine étape : features et Φ, puis un agent glouton (l'option qui maximise Φ) pour la première courbe contre l'aléatoire.
+  - Étape 2 faite : `ptcg_rl/heuristic/` calcule Φ et des features à partir d'une observation, en 0,3 ms.
+    - Les trois composantes sont en place : Récompenses avec progression, main, et planning d'attaques.
+    - Le planning d'attaques fait ce qui était voulu : un deuxième attaquant prêt ne vaut rien quand l'énergie abonde, et compte quand elle manque.
+    - Les parties aléatoires ne valident pas Φ, car elles finissent par deck vide : Φ y prédit même le perdant. Le calage se fera sur des parties de l'heuristique.
+  - Prochaine étape : un agent glouton (l'option qui maximise Φ) pour la première courbe contre l'aléatoire.

@@ -30,6 +30,9 @@ On top of the board, hands and discard piles, `observe()` gives the heuristic:
 | `me.unseen_cards` | My deck and prizes together, as `{name: count}`. |
 | `me.prize_cards` | My prizes as `{name: count}`, once I have searched my deck; `None` before that. A good player memorizes the deck during the first search, and the prizes follow by subtraction. The deck is then `unseen_cards − prize_cards`. |
 | `me.limbo`, `opponent.limbo` | Cards being played while their effect resolves. |
+| `turn_played`, `turn_evolved` of each Pokémon | Whether it can evolve this turn. |
+| `powers_locked` of each side | Shield Beam: no Poké-Powers now or during that player's next turn. |
+| `protected` of each Pokémon | Agility: attacks can't affect it during this turn or the next. Before, the flag stayed true after the protection ended. |
 
 ## 2. Position evaluation Φ
 
@@ -83,7 +86,7 @@ The hand value is the sum of the card values below. They depend on the board, an
 | Holon Adventurer | 5 |
 | Scott | 5 |
 | Holon Transceiver | 7 |
-| Super Scoop Up | 6 + 3 × damage / HP of our most damaged ex that won't be the main attacker this turn (up to 9 when it is about to be Knocked Out) |
+| Super Scoop Up | 6 + 3 × damage / HP of our most damaged ex that won't attack this turn, the Active included (up to 9 when it is about to be Knocked Out) |
 | Windstorm | 3; 6 if Giant Stump keeps us from benching a Basic we want to play |
 | Giant Stump | 3; 6 if a player has 4 or more Pokémon in play; *(proposal)* or 6 + 3 × damage / HP of our most damaged Benched Pokémon if higher, the same form as Super Scoop Up |
 | Holon's Castform (as energy) | 10 |
@@ -207,14 +210,33 @@ At every decision, each legal option gets the value of the best plan that starts
 - **Weights.** Play heuristic games, log the components at the end of each turn, and fit a logistic regression on the winner. The wᵢ make Φ the log-odds of winning. A calibration plot (predicted vs observed win rate) goes in this document.
 - **Curves.** Win rate against random, greedy against planner, depth 0 / 1 / 2, and a sweep over γ. All of them are run with `ptcg_rl.arena.play_match`.
 
+Random games can't be used for this. 98.8 % of them end by deck out, so the player with more cards left wins: the deck-size difference predicts the winner with an AUC of 0.87 at turn 40. Hand and board values *anti*-predict it (AUC 0.38 to 0.48 between turns 10 and 40), because a big hand and a full board are what a player who drew more cards has. The fit and the curves need games played by the heuristic itself.
+
 ## 7. Build order
 
 1. Observation fields of section 1 (done).
-2. Features and Φ, with the tables above.
+2. Features and Φ, with the tables above (done: `ptcg_rl/heuristic/`, 0.3 ms per evaluation).
 3. Greedy agent that plays the option with the best Φ after it. It gives the first curve against random.
 4. Turn planner.
 5. Opponent's reply, then the depth curve.
 6. Weight fit and calibration.
+
+## Implementation notes (step 2)
+
+Code: `ptcg_rl/heuristic/`.
+- `position.py`: the model of the position, built from an observation.
+- `attacks.py`: attack costs, missing energy, damage per target.
+- `evaluation.py`: Φ and `features()`.
+
+Where the code had to choose, it did this:
+- **Bonuses need damage.** The near-KO bonuses of 2.1 only apply to a damaged Pokémon. Otherwise an undamaged Holon's Voltorb (40 HP) would already count as prize progress.
+- **Attack effects.** Only damage is valued. Thundershock's paralysis, the energy Thunder Blast discards, Shield Beam's lock, draws and searches are ignored.
+- **Energy supply counts units, not types.** The schedule checks that an attack's type requirements can be met, but assumes the energy to come has the right type.
+- **Opponent's damage.** Their best attack is the one their Pokémon can use with at most one more energy (none if they probably hold no energy). It is applied every turn, deterministically.
+- **First attacker.** A Benched Pokémon can be the first attacker only if the Active can retreat (counting this turn's attachment), or will be Knocked Out first.
+- **Super Scoop Up's "won't be the main attacker"** excludes the Pokémon the attack schedule has attacking first. A damaged Active that won't attack counts: scooping it up clears the way for the next attacker.
+- **Holon Mentor's "first to be played in the game"** is read as: we haven't played a Supporter yet.
+- **Floors.** ε is 1 point for the hand and board values, and 0.05 for the prizes needed.
 
 ## Open points
 

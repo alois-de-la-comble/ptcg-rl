@@ -6,7 +6,7 @@ one unit {"L"}, Holon's Castform is two units that can each pay any type.
 
 from __future__ import annotations
 
-from .carddb import ALL_TYPES, CardDef
+from .carddb import ALL_TYPES, CardDef, card_db
 from .state import Card, PokemonSlot
 
 COLORLESS = frozenset({"C"})
@@ -44,6 +44,28 @@ def card_energy_units(card: Card, slot: PokemonSlot) -> list[frozenset[str]]:
 def slot_energy_units(slot: PokemonSlot) -> list[frozenset[str]]:
     """Energy units provided by every card attached to `slot`."""
     return [unit for energy in slot.energies for unit in card_energy_units(energy, slot)]
+
+
+def energy_units_from_names(energy_names: list[str]) -> list[frozenset[str]]:
+    """`slot_energy_units` for a Pokémon described by the names of its attached cards (an observation)."""
+    definitions = card_db()
+    special_count = sum(
+        1 for name in energy_names if name in POKEMON_AS_ENERGY or not definitions[name].is_basic_energy
+    )
+    units: list[frozenset[str]] = []
+    for name in energy_names:
+        card_def = definitions[name]
+        if card_def.is_basic_energy:
+            units.append(frozenset({card_def.provides}))
+        elif name == "Multi Energy":
+            units.append(COLORLESS if special_count > 1 else ALL_TYPES)
+        elif name == "Holon's Castform":
+            units.extend((ALL_TYPES, ALL_TYPES))
+        elif name == "Holon's Voltorb":
+            units.append(COLORLESS)
+        else:
+            raise ValueError(f"{name} is not an energy")
+    return units
 
 
 def can_pay(available: list[frozenset[str]], cost: list[str] | tuple[str, ...]) -> bool:
