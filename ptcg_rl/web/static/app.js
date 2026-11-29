@@ -1,0 +1,527 @@
+"use strict";
+
+// What the page knows besides the server's view.
+const page = {
+  view: null,
+  cards: {},          // card name -> {image, small, supertype, type, provides}
+  filter: null,       // {card, position, attack}: narrows the options after a click on the board
+  reveal: readSetting("reveal", false),
+  showChoices: readSetting("showChoices", true),
+  logMark: null,      // log length before the human's last move: later lines are highlighted
+  busy: false,
+  gameOverShown: false,
+};
+
+const HAND_KINDS = new Set(["play_basic", "evolve", "attach", "play_trainer", "card"]);
+const KIND_GROUPS = [
+  ["play_basic", "Bench a Basic"], ["evolve", "Evolve"], ["attach", "Attach"], ["play_trainer", "Play a Trainer"],
+  ["retreat", "Retreat"], ["attack", "Attack"], ["end_turn", null],
+];
+const CONDITION_LABELS = { asleep: "Asleep", paralyzed: "Paralyzed", confused: "Confused" };
+
+function readSetting(name, fallback) {
+  try {
+    const stored = localStorage.getItem("ptcg." + name);
+    return stored === null ? fallback : JSON.parse(stored);
+  } catch { return fallback; }
+}
+function writeSetting(name, value) {
+  try { localStorage.setItem("ptcg." + name, JSON.stringify(value)); } catch { /* private mode */ }
+}
+
+// ------------------------------------------------------------------ server
+
+async function api(path, body) {
+  const request = body === undefined
+    ? {}
+    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, reveal: page.reveal }) };
+  const response = await fetch(path, request);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || response.statusText);
+  return data;
+}
+
+async function act(path, body = {}, { markLog = false } = {}) {
+  if (page.busy) return;
+  page.busy = true;
+  try {
+    const before = page.view ? page.view.log.length : 0;
+    const view = await api(path, body);
+    page.logMark = markLog ? before : null;
+    page.filter = null;
+    if (path !== "/api/play") {
+      page.gameOverShown = false;
+      closeModal();
+    }
+    render(view);
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    page.busy = false;
+  }
+}
+
+async function refresh() {
+  render(await api(`/api/state?reveal=${page.reveal ? 1 : 0}`));
+}
+
+function choose(option) {
+  act("/api/play", { index: option.index, steps: page.view.steps }, { markLog: true });
+}
+
+// ------------------------------------------------------------------ small DOM helpers
+
+function h(tag, attributes = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === "class") element.className = value;
+    else if (key.startsWith("on")) element.addEventListener(key.slice(2), value);
+    else if (key === "dataset") Object.assign(element.dataset, value);
+    else element.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    element.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return element;
+}
+
+function playerLabel(index) {
+  return page.view.players[index].label;
+}
+
+function withNames(line) {
+  const human = `P${page.view.human}`;
+  return line.replace(new RegExp(`\\b${human}\\b`, "g"), `${human} (you)`);
+}
+
+function positionKey(position) {
+  return position ? `${position[0]},${position[1]}` : null;
+}
+
+function toast(message) {
+  const element = document.getElementById("toast");
+  element.textContent = message;
+  element.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { element.hidden = true; }, 3500);
+}
+
+// ------------------------------------------------------------------ cards
+
+function cardFace(name, { size = "", extraClass = "" } = {}) {
+  const info = page.cards[name];
+  const element = h("div", { class: `card ${size} ${extraClass}`, dataset: { name }, title: name });
+  if (info) {
+    const image = h("img", { src: info.small, alt: name, loading: "lazy" });
+    image.addEventListener("error", () => { image.remove(); element.append(h("span", { class: "fallback" }, name)); });
+    element.append(image);
+  } else {
+    element.append(h("span", { class: "fallback" }, name));
+  }
+  return element;
+}
+
+function cardBack(size = "") {
+  return h("div", { class: `card card-back ${size}`, "aria-label": "face-down card" });
+}
+
+function energyPip(name) {
+  const info = page.cards[name] || {};
+  if (name === "Multi Energy") return h("span", { class: "energy multi", title: name }, "★");
+  if (name === "Holon's Castform") return h("span", { class: "energy castform", title: name + " (2 of any type)" }, "2");
+  if (name === "Holon's Voltorb") return h("span", { class: "energy C", title: name + " (Colorless)" }, "C");
+  const code = info.provides || "C";
+  return h("span", { class: `energy ${code}`, title: name }, code);
+}
+
+// ------------------------------------------------------------------ options and the board
+
+function decision() {
+  return page.view.decision;
+}
+
+function optionsForHandCard(name) {
+  const current = decision();
+  if (!current) return [];
+  return current.options.filter((option) => option.card === name && HAND_KINDS.has(option.kind));
+}
+
+function optionsForPosition(position) {
+  const current = decision();
+  if (!current) return [];
+  const key = positionKey(position);
+  const byTarget = current.options.filter((option) => positionKey(option.target) === key);
+  if (byTarget.length || position[1] !== 0 || position[0] !== page.view.human) return byTarget;
+  return current.options.filter((option) => option.kind === "attack");  // the human's Active: its attacks
+}
+
+function visibleOptions() {
+  const current = decision();
+  if (!current) return [];
+  const filter = page.filter;
+  if (!filter) return current.options;
+  return current.options.filter((option) =>
+    (filter.card === undefined || (option.card === filter.card && HAND_KINDS.has(option.kind))) &&
+    (filter.position === undefined || optionsForPosition(filter.position).includes(option)));
+}
+
+function clickHandCard(name) {
+  const matches = page.filter?.position ? visibleOptions().filter((option) => option.card === name) : optionsForHandCard(name);
+  if (!matches.length) return;
+  if (matches.length === 1 && decision().kind === "main") return choose(matches[0]);
+  page.filter = { card: name };
+  render(page.view);
+}
+
+function clickSlot(position) {
+  let matches = optionsForPosition(position);
+  if (page.filter?.card !== undefined) matches = matches.filter((option) => option.card === page.filter.card && HAND_KINDS.has(option.kind));
+  if (!matches.length) return;
+  if (matches.length === 1 && matches[0].target) return choose(matches[0]);
+  page.filter = page.filter?.card !== undefined ? { ...page.filter, position } : { position };
+  render(page.view);
+}
+
+function highlightOption(option, on) {
+  for (const element of document.querySelectorAll(".hovered")) element.classList.remove("hovered");
+  if (!on || !option) return;
+  if (option.card && HAND_KINDS.has(option.kind)) {
+    for (const element of document.querySelectorAll(`.hand .card[data-name="${CSS.escape(option.card)}"]`)) element.classList.add("hovered");
+  }
+  const key = option.kind === "attack" ? positionKey([page.view.human, 0]) : positionKey(option.target);
+  if (key) document.querySelector(`.slot[data-position="${key}"] .card`)?.classList.add("hovered");
+}
+
+// ------------------------------------------------------------------ rendering
+
+function render(view) {
+  page.view = view;
+  renderStatus();
+  renderBoard();
+  renderDecision();
+  renderLog();
+  document.getElementById("undo").disabled = !view.can_undo;
+  document.getElementById("reveal").checked = page.reveal;
+  document.getElementById("show-choices").checked = page.showChoices;
+  if (view.phase === "over" && !page.gameOverShown) {
+    page.gameOverShown = true;
+    showGameOver();
+  }
+}
+
+function renderStatus() {
+  const view = page.view;
+  const parts = [`seed <b>${view.seed}</b>`];
+  if (view.phase === "setup") parts.push("<b>setup</b>");
+  else if (view.phase === "over") parts.push(`<b>game over</b> after ${view.turn} turns`);
+  else parts.push(`turn <b>${view.turn}</b> · <b>${playerLabel(view.current)}</b>`);
+  parts.push(`you are P${view.human}`);
+  document.getElementById("status").innerHTML = parts.join(" · ");
+}
+
+function renderBoard() {
+  const view = page.view;
+  const board = document.getElementById("board");
+  const opponent = 1 - view.human;
+  board.replaceChildren(renderSide(view.players[opponent], true), renderCenter(), renderSide(view.players[view.human], false));
+}
+
+function renderSide(side, isTop) {
+  const view = page.view;
+  const mine = side.index === view.human;
+  const head = h("div", { class: "side-head" },
+    h("span", { class: "name" }, `${side.label} (P${side.index})`),
+    view.phase === "play" && view.current === side.index ? h("span", { class: "turn-marker" }, "to play") : null,
+    view.phase !== "setup" ? [
+      chip("Energy", side.flags.energy_attached), chip("Supporter", side.flags.supporter_played),
+      chip("Stadium", side.flags.stadium_played), chip("Retreat", side.flags.retreated),
+    ] : null,
+    side.supporter_zone.length ? h("span", {}, "Supporter: ", side.supporter_zone.join(", ")) : null,
+  );
+
+  const prizes = h("div", { class: "prizes", title: `${side.prizes.length} prize(s) left` },
+    side.prizes.map((name) => (name ? cardFace(name, { size: "small" }) : cardBack("small"))));
+  const piles = h("div", { class: "piles" },
+    pile("Deck", side.deck_count, side.deck, side.deck ? `${side.label}'s deck, top card first` : null, true),
+    pile("Discard", side.discard.length, side.discard, `${side.label}'s discard pile`, false));
+
+  let active;
+  if (side.face_down_count) active = h("div", { class: "slot active" }, cardBack(), h("span", { class: "hp" }, `${side.face_down_count} face down`));
+  else active = side.active ? slotElement(side.active, true) : h("div", { class: "bench-slot-empty" });
+  const benchSlots = side.bench.map((slot) => slotElement(slot, false));
+  for (let index = side.bench.length; index < view.bench_limit; index += 1) benchSlots.push(h("div", { class: "bench-slot-empty" }));
+  const bench = h("div", { class: "bench", title: "Bench" }, benchSlots);
+  const fieldRow = h("div", { class: "field-row" }, prizes, h("div", { class: "active-zone" }, active), bench, piles);
+
+  // A hidden hand is only a count; a visible one is a row of cards.
+  const hand = side.hand
+    ? h("div", { class: "hand" }, side.hand.map((name) => (mine ? handCard(name, true) : cardFace(name, { size: "small" }))))
+    : null;
+  head.append(h("span", { class: "hand-count" }, `Hand ${side.hand_count}`));
+
+  const rows = isTop ? [head, hand, fieldRow] : [fieldRow, hand, head];
+  return h("div", { class: `side ${isTop ? "top" : "bottom"}` }, rows);
+}
+
+function chip(label, on) {
+  return h("span", { class: `chip ${on ? "on" : ""}`, title: on ? `${label}: done this turn` : `${label}: not yet this turn` }, label);
+}
+
+function pile(label, count, cards, title, faceDown) {
+  let top;
+  if (!count) top = h("div", { class: "pile-empty" });
+  else if (faceDown) top = cardBack();
+  else top = cardFace(cards[cards.length - 1]);
+  const button = h("button", { class: "pile", title: cards ? "Click to see the cards" : label },
+    top, h("span", { class: "count" }, `${label} ${count}`));
+  if (cards && count) button.addEventListener("click", () => showCardList(title, faceDown ? cards : [...cards].reverse()));
+  return button;
+}
+
+function handCard(name, mine) {
+  const element = cardFace(name);
+  if (mine && optionsForHandCard(name).length) {
+    element.classList.add("playable");
+    element.addEventListener("click", () => clickHandCard(name));
+  }
+  if (page.filter?.card !== undefined && page.filter.card !== name) element.classList.add("dimmed");
+  return element;
+}
+
+function slotElement(slot, isActive) {
+  const conditionClass = slot.condition ? `rot-${slot.condition}` : "";
+  const card = cardFace(slot.name, { extraClass: conditionClass });
+  if (slot.stack.length > 1) card.append(h("span", { class: "stack-badge", title: slot.stack.join(" → ") }, `+${slot.stack.length - 1}`));
+  if (slot.damage) card.append(h("span", { class: "damage" }, slot.damage));
+  const left = slot.hp - slot.damage;
+  const bar = h("div", { class: "hp-bar" }, h("span", { class: left <= slot.hp / 3 ? "low" : "", style: `width:${Math.max(0, (100 * left) / slot.hp)}%` }));
+  const markers = h("div", { class: "markers" },
+    slot.condition ? h("span", { class: "marker condition" }, CONDITION_LABELS[slot.condition]) : null,
+    slot.poisoned ? h("span", { class: "marker poisoned" }, "Poisoned") : null,
+    slot.burned ? h("span", { class: "marker burned" }, "Burned") : null,
+    slot.protected ? h("span", { class: "marker protected", title: "Effects of attacks are prevented" }, "Protected") : null);
+  const element = h("div", { class: `slot ${isActive ? "active" : ""}`, dataset: { position: positionKey(slot.position) } },
+    card,
+    h("div", { style: "width:100%" }, bar),
+    h("span", { class: "hp" }, `${left}/${slot.hp} HP`),
+    h("span", { class: "retreat" }, `retreat ${slot.retreat}`),
+    h("div", { class: "energies" }, slot.energies.map(energyPip)),
+    markers);
+  const matches = optionsForPosition(slot.position);
+  if (matches.length) {
+    card.classList.add("targetable");
+    card.addEventListener("click", () => clickSlot(slot.position));
+  }
+  if (page.filter?.position && positionKey(page.filter.position) !== positionKey(slot.position)) card.classList.add("dimmed");
+  return element;
+}
+
+function renderCenter() {
+  const view = page.view;
+  return h("div", { class: "center-strip" },
+    h("span", { class: "label" }, "Stadium"),
+    view.stadium ? [cardFace(view.stadium.name, { size: "small" }), h("span", {}, `${view.stadium.name} (${playerLabel(view.stadium.owner)})`)] : h("span", { class: "label" }, "none"),
+    view.limbo.length ? [h("span", { class: "label" }, "· Being played"), view.limbo.map((name) => cardFace(name, { size: "small" }))] : null,
+  );
+}
+
+function renderDecision() {
+  const view = page.view;
+  const box = document.getElementById("decision");
+  const current = decision();
+  if (!current) {
+    const text = view.phase === "over" ? gameOverText() : "Waiting…";
+    box.replaceChildren(h("h2", {}, "Decision"), h("p", { class: "waiting" }, text),
+      view.phase === "over" ? h("button", { onclick: () => newGame() }, "New game") : null);
+    return;
+  }
+  const options = visibleOptions();
+  const children = [h("h2", {}, "Your decision"), h("p", { class: "prompt" }, current.prompt || current.kind)];
+  if (page.filter) {
+    const what = page.filter.card ?? (page.filter.position ? "this Pokémon" : "");
+    children.push(h("div", { class: "filter-note" }, `Options for ${what}`,
+      h("button", { onclick: () => { page.filter = null; render(page.view); } }, "Show all")));
+  }
+  let shortcut = 0;
+  const optionButton = (option) => {
+    shortcut += 1;
+    const button = h("button", {
+      class: `option ${option.kind === "end_turn" ? "end" : ""} ${option.kind === "attack" ? "attack" : ""}`,
+      dataset: { shortcut },
+      onclick: () => choose(option),
+      onmouseenter: () => highlightOption(option, true),
+      onmouseleave: () => highlightOption(option, false),
+    },
+    shortcut <= 9 ? h("span", { class: "key" }, shortcut) : h("span", { class: "key" }),
+    option.card && page.cards[option.card] && option.kind !== "attack" ? cardFace(option.card, { size: "tiny" }) : null,
+    h("span", {}, option.label));
+    return button;
+  };
+  if (current.kind === "main" && !page.filter) {
+    for (const [kind, title] of KIND_GROUPS) {
+      const group = options.filter((option) => option.kind === kind);
+      if (!group.length) continue;
+      children.push(h("div", { class: "option-group" }, title ? h("h3", {}, title) : null, h("div", { class: "options" }, group.map(optionButton))));
+    }
+    const other = options.filter((option) => !KIND_GROUPS.some(([kind]) => kind === option.kind));
+    if (other.length) children.push(h("div", { class: "options" }, other.map(optionButton)));
+  } else {
+    children.push(h("div", { class: "options" }, options.map(optionButton)));
+  }
+  box.replaceChildren(...children);
+}
+
+function renderLog() {
+  const view = page.view;
+  const list = document.getElementById("log");
+  const items = [];
+  const choicesAt = new Map();
+  if (page.showChoices) {
+    for (const entry of view.trail) {
+      if (!choicesAt.has(entry.log_index)) choicesAt.set(entry.log_index, []);
+      choicesAt.get(entry.log_index).push(entry);
+    }
+  }
+  const choiceItems = (index) => (choicesAt.get(index) || []).map((entry) =>
+    h("li", { class: "choice", title: entry.prompt }, `› P${entry.player} chose: ${entry.label}`));
+  view.log.forEach((line, index) => {
+    items.push(...choiceItems(index));
+    const isNew = page.logMark !== null && index >= page.logMark;
+    items.push(h("li", { class: `${line.startsWith("---") ? "turn" : ""} ${isNew ? "new" : ""}` }, withNames(line)));
+  });
+  items.push(...choiceItems(view.log.length));
+  list.replaceChildren(...items);
+  list.scrollTop = list.scrollHeight;
+}
+
+function gameOverText() {
+  const view = page.view;
+  if (view.winner === null) return `Draw (${view.end_reason}).`;
+  return `${view.winner === view.human ? "You win" : `${playerLabel(view.winner)} wins`} (${view.end_reason}).`;
+}
+
+// ------------------------------------------------------------------ modals
+
+function openModal(title, ...content) {
+  document.getElementById("modal-title").textContent = title;
+  document.getElementById("modal-body").replaceChildren(...content);
+  document.getElementById("modal").hidden = false;
+}
+
+function closeModal() {
+  document.getElementById("modal").hidden = true;
+}
+
+function showCardList(title, cards) {
+  openModal(`${title} (${cards.length})`, h("div", { class: "card-list" }, cards.map((name) => cardFace(name))));
+}
+
+function showGameOver() {
+  const view = page.view;
+  const headline = view.winner === null ? "Draw" : view.winner === view.human ? "You win!" : `${playerLabel(view.winner)} wins`;
+  openModal("Game over",
+    h("div", { class: "game-over" }, h("strong", {}, headline), `${view.end_reason} · turn ${view.turn}`),
+    h("div", { class: "row" }, h("button", { onclick: closeModal }, "Look at the board"), h("button", { onclick: () => { closeModal(); newGame(); } }, "New game")));
+}
+
+async function showExport() {
+  const exported = await api("/api/export");
+  const json = JSON.stringify({ seed: exported.seed, human: exported.human, agent: exported.agent, history: exported.history });
+  const copyButton = (text) => h("button", {
+    onclick: async () => {
+      try { await navigator.clipboard.writeText(text); toast("Copied"); } catch { toast("Copy failed: select the text instead"); }
+    },
+  }, "Copy");
+  openModal(`Export: seed ${exported.seed}, turn ${exported.turn}, ${exported.history.length} steps`,
+    h("h2", {}, "Game (paste it in Load to come back here)"), h("textarea", { readonly: true }, json), h("div", { class: "row" }, copyButton(json)),
+    h("h2", {}, "Unit test skeleton (tests/)"), h("textarea", { readonly: true, rows: 12 }, exported.test), h("div", { class: "row" }, copyButton(exported.test)));
+}
+
+function showLoad() {
+  const area = h("textarea", { placeholder: '{"seed": 42, "human": 0, "agent": "random", "history": [0, 1, 0]}' });
+  openModal("Load a game", h("p", {}, "Paste a game from Export. The agent's next moves may differ from the original game."), area,
+    h("div", { class: "row" }, h("button", {
+      onclick: () => {
+        let game;
+        try { game = JSON.parse(area.value); } catch { return toast("This is not valid JSON"); }
+        closeModal();
+        act("/api/load", game);
+      },
+    }, "Load")));
+}
+
+function newGame() {
+  const seed = document.getElementById("seed-input").value;
+  const human = Number(document.getElementById("seat-input").value);
+  act("/api/new", { seed: seed === "" ? null : Number(seed), human, agent: page.view?.agent || "random" });
+}
+
+// ------------------------------------------------------------------ card preview on hover
+
+function setupPreview() {
+  const preview = document.getElementById("preview");
+  const image = preview.querySelector("img");
+  document.addEventListener("mouseover", (event) => {
+    const card = event.target.closest?.(".card[data-name]");
+    if (!card || !page.cards[card.dataset.name]) { preview.hidden = true; return; }
+    image.src = page.cards[card.dataset.name].image;
+    image.alt = card.dataset.name;
+    // Inside the board, on the half away from the pointer, so it never hides the options.
+    const board = document.getElementById("board").getBoundingClientRect();
+    const width = preview.offsetWidth || 300;
+    const pointerOnLeft = event.clientX < board.left + board.width / 2;
+    preview.style.left = `${Math.max(8, pointerOnLeft ? board.right - width - 8 : board.left + 8)}px`;
+    preview.hidden = false;
+  });
+  document.addEventListener("mouseout", (event) => {
+    if (event.target.closest?.(".card[data-name]") && !event.relatedTarget?.closest?.(".card[data-name]")) preview.hidden = true;
+  });
+}
+
+// ------------------------------------------------------------------ start
+
+function setup() {
+  document.getElementById("new-game").addEventListener("click", newGame);
+  document.getElementById("undo").addEventListener("click", () => act("/api/undo"));
+  document.getElementById("export").addEventListener("click", showExport);
+  document.getElementById("load").addEventListener("click", showLoad);
+  document.getElementById("modal-close").addEventListener("click", closeModal);
+  document.getElementById("modal").addEventListener("click", (event) => { if (event.target.id === "modal") closeModal(); });
+  document.getElementById("reveal").addEventListener("change", (event) => {
+    page.reveal = event.target.checked;
+    writeSetting("reveal", page.reveal);
+    refresh();
+  });
+  document.getElementById("show-choices").addEventListener("change", (event) => {
+    page.showChoices = event.target.checked;
+    writeSetting("showChoices", page.showChoices);
+    renderLog();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.target.matches("input:not([type=checkbox]), textarea, select") ||event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "Escape") {
+      if (!document.getElementById("modal").hidden) closeModal();
+      else if (page.filter) { page.filter = null; render(page.view); }
+    } else if (!document.getElementById("modal").hidden) {
+      return;
+    } else if (event.key === "u" && page.view?.can_undo) {
+      act("/api/undo");
+    } else if (/^[1-9]$/.test(event.key)) {
+      document.querySelector(`#decision .option[data-shortcut="${event.key}"]`)?.click();
+    }
+  });
+  setupPreview();
+}
+
+(async function start() {
+  setup();
+  try {
+    page.cards = await api("/api/cards");
+    await refresh();
+    document.getElementById("seat-input").value = String(page.view.human);
+  } catch (error) {
+    toast("Cannot reach the server: " + error.message);
+  }
+})();

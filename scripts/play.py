@@ -1,0 +1,35 @@
+"""Play against an agent in the browser.
+
+    uv run python scripts/play.py                     # then open http://127.0.0.1:8000
+    uv run python scripts/play.py --seed 42 --seat 1  # replay a given game, sitting in seat 1
+"""
+
+from __future__ import annotations
+
+import argparse
+
+from ptcg_rl.agents import AGENTS
+from ptcg_rl.web import Session, serve
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--seed", type=int, help="seed of the first game (random by default)")
+    parser.add_argument("--seat", type=int, choices=(0, 1), default=0, help="your seat; who goes first is a coin flip")
+    parser.add_argument("--agent", default="random", choices=list(AGENTS))
+    args = parser.parse_args()
+
+    server = serve(Session.new(args.seed, args.seat, args.agent), args.host, args.port)
+    print(f"Playing against {args.agent} on http://{args.host}:{args.port}  (Ctrl+C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

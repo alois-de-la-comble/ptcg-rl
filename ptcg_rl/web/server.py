@@ -1,0 +1,116 @@
+"""A small local HTTP server: the page in `static/` and a JSON API around one `Session`.
+
+    GET  /api/state?reveal=1     the current view (reveal shows every hidden card)
+    GET  /api/cards              card name -> images and type
+    GET  /api/export             seed, history and a unit-test skeleton
+    POST /api/new     {seed?, human?, agent?}
+    POST /api/play    {index, steps}   steps: the history length the page saw, to ignore double clicks
+    POST /api/undo
+    POST /api/load    {seed, history, human?, agent?}
+
+Every POST answers with the new view. Only the standard library is used: one local player needs nothing more.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from ..engine import IllegalAction
+from .session import Session, card_catalogue
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+
+
+class GameServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address: tuple[str, int], session: Session):
+        super().__init__(address, RequestHandler)
+        self.session = session
+        self.lock = threading.Lock()
+        self.cards = card_catalogue()
+
+
+class RequestHandler(BaseHTTPRequestHandler):
+    server: GameServer
+
+    def log_message(self, format: str, *args) -> None:  # keep the terminal quiet
+        pass
+
+    def do_GET(self) -> None:
+        url = urlparse(self.path)
+        query = parse_qs(url.query)
+        with self.server.lock:
+            if url.path == "/api/state":
+                self._send_json(self.server.session.view(reveal=query.get("reveal") == ["1"]))
+            elif url.path == "/api/cards":
+                self._send_json(self.server.cards)
+            elif url.path == "/api/export":
+                self._send_json(self.server.session.export())
+            else:
+                self._send_static(url.path)
+
+    def do_POST(self) -> None:
+        url = urlparse(self.path)
+        try:
+            body = self._read_json()
+            with self.server.lock:
+                self._apply(url.path, body)
+                reveal = bool(body.get("reveal"))
+                self._send_json(self.server.session.view(reveal=reveal))
+        except (ValueError, KeyError, TypeError, IllegalAction) as error:
+            self._send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+
+    def _apply(self, path: str, body: dict) -> None:
+        server = self.server
+        if path == "/api/new":
+            seed = body.get("seed")
+            server.session = Session.new(None if seed in (None, "") else int(seed), int(body.get("human", 0)), body.get("agent", "random"))
+        elif path == "/api/play":
+            if int(body["steps"]) != len(server.session.game.history):
+                return  # the page was out of date (double click): answer with the current view
+            server.session.play(int(body["index"]))
+        elif path == "/api/undo":
+            server.session.undo()
+        elif path == "/api/load":
+            server.session = Session(int(body["seed"]), int(body.get("human", 0)), body.get("agent", "random"),
+                                     history=[int(index) for index in body["history"]])
+        else:
+            raise ValueError(f"unknown action {path}")
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(length) or b"{}")
+
+    def _send_json(self, payload, status: HTTPStatus = HTTPStatus.OK) -> None:
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_static(self, path: str) -> None:
+        file = (STATIC_DIR / (path.lstrip("/") or "index.html")).resolve()
+        if not file.is_file() or STATIC_DIR not in file.parents or file.suffix not in CONTENT_TYPES:
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        data = file.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", CONTENT_TYPES[file.suffix] + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def serve(session: Session, host: str = "127.0.0.1", port: int = 8000) -> GameServer:
+    """Build the server (call `serve_forever` on it)."""
+    return GameServer((host, port), session)

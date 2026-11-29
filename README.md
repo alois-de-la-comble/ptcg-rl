@@ -46,6 +46,17 @@ uv run python scripts/simulate.py --games 10000 --workers 8
 uv run python scripts/simulate.py --show 42
 ```
 
+### Playing in the browser
+
+```bash
+uv run python scripts/play.py
+```
+
+Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`). You play one seat, the agent the other.
+- Click an option (or press 1 to 9), or click a highlighted card in your hand and then its target. U undoes your last decision.
+- "Show hidden cards" reveals both hands, the decks and the prizes.
+- "Export" gives the game as JSON (paste it into "Load" to come back) and a unit-test skeleton that replays the position, to turn a rules bug into a test.
+
 ## Tests and fuzzing
 
 ```bash
@@ -80,7 +91,9 @@ ptcg_rl/engine/
   invariants.py  consistency checks (60 cards, Bench, damage…)
 ptcg_rl/agents/  Agent interface, RandomAgent, registry by name
 ptcg_rl/arena.py play_game, play_match (parallel, reproducible), summarize
-tests/           one or more tests per card and per rule, plus agents and matches
+ptcg_rl/web/     play against an agent: session.py (game, undo, export), server.py (JSON API), static/ (page)
+tests/           one or more tests per card and per rule, plus agents, matches and the web session
+scripts/play.py  web interface to play against an agent
 scripts/simulate.py  match between two agents, with statistics
 scripts/fuzz.py  random games in parallel
 scripts/bench.py single-process throughput (games/s, decisions/s), optional cProfile

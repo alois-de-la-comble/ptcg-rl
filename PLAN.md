@@ -138,4 +138,9 @@ L'heuristique sert de référence d'évaluation et d'adversaire fixe pour le PPO
   - Le premier joueur ne gagne que 47,7 % des parties, parce que 98,6 % d'entre elles finissent par deck vide et que c'est lui qui pioche en premier.
   - Seulement 0,3 Récompense prise par joueur en moyenne : l'agent aléatoire n'attaque presque jamais, car « Fin du tour » n'est qu'une option parmi beaucoup d'autres.
   - Débit avec `observe` à chaque décision : ~540 parties/s sur un cœur, ~2 500 parties/s sur 8. C'est suffisant pour démarrer le PPO en Python ; on reconsidérera Rust si la collecte devient le goulot.
-- **Phase 3 — à faire.** Interface web pour jouer contre l'agent aléatoire.
+- **Phase 3 — faite (29/11/2026).** `uv run python scripts/play.py`, puis http://127.0.0.1:8000.
+  - Serveur HTTP de la bibliothèque standard plutôt que FastAPI : un seul joueur local, aucune dépendance à ajouter. `ptcg_rl/web/session.py` tient la partie, fait jouer l'agent jusqu'à la prochaine décision humaine, garde un point de retour à chaque décision humaine (bouton Annuler) et exporte la partie.
+  - Plateau avec les illustrations, dégâts, énergies, états spéciaux (carte tournée), Récompenses, deck et défausse consultables. Les options sont des boutons (raccourcis 1 à 9) ; on peut aussi cliquer une carte de la main puis sa cible.
+  - Journal avec les choix de chaque joueur, nouvelles lignes surlignées. « Show hidden cards » montre les deux mains, les decks et les Récompenses.
+  - Export : la partie en JSON (rechargeable avec Load) et un squelette de test qui rejoue la position.
+- **Phase 4 — à faire.** Heuristique, conçue ensemble.
