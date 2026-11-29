@@ -195,7 +195,7 @@ def devo_flash(game, player, slot):
     if target is None:
         return
     card = target.stack.pop()
-    opponent.hand.append(card)
+    game.add_to_hand(opponent, [card])
     game.log_message(f"  Devo Flash returns {card.name} to P{opponent.index}'s hand")
 
 

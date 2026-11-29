@@ -16,6 +16,8 @@ class Card:
     definition: CardDef
     owner: int
     name: str = field(init=False)  # copy of definition.name, the most read attribute of the engine
+    # In a hand: True when the opponent saw it enter (search, card returned from play), False when drawn or taken as a prize.
+    shown: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
         self.name = self.definition.name
@@ -118,6 +120,8 @@ class PlayerState:
     retreated: bool = False
     powers_locked_turn: int = -1  # Shield Beam: can't use Poké-Powers during this turn
     mulligans: int = 0
+    # Once the player has looked through their deck, they know its contents, hence their prizes by subtraction.
+    has_searched_deck: bool = False
 
     def in_play(self) -> list[PokemonSlot]:
         """Active first, then the Bench in order."""

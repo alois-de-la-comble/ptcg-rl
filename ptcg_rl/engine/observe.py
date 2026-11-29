@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 from .state import PlayerState, PokemonSlot
 
 
@@ -22,31 +24,47 @@ def _pokemon_view(slot: PokemonSlot | None) -> dict | None:
     }
 
 
-def _public_view(player: PlayerState) -> dict:
-    """What both players see of `player`'s side."""
+def _public_view(game, player: PlayerState) -> dict:
+    """What both players see of `player`'s side. The turn flags are those of the player's current or
+    most recent turn: during your turn, the opponent's flags tell what they did last turn."""
     return {
         "active": _pokemon_view(player.active),
         "bench": [_pokemon_view(slot) for slot in player.bench],
         "discard": [card.name for card in player.discard],
         "supporter_zone": [card.name for card in player.supporter_zone],
+        "limbo": [card.name for card in game.limbo if card.owner == player.index],
         "hand_count": len(player.hand),
         "deck_count": len(player.deck),
         "prizes_count": len(player.prizes),
+        "energy_attached": player.energy_attached,
+        "supporter_played": player.supporter_played,
+        "stadium_played": player.stadium_played,
+        "retreated": player.retreated,
     }
 
 
+def _name_counts(cards: list) -> Counter:
+    """{card name: count}. A count, never a list: a list in zone order would leak the order of the deck."""
+    return Counter([card.name for card in cards])
+
+
 def observe(game, player: int) -> dict:
-    """The game as seen by `player`: their own hand and flags, public information for the opponent."""
+    """The game as seen by `player`: their own hand, public information for the opponent, and what each
+    player can deduce from the public decklists. "Unseen" cards are those the viewer cannot locate:
+    their own deck and prizes; the opponent's deck, prizes and the hand cards they did not show."""
     viewer, opponent = game.players[player], game.players[1 - player]
-    mine = _public_view(viewer)
+    mine = _public_view(game, viewer)
     mine.update(
         hand=[card.name for card in viewer.hand],
-        energy_attached=viewer.energy_attached,
-        supporter_played=viewer.supporter_played,
-        stadium_played=viewer.stadium_played,
-        retreated=viewer.retreated,
+        unseen_cards=_name_counts([*viewer.deck, *viewer.prizes]),
+        # Known once the player has looked through their deck; the deck is then unseen_cards - prize_cards.
+        prize_cards=_name_counts(viewer.prizes) if viewer.has_searched_deck else None,
     )
-    theirs = _public_view(opponent)
+    theirs = _public_view(game, opponent)
+    theirs.update(
+        known_hand=[card.name for card in opponent.hand if card.shown],
+        unseen_cards=_name_counts([*(card for card in opponent.hand if not card.shown), *opponent.deck, *opponent.prizes]),
+    )
     if game.phase == "setup":  # Pokémon are placed face down during setup
         theirs["active"] = None
         theirs["bench"] = []

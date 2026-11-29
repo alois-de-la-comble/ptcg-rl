@@ -27,7 +27,15 @@ The engine always waits on a decision (`game.pending`), and an agent answers wit
 
 ### Agents and matches
 
-An agent (`ptcg_rl.agents.Agent`) only receives `observe(game, player)`, where `observation["decision"]["options"]` describes each option (`kind`, `label`, `card`, `target`). It returns an index. `ptcg_rl.arena` plays games between two agents A and B, who swap seats every other game.
+An agent (`ptcg_rl.agents.Agent`) only receives `observe(game, player)`, where `observation["decision"]["options"]` describes each option (`kind`, `label`, `card`, `target`). It returns an index.
+
+The observation also holds what a careful player knows without seeing it:
+- the opponent's flags for their last turn;
+- the cards they were seen to put in their hand (`known_hand`);
+- the cards each side has that the viewer cannot locate (`unseen_cards`, `{name: count}`);
+- your prizes once you have searched your deck (`prize_cards`).
+
+The heuristic agent built on it is designed in [docs/heuristic.md](docs/heuristic.md). `ptcg_rl.arena` plays games between two agents A and B, who swap seats every other game.
 
 ```python
 from ptcg_rl.agents import RandomAgent

@@ -213,11 +213,20 @@ class Game:
         for _ in range(count):
             if not player.deck:
                 break
-            player.hand.append(player.deck.pop())
+            card = player.deck.pop()
+            card.shown = False
+            player.hand.append(card)
             drawn += 1
         if drawn:
             self.log_message(f"  P{player.index} draws {drawn}")
         return drawn
+
+    @staticmethod
+    def add_to_hand(player: PlayerState, cards: Iterable[Card]) -> None:
+        """Put cards into the hand in plain sight (found by a search, returned from play): the opponent knows them."""
+        for card in cards:
+            card.shown = True
+            player.hand.append(card)
 
     def bench_limit(self) -> int:
         return 3 if self.stadium is not None and self.stadium.name == "Giant Stump" else BENCH_SIZE
@@ -308,6 +317,7 @@ class Game:
 
     def search_deck(self, player: PlayerState, matches: Callable[[Card], bool], up_to: int, prompt: str):
         """Search the deck for up to `up_to` cards matching `matches` (may fail to find), then shuffle."""
+        player.has_searched_deck = True
         found: list[Card] = []
         for _ in range(up_to):
             candidates = [card for card in player.deck if matches(card)]
@@ -369,7 +379,7 @@ class Game:
             returned = yield from self.choose_card(player.index, list(slot.energies), "Holon's Castform: return an Energy card to your hand", kind="choose_card")
             self.limbo.remove(card)
             slot.energies.remove(returned)
-            player.hand.append(returned)
+            self.add_to_hand(player, [returned])
             self.log_message(f"  {returned.name} returns to P{player.index}'s hand")
         slot.energies.append(card)
         self.log_message(f"  P{player.index} attaches {card.name} to {slot.name}")
@@ -642,7 +652,9 @@ class Game:
             self.log_message(f"  {slot.name} (P{slot.owner}) is Knocked Out; P{taker.index} takes {prize_count} prize(s)")
             self.discard_slot(slot)
             for _ in range(prize_count):
-                taker.hand.append(taker.prizes.pop())
+                prize = taker.prizes.pop()
+                prize.shown = False
+                taker.hand.append(prize)
         self._check_win()
         for player in (self.players[1 - self.current], self.current_player):  # the opponent promotes first
             if player.active is None and player.bench:

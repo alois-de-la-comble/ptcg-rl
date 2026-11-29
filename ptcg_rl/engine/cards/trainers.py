@@ -16,7 +16,7 @@ def elms_training_method(game, player, card):
     found = yield from game.search_deck(
         player, lambda candidate: candidate.definition.is_evolution, 1, "Elm's Training Method: choose an Evolution card"
     )
-    player.hand.extend(found)
+    game.add_to_hand(player, found)
 
 
 @trainer("Mary's Request")
@@ -35,7 +35,7 @@ def holon_mentor(game, player, card):
         3,
         "Holon Mentor: choose a Basic Pokémon (100 HP or less)",
     )
-    player.hand.extend(found)
+    game.add_to_hand(player, found)
 
 
 def _holon_scientist_playable(game, player, card) -> bool:
@@ -63,7 +63,7 @@ def scott(game, player, card):
         3,
         "Scott: choose a Supporter or Stadium card",
     )
-    player.hand.extend(found)
+    game.add_to_hand(player, found)
 
 
 def _is_holon_supporter(card) -> bool:
@@ -82,9 +82,10 @@ def holon_transceiver(game, player, card):
     choice = yield from game.ask(player.index, "choose_card", options, "Holon Transceiver: choose a Holon Supporter")
     zone_name, name = choice.value
     if name is not None:
-        player.hand.append(game.take_card(player.deck if zone_name == "deck" else player.discard, name))
+        game.add_to_hand(player, [game.take_card(player.deck if zone_name == "deck" else player.discard, name)])
         game.log_message(f"  P{player.index} takes {name} from the {zone_name}")
     if zone_name == "deck":
+        player.has_searched_deck = True
         game.shuffle(player)
 
 
@@ -99,7 +100,7 @@ def super_scoop_up(game, player, card):
     returned = yield from game.choose_slot(player.index, choices, "Super Scoop Up: return 1 of your Pokémon to your hand")
     was_active = returned is player.active
     game.remove_slot(returned)
-    player.hand.extend(returned.all_cards())
+    game.add_to_hand(player, returned.all_cards())
     game.log_message(f"  {returned.name} and its attached cards return to P{player.index}'s hand")
     if was_active:
         yield from game.promote_new_active(player)

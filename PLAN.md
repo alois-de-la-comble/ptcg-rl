@@ -111,15 +111,13 @@ Source : <https://www.ptcglegends.com/rules-by-era>, période 2007-2010.
 
 ## Phase 4 — Heuristique, conçue ensemble
 
-On écrit les règles de décision à deux, à partir de ta connaissance du jeu. Une base de départ à discuter :
+Conception complète dans [docs/heuristic.md](docs/heuristic.md). En bref :
 
-- Mise en place : priorité à Eevee et Absol ex sur le Banc, Actif le moins exposé.
-- Ordre d'un tour : pioche (Supporters), recherche, évolution, énergie, puis attaque.
-- Évolution d'Eevee selon la situation : Jolteon ex pour les dégâts répartis, Espeon ex pour dé-évoluer, Vaporeon ex pour vider la main adverse.
-- Attaque choisie par une évaluation à un coup : KO possible ? dégâts infligés ? Récompenses prises ?
-- Gestion du Banc et de Giant Stump.
+- Trois couches qui ne lisent que `observe()`, pour être réutilisables par le PPO : des features, une évaluation de position Φ (façonnage de la récompense, pré-entraînement de la tête de valeur) et un score par option (clonage de comportement, puis ancre KL).
+- Φ = somme pondérée de log(moi / adversaire) sur trois composantes : Récompenses avec progression (les dégâts comptent comme une fraction de Récompense), main, et menaces sur le plateau (planning d'attaques sur les prochains tours selon l'énergie disponible). Les poids sont ajustés par régression logistique sur le vainqueur.
+- Planification du tour : attaques candidates (y compris via Prof. Elm et Holon Mentor, avec ou sans Poké-Powers), défense par sacrifice ou par fuite (Giant Stump, Super Scoop Up), évaluées après la réponse attendue de l'adversaire ; on rejoue le plan après chaque événement aléatoire.
 
-L'heuristique sert de référence d'évaluation et d'adversaire fixe pour le PPO. Elle peut aussi servir de pré-entraînement par imitation si le PPO a du mal à démarrer.
+L'heuristique sert de référence d'évaluation, d'adversaire fixe et de professeur pour le démarrage du PPO.
 
 ## Phase 5 — PPO en self-play
 
@@ -143,4 +141,7 @@ L'heuristique sert de référence d'évaluation et d'adversaire fixe pour le PPO
   - Plateau avec les illustrations, dégâts, énergies, états spéciaux (carte tournée), Récompenses, deck et défausse consultables. Les options sont des boutons (raccourcis 1 à 9) ; on peut aussi cliquer une carte de la main puis sa cible.
   - Journal avec les choix de chaque joueur, nouvelles lignes surlignées. « Show hidden cards » montre les deux mains, les decks et les Récompenses.
   - Export : la partie en JSON (rechargeable avec Load) et un squelette de test qui rejoue la position.
-- **Phase 4 — à faire.** Heuristique, conçue ensemble.
+- **Phase 4 — en cours.** Conception écrite dans [docs/heuristic.md](docs/heuristic.md) (29/11/2026).
+  - Étape 1 faite : `observe()` donne ce qu'un bon joueur sait. Les drapeaux du dernier tour adverse (énergie, Supporter, Stade, retraite), les cartes vues entrer dans la main adverse (recherches, cartes revenues du jeu), et les cartes non localisées de chaque côté (`unseen_cards`, en `{nom: nombre}`, jamais en liste pour ne pas trahir l'ordre du deck). Elles s'y ajoutent avec mes Récompenses une fois mon deck fouillé (`prize_cards`).
+  - Coût : ~3 µs de plus par `observe`, soit ~410 parties/s au lieu de ~540 en mode entraînement avec l'agent aléatoire. C'est négligeable devant l'encodage par le réseau.
+  - Prochaine étape : features et Φ, puis un agent glouton (l'option qui maximise Φ) pour la première courbe contre l'aléatoire.
