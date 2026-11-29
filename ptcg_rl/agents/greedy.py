@@ -24,6 +24,8 @@ TARGETED_ATTACKS = {
 }
 TIE_BREAK = 1e-6  # weight of the immediate Φ, so that it only separates options with the same end of turn
 LOW_DECK_SIZE = 6  # draw effects stop short of leaving fewer cards than this in the deck
+PLAY_ONLY_IF_STRICTLY_BETTER = {"Giant Stump"}  # it changes both Benches: kept unless it improves the end of turn
+STRICTLY_BETTER = 1e-9
 
 
 class GreedyAgent(Agent):
@@ -83,16 +85,20 @@ class GreedyAgent(Agent):
     def _scores(self, position: Position, decision: dict) -> list[float]:
         kind, options = decision["kind"], decision["options"]
         unchanged = self.evaluate(position)
-        scores = []
+        ends, scores = [], []
         for option in options:
             cases = self._outcomes(position, decision, option)
             if cases is None:
                 self.unhandled[(kind, decision["prompt"].split(":")[0], option["kind"])] += 1
+                ends.append(unchanged)
                 scores.append(unchanged)
                 continue
             end_of_turn = sum(probability * max(self.end_of_turn_value(outcome) for outcome in alternatives) for probability, alternatives in cases)
             immediate = sum(probability * max(self.evaluate(outcome) for outcome in alternatives) for probability, alternatives in cases)
+            ends.append(end_of_turn)
             scores.append(end_of_turn + TIE_BREAK * immediate)  # on equal endings, take the gain now
+        if kind == "main" and self.settings.get("stump_rule", "1") == "1":
+            _keep_unless_strictly_better(options, ends, scores)
         return scores
 
     def end_of_turn_value(self, position: Position) -> float:
@@ -222,6 +228,16 @@ class GreedyAgent(Agent):
         if prompt.startswith("Devo Flash"):
             return [(1.0, [forward.devolve(position, owner, index)])]
         return None
+
+
+def _keep_unless_strictly_better(options: list[dict], ends: list[float], scores: list[float]) -> None:
+    """The owner's rule: a card in PLAY_ONLY_IF_STRICTLY_BETTER is played only if its end of turn
+    beats every other option's; a tie (the tie-break on immediate Φ) keeps it in hand."""
+    for index, option in enumerate(options):
+        if option["kind"] == "play_trainer" and option["card"] in PLAY_ONLY_IF_STRICTLY_BETTER:
+            best_other = max((end for other, end in enumerate(ends) if other != index), default=float("-inf"))
+            if ends[index] <= best_other + STRICTLY_BETTER:
+                scores[index] = float("-inf") if best_other > float("-inf") else scores[index]
 
 
 def _found(position: Position, card: str, prompt: str) -> Position:

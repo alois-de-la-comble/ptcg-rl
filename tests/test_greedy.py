@@ -81,3 +81,15 @@ def test_agents_take_parameters_after_a_colon():
     assert agent.settings == {"attack_value": "marginal"}
     with pytest.raises(ValueError):
         make_agent("random:hand=0.5")
+
+
+def test_giant_stump_is_kept_unless_it_strictly_improves_the_end_of_turn():
+    from ptcg_rl.agents.greedy import _keep_unless_strictly_better
+
+    options = [{"kind": "play_trainer", "card": "Giant Stump"}, {"kind": "end_turn", "card": None}]
+    tied = [1.0 + 2e-6, 1.0 + 1e-6]  # equal ends, Giant Stump ahead on the immediate tie-break
+    _keep_unless_strictly_better(options, [1.0, 1.0], tied)
+    assert tied[0] < tied[1]
+    better = [1.5, 1.0]
+    _keep_unless_strictly_better(options, [1.5, 1.0], better)
+    assert better[0] > better[1]

@@ -262,3 +262,15 @@ def test_retreating_loses_the_energy_discarded():
     game.step(game.pending.find(kind="retreat"))
     game.step(game.pending.find(card="Psychic Energy"))
     assert energy_left(_position(game).me) == before - 1  # retreating discards one
+
+
+def test_an_eevee_in_play_is_an_evolution_base():
+    from ptcg_rl.heuristic.evaluation import evolution_bases
+
+    game = new_game()
+    active(game, 0, "Absol ex")
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    start(game)
+    position = _position(game)
+    assert evolution_bases(position.me) == 1  # Eevee, with its evolutions in the deck; Absol ex doesn't evolve

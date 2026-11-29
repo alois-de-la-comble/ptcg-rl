@@ -432,14 +432,30 @@ def energy_attached_count(side: Side) -> int:
     return sum(1 for pokemon in side.pokemon for name in pokemon.energies if is_attachable_energy(name))
 
 
+EVOLUTION_BASE_POINTS = 0.0  # per Pokémon in play that can still evolve; setting "evolution_base" (being measured)
+
+
+def evolution_bases(side: Side) -> int:
+    """Pokémon in play that an evolution card still left (in hand or unseen) could evolve. In play,
+    they can evolve next turn; a Basic still in hand can't evolve before the turn after."""
+    count = 0
+    for pokemon in side.pokemon:
+        evolutions = evolutions_of().get(pokemon.name, ())
+        if any(side.unseen[evolution.name] > 0 or evolution.name in side.known_hand for evolution in evolutions):
+            count += 1
+    return count
+
+
 def board_value(side: Side, position: Position) -> float:
     points_per_energy = setting(position, "energy_left", ENERGY_LEFT_POINTS)
     points_per_attached = setting(position, "attached_energy", ATTACHED_ENERGY_POINTS)
+    points_per_base = setting(position, "evolution_base", EVOLUTION_BASE_POINTS)
     return (
         threat_value(side, position)
         - 20 * no_pokemon_left_risk(side, position)
         + points_per_energy * energy_left(side)
         + points_per_attached * energy_attached_count(side)
+        + (points_per_base * evolution_bases(side) if points_per_base else 0.0)
     )
 
 
