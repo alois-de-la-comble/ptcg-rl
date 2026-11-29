@@ -30,6 +30,7 @@ class Pokemon:
     turn_evolved: int
     protected: bool  # Agility: attacks can't affect it until the end of the opponent's next turn
     stack: list[str] = field(default_factory=list)  # [Basic, evolution]: the cards it returns to a hand
+    condition: str | None = None  # "asleep", "paralyzed" or "confused" (the rotation of the card)
 
     @property
     def name(self) -> str:
@@ -146,6 +147,7 @@ def _pokemon(view: dict, is_active: bool) -> Pokemon:
         turn_evolved=view["turn_evolved"],
         protected=view["protected"],
         stack=list(view["stack"]),
+        condition=view["condition"],
     )
 
 

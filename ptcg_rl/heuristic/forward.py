@@ -328,6 +328,23 @@ def _attack_side_effects(position: Position, attacking: Side, defending: Side, s
                 break
 
 
+def attack_continuations(position: Position) -> list[Position]:
+    """Every way the current player's Active can attack now (each target choice), the turn ended."""
+    from ..engine.energy import can_pay
+    from .attacks import attack_cost, available_attacks
+
+    attacking = position.side(position.current)
+    active = attacking.active
+    if active is None or active.condition in ("asleep", "paralyzed"):
+        return []
+    defending = position.other(attacking)
+    outcomes = []
+    for source, attack_definition in available_attacks(active, position):
+        if can_pay(active.energy_units, attack_cost(active, source, attack_definition, attacking, defending)):
+            outcomes.extend(attack(position, source.name, attack_definition.name))
+    return outcomes
+
+
 def end_turn_now(position: Position) -> list[Position]:
     outcome = position.copy()
     end_turn(outcome)

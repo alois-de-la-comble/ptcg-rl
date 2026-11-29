@@ -22,6 +22,7 @@ TARGETED_ATTACKS = {
     "Special Circuit": ("Rayquaza ex δ", "Special Circuit"),
     "Delta Mind": ("Lickitung δ", "Delta Mind"),
 }
+TIE_BREAK = 1e-6  # weight of the immediate Φ, so that it only separates options with the same end of turn
 LOW_DECK_SIZE = 6  # draw effects stop short of leaving fewer cards than this in the deck
 
 
@@ -80,8 +81,20 @@ class GreedyAgent(Agent):
                 self.unhandled[(kind, decision["prompt"].split(":")[0], option["kind"])] += 1
                 scores.append(unchanged)
                 continue
-            scores.append(sum(probability * max(self.evaluate(outcome) for outcome in alternatives) for probability, alternatives in cases))
+            end_of_turn = sum(probability * max(self.end_of_turn_value(outcome) for outcome in alternatives) for probability, alternatives in cases)
+            immediate = sum(probability * max(self.evaluate(outcome) for outcome in alternatives) for probability, alternatives in cases)
+            scores.append(end_of_turn + TIE_BREAK * immediate)  # on equal endings, take the gain now
         return scores
+
+    def end_of_turn_value(self, position: Position) -> float:
+        """Φ compared at the end of our turn: a position where our turn goes on is worth its best
+        ending, either ending the turn now or attacking now. Otherwise an attack, which ends the turn,
+        would always be compared with positions where the turn hasn't ended yet (and win against
+        attaching an energy first)."""
+        if self.settings.get("end_of_turn", "1") == "0" or position.phase != "play" or position.current != position.viewer:
+            return self.evaluate(position)
+        endings = forward.end_turn_now(position) + forward.attack_continuations(position)
+        return max(self.evaluate(ending) for ending in endings)
 
     # ------------------------------------------------------------ what each option does
 
