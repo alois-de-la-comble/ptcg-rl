@@ -165,4 +165,10 @@ L'heuristique sert de référence d'évaluation, d'adversaire fixe et de profess
     - promouvoir un Pokémon sans coût de retraite après un KO ;
     - risque de perdre le dernier Pokémon en jeu ;
     - planificateur de tour (`ptcg_rl/heuristic/planner.py`, profondeur 1 par défaut, 4,4 s par partie au lieu de 0,7 s).
-  - Prochaine étape : la réponse adverse dans le plan, puis le calage des poids par régression logistique sur des parties de l'heuristique.
+  - Poids calés par régression logistique (`scripts/fit_weights.py`) : rejetés, 77,7 % contre 82,1 %. Une grosse main prédit la victoire, mais la viser fait piocher compulsivement.
+  - Réponse adverse (`reply=1`) : 84,4 % contre 82,1 % à profondeur 0. Option, pas encore par défaut.
+  - Observations du propriétaire après une partie (29/11) :
+    - Darkness Energy est une Énergie spéciale : +10 à l'Actif pour un attaquant Obscurité (corrigé dans les données, le moteur et le modèle) ;
+    - Giant Stump n'est joué que s'il améliore strictement la fin de tour ;
+    - bases d'évolution (4 points par Pokémon en jeu qui peut encore évoluer) : Eevee n'est plus gardé en main, 86,9 % contre 83,2 %.
+  - Prochaine étape : Absol ex au bon moment (garder la valeur de Cursed Eyes en main), progression par attaques économisées, puis confirmer réponse + bases d'évolution à profondeur 1.

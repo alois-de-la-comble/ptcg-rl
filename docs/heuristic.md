@@ -402,6 +402,19 @@ The threat schedule already counts the opponent's attacks, but only as a number:
 
 **Result.** Against `greedy_v1`, 2000 games at `plan_depth=0`: **84.4 ± 1.6** against 82.1 ± 1.7 for the control, 2.02 prizes conceded per game instead of 2.23. Deck outs rise from 24 to 44: a turn without attack looks safer once their reply is seen, so the agent draws more while it waits.
 
+### The owner's observations after a game (29/11/2026)
+
+The owner played the agent of 20:14 (plan depth 1, no reply). The patterns were counted over 200 games against `greedy_v1` (a throwaway script), then fixed one by one.
+
+| Observation | What the 200 games showed | Change | Result (2000 games, `plan_depth=0`) |
+|---|---|---|---|
+| Darkness Energy doesn't add 10 damage | The card data had it as a basic Energy without text | Special Energy: +10 per card to the Active for a Darkness attacker, Multi Energy turns Colorless next to it (docs/rulings.md) | new control: 83.2 ± 1.6 |
+| Giant Stump played without strictly improving the game | 24 of its 65 plays tied with another option on the end of turn, and won on the immediate tie-break | Giant Stump is played only if its end of turn beats every other option's (`stump_rule`) | 83.3 ± 1.6 without the rule: no measurable effect, kept as the owner's rule; ties drop to 0 |
+| Eevee kept in hand the whole game | Held with room on the Bench 5.6 turns per game; ≥ 5 turns in 126 games of 200 | **Evolution bases**: 4 points of board per Pokémon in play that an evolution left (in hand or unseen) could evolve. A Benched Eevee can evolve next turn, one in hand only the turn after; the attack schedule didn't see it while energy was the bottleneck | **86.9 ± 1.5** (8: 86.5, 16: 87.2); Eevee held 2.5 turns per game, ≥ 5 turns in 29 games; deck outs 13 → 6 |
+| Lickitung δ didn't attack while the opponent had no threat | Only 11 turns in 200 games ended with a payable attack, none by Lickitung δ | waiting for the position from the owner | — |
+| Two Absol ex benched without using Cursed Eyes | Benched 435 times, only 34 with nothing to move; 300 as a 2nd or later Absol ex | to do: the hand value of Absol ex should keep the power's value until it sets up a Knock Out | — |
+| Cursed Eyes moved damage onto a threat it can't Knock Out | — | to do: damage counts as progress by the attacks it saves before the Knock Out | — |
+
 ## Open points
 
 The values still marked *(proposal)* above:

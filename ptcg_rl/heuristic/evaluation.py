@@ -432,7 +432,7 @@ def energy_attached_count(side: Side) -> int:
     return sum(1 for pokemon in side.pokemon for name in pokemon.energies if is_attachable_energy(name))
 
 
-EVOLUTION_BASE_POINTS = 0.0  # per Pokémon in play that can still evolve; setting "evolution_base" (being measured)
+EVOLUTION_BASE_POINTS = 4.0  # per Pokémon in play that can still evolve; setting "evolution_base" (4, 8 and 16 measure the same)
 
 
 def evolution_bases(side: Side) -> int:
