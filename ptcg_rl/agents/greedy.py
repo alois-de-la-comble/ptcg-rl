@@ -73,6 +73,15 @@ class GreedyAgent(Agent):
         if kind == "choose_count":
             target = _draw_count(position, max(int(option["label"]) for option in options))
             return [-abs(int(option["label"]) - target) for option in options]
+        if kind == "promote" and self.settings.get("free_retreat_promote", "1") == "1":
+            free = [index for index, option in enumerate(options) if _retreat_cost(position, option["target"]) == 0]
+            if free:  # docs/heuristic.md 3.1: it can retreat for free into the planned attacker
+                bonus = [100.0 if index in free else 0.0 for index in range(len(options))]
+                return [score + extra for score, extra in zip(self._scores(position, decision), bonus)]
+        return self._scores(position, decision)
+
+    def _scores(self, position: Position, decision: dict) -> list[float]:
+        kind, options = decision["kind"], decision["options"]
         unchanged = self.evaluate(position)
         scores = []
         for option in options:
@@ -235,6 +244,11 @@ def _choose_card(position: Position, prompt: str, option: dict) -> list[tuple[fl
         forward.add_to_hand(side, [card])
         return [(1.0, [outcome])]
     return None
+
+
+def _retreat_cost(position: Position, target) -> int:
+    side = position.side(target[0])
+    return side.pokemon[forward.index_of(side, target[1])].definition.retreat
 
 
 def _setup_active_score(name: str) -> float:

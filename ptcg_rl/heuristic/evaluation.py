@@ -378,6 +378,27 @@ def _hand_completes(side: Side, option: AttackOption) -> bool:
     return False
 
 
+LAST_POKEMON_PENALTY = 20.0  # Φ lost per unit of last_pokemon_risk (a lost game is 100); setting "last_pokemon"
+
+
+def last_pokemon_risk(side: Side, position: Position) -> float:
+    """Chance of losing for lack of Pokémon: a single Pokémon in play that the opponent's next attack
+    Knocks Out. A Basic in hand only helps if `side` can still bench it, i.e. during its own turn."""
+    if len(side.pokemon) != 1:
+        return 0.0
+    if position.is_current(side) and len(side.bench) < bench_limit(position):
+        no_basic = 0.0 if has_basic(side.known_hand) else _probability_none(
+            side.unseen, lambda name: card_db()[name].is_basic_pokemon, side.unknown_hand_count
+        )
+        if no_basic == 0.0:
+            return 0.0
+    else:
+        no_basic = 1.0
+    last = side.pokemon[0]
+    knocked_out = incoming_damage(last, side, position) >= last.hp_left
+    return no_basic * float(knocked_out)
+
+
 def no_pokemon_left_risk(side: Side, position: Position) -> float:
     """Probability-weighted risk of losing for lack of Pokémon: one Pokémon in play and no Basic in hand."""
     if len(side.pokemon) != 1 or has_basic(side.known_hand):
@@ -591,6 +612,11 @@ def evaluate_position(position: Position, weights: dict[str, float] | None = Non
         "board": _log_ratio(values["board_me"], values["board_opponent"], setting(position, "points_floor", POINTS_FLOOR)),
     }
     phi = sum(weights[name] * component for name, component in components.items())
+    last_pokemon = setting(position, "last_pokemon", LAST_POKEMON_PENALTY)
+    if last_pokemon:
+        values["last_pokemon_risk_me"] = last_pokemon_risk(me, position)
+        values["last_pokemon_risk_opponent"] = last_pokemon_risk(opponent, position)
+        phi += last_pokemon * (values["last_pokemon_risk_opponent"] - values["last_pokemon_risk_me"])
     return Evaluation(phi, components, values)
 
 
