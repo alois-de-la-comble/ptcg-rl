@@ -29,6 +29,7 @@ class Pokemon:
     turn_played: int
     turn_evolved: int
     protected: bool  # Agility: attacks can't affect it until the end of the opponent's next turn
+    stack: list[str] = field(default_factory=list)  # [Basic, evolution]: the cards it returns to a hand
 
     @property
     def name(self) -> str:
@@ -44,7 +45,10 @@ class Pokemon:
 
     def evolved_into(self, evolution: CardDef) -> Pokemon:
         """The same Pokémon after evolving: damage and energy stay."""
-        return replace(self, definition=evolution)
+        return replace(self, definition=evolution, stack=[*self.stack, evolution.name], energies=list(self.energies))
+
+    def copy(self) -> Pokemon:
+        return replace(self, energies=list(self.energies), stack=list(self.stack))
 
 
 @dataclass
@@ -90,6 +94,17 @@ class Side:
             return self.unseen
         return self.unseen - self.prize_cards
 
+    def copy(self) -> Side:
+        return replace(
+            self,
+            pokemon=[pokemon.copy() for pokemon in self.pokemon],
+            known_hand=list(self.known_hand),
+            unseen=Counter(self.unseen),
+            prize_cards=None if self.prize_cards is None else Counter(self.prize_cards),
+            discard=list(self.discard),
+            supporter_zone=list(self.supporter_zone),
+        )
+
 
 @dataclass
 class Position:
@@ -104,12 +119,21 @@ class Position:
     me: Side
     opponent: Side
     cache: dict = field(default_factory=dict)  # values computed once per position (threats, …)
+    # Variants of the evaluation being compared (e.g. {"attack_value": "marginal"}); kept by copy().
+    settings: dict = field(default_factory=dict)
 
     def other(self, side: Side) -> Side:
         return self.opponent if side is self.me else self.me
 
     def is_current(self, side: Side) -> bool:
         return self.current == side.index
+
+    def side(self, player: int) -> Side:
+        return self.me if player == self.viewer else self.opponent
+
+    def copy(self) -> Position:
+        """An independent copy to modify (the cache is not copied: it describes this position only)."""
+        return replace(self, me=self.me.copy(), opponent=self.opponent.copy(), cache={})
 
 
 def _pokemon(view: dict, is_active: bool) -> Pokemon:
@@ -121,6 +145,7 @@ def _pokemon(view: dict, is_active: bool) -> Pokemon:
         turn_played=view["turn_played"],
         turn_evolved=view["turn_evolved"],
         protected=view["protected"],
+        stack=list(view["stack"]),
     )
 
 

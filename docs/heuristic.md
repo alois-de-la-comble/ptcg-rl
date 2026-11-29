@@ -43,7 +43,7 @@ On top of the board, hands and discard piles, `observe()` gives the heuristic:
 - **A geometric mean of ratios.** Φ is the log of a weighted geometric mean of mine/theirs ratios, so a component near zero drags the whole score down.
 - **Symmetric.** Φ for me = −Φ for the opponent.
 - **Floor ε.** It keeps bad positions finite, so the planner can still rank them.
-- **Weights.** The wᵢ between components are fitted (section 6). The point values inside a component are hand-set.
+- **Weights.** The wᵢ between components will be fitted (section 6). Until then: prizes 1, hand 0.1, board 1, from the sweeps against random ("Greedy agent" below). The point values inside a component are hand-set.
 
 Unit: **1 prize = 20 points = 5 damage counters** (4 points per counter).
 
@@ -98,6 +98,8 @@ The hand value is the sum of the card values below. They depend on the board, an
 
 The damage-based values of Super Scoop Up and Giant Stump only matter for horizons the planner doesn't reach. When it looks to the end of our next turn, the scoop or the discard shows up in Φ itself: the damage leaves the opponent's prize progress.
 
+**Redundant Basics:** a Basic Pokémon in hand is worth 1 when the Bench is full, or when two copies of it are already in play.
+
 Need terms:
 - −10 if there is no Supporter for the next Supporter opportunity.
 - −10 if there is no energy for the next attachment.
@@ -128,7 +130,7 @@ A **threat** is a Pokémon that can attack soon:
 
 The value of an attack:
 - 1000 if it takes the last prizes. That is a win: the planner plays it directly, and inside Φ it stays a large finite number.
-- Otherwise, 20 per prize it takes plus 4 per damage counter it does.
+- Otherwise, 20 points per prize of progress it *adds* (section 2.1): a Knock Out adds what the damage already there didn't count, and damage adds its share of the prizes. This is the default (`attack_value=marginal`). The owner's first table counted 20 per prize taken plus 4 per damage counter (`attack_value=printed`). Since the prize component already counts damage on the board, a nearly-KO'd target then counted twice, and greedy kept the Knock Out pending instead of taking it.
 
 A Basic that must evolve to attack is multiplied by an **evolution factor**:
 
@@ -150,6 +152,8 @@ So threats are valued as an **attack schedule** over the next H turns (H = 3):
 The levels above are this schedule's simplest case.
 
 Risk of having no Pokémon left: −20 when only one Pokémon is in play and there is no Basic in hand. This moved from the hand to the board, where it belongs.
+
+**Energy left:** 8 points per energy card not yet discarded (attached, in hand, or unseen). Attaching keeps it; discarding energy to retreat or for Thunder Blast costs it. This was the owner's fix for the retreat loop, and it was the biggest single gain against random.
 
 ## 3. Turn plan
 
@@ -216,7 +220,7 @@ Random games can't be used for this. 98.8 % of them end by deck out, so the play
 
 1. Observation fields of section 1 (done).
 2. Features and Φ, with the tables above (done: `ptcg_rl/heuristic/`, 0.3 ms per evaluation).
-3. Greedy agent that plays the option with the best Φ after it. It gives the first curve against random.
+3. Greedy agent that plays the option with the best Φ after it (done: `GreedyAgent`, see below).
 4. Turn planner.
 5. Opponent's reply, then the depth curve.
 6. Weight fit and calibration.
@@ -231,12 +235,81 @@ Code: `ptcg_rl/heuristic/`.
 Where the code had to choose, it did this:
 - **Bonuses need damage.** The near-KO bonuses of 2.1 only apply to a damaged Pokémon. Otherwise an undamaged Holon's Voltorb (40 HP) would already count as prize progress.
 - **Attack effects.** Only damage is valued. Thundershock's paralysis, the energy Thunder Blast discards, Shield Beam's lock, draws and searches are ignored.
-- **Energy supply counts units, not types.** The schedule checks that an attack's type requirements can be met, but assumes the energy to come has the right type.
+- **Energy supply counts units, not types, except for this turn's attachment.** For our own Pokémon, an attack one energy away is ready this turn only if a card in our hand pays its cost. Further turns assume the energy to come has the right type. Before this check, a Darkness Energy in hand made Lickitung δ's Delta Mind (Psychic) look ready every turn, and greedy kept retreating into it.
 - **Opponent's damage.** Their best attack is the one their Pokémon can use with at most one more energy (none if they probably hold no energy). It is applied every turn, deterministically.
 - **First attacker.** A Benched Pokémon can be the first attacker only if the Active can retreat (counting this turn's attachment), or will be Knocked Out first.
 - **Super Scoop Up's "won't be the main attacker"** excludes the Pokémon the attack schedule has attacking first. A damaged Active that won't attack counts: scooping it up clears the way for the next attacker.
 - **Holon Mentor's "first to be played in the game"** is read as: we haven't played a Supporter yet.
 - **Floors.** ε is 1 point for the hand and board values, and 0.05 for the prizes needed.
+
+## Greedy agent (step 3)
+
+`ptcg_rl/agents/greedy.py`, built on `ptcg_rl/heuristic/forward.py`.
+- **Method.** At each decision, every option is applied to a copy of the position, and the agent plays the option with the best Φ after it (the expected Φ when a coin flip decides).
+- **Choices inside an option.** Where an option contains a choice of its own (which card to search, a Poké-Power, the target of Snap Tail), the option is valued with its best choice.
+- **Hidden draws.** A drawn card is an unknown card in the hand, valued at the average of the unseen cards.
+- **Rules instead of Φ.** Setup has no Φ yet, so rules decide it:
+  - Active: the most HP for the least hand value.
+  - Bench: every Basic except Holon's Castform and Voltorb.
+- **Draw counts** (Delta Draw, extra mulligan draws) stop 6 cards before the bottom of the deck.
+- **Scores.** `option_scores()` returns one score per option. Behaviour cloning will reuse it.
+- **A won game scores Φ = ±100,** above any ongoing position, so a winning Knock Out is never passed up.
+
+Against random (400 games): **78.0 % ± 4.1 %**, 4.4 prizes taken per game against 0.1, about 1.3 s per game on one core (6 games/s on 8 workers). **All its losses are deck outs.** Replaying them shows two faults:
+1. **It draws compulsively.** Every card in hand adds to the hand value, so drawing always looks good: Lap Up instead of an attack, three Basics with every Holon Mentor. The −5 per card under 6 comes too late.
+2. **It burns energy by retreating,** back and forth, to put a sturdier Pokémon in front of the coming attack. The discarded energy costs Φ little, because energy on a Pokémon far from attacking is worth almost nothing in the schedule. In one lost game it retreated 12 times and took no prize in 44 turns.
+
+### Why it stops attacking: a retreat loop traced (seed 5, greedy in seat 1, turns 20 to 30)
+
+1. **Absol ex has no energy left.** It was discarded by earlier retreats.
+2. **The schedule picks Lickitung δ.** Delta Mind can Knock Out the opponent's Rayquaza ex δ (20 HP left) from anywhere: 2 prizes. And the Darkness Energy in hand seemed to pay Delta Mind's Psychic cost, because the supply ignored types; this is now fixed for this turn's attachment.
+3. **Greedy retreats Absol ex into Lickitung,** discarding the energy it just attached.
+4. **Lickitung then plays Lap Up instead of the KO.** The 20-HP Rayquaza already counts as 85 % of its 2 prizes in the prize progress, *and* as a 40-point Knock Out in the threats. Taking the KO adds the last 15 % of progress and wipes out the 40-point threat, so Φ prefers to keep the KO pending and draw.
+5. **The next turn,** the sturdier Absol ex goes back in front of the coming attack, and the loop starts again.
+
+Changes that followed:
+- Typed check of this turn's attachment (implementation notes).
+- Redundant Basics in hand worth 1 (section 2.2).
+- A setting `attack_value=marginal`: an attack is worth the prize progress it *adds* (20 points per prize), so damage already counted by the prize component isn't counted twice. The owner's table stays the default (`printed`).
+- Energy not yet discarded scores with the board (below).
+
+### Tuning against random (300 games per line, ± is the 95 % margin)
+
+The hand weight was cut, as the owner suggested, to see which value stops the drawing. All losses are still deck outs.
+
+| Hand weight | Threat value | Win % | ± | Deck-out losses | Prizes per game |
+|---|---|---|---|---|---|
+| 1 | printed | 76.7 | 4.8 | 70 | 4.35 |
+| 0.5 | printed | 79.7 | 4.6 | 61 | 4.39 |
+| 0.25 | printed | 84.3 | 4.1 | 47 | 4.25 |
+| 0.1 | printed | 82.7 | 4.3 | 52 | 4.25 |
+| 1 | marginal | 72.0 | 5.1 | 84 | 4.00 |
+| 0.5 | marginal | 81.0 | 4.4 | 57 | 4.49 |
+| 0.25 | marginal | 82.0 | 4.3 | 54 | 4.35 |
+| 0.1 | marginal | 86.3 | 3.9 | 41 | 4.57 |
+
+A hand weight of 0.25 or less is clearly better than 1. Between 0.25 and 0.1, and between the two threat values, the differences are within the margin.
+
+The owner then proposed scoring the energy left with the board: each energy card not yet discarded (attached, in hand, or unseen) adds points to the board value. Attaching keeps the count, and retreating lowers it.
+
+| Points per energy | Hand weight | Threat value | Win % | ± | Deck-out losses | Prizes per game | Turns |
+|---|---|---|---|---|---|---|---|
+| 0 | 0.25 | printed | 84.0 | 4.1 | 48 | 4.22 | 30.7 |
+| 1 | 0.25 | printed | 87.3 | 3.8 | 38 | 4.56 | 27.9 |
+| 2 | 0.25 | printed | 90.7 | 3.3 | 28 | 4.76 | 26.7 |
+| 4 | 0.25 | printed | 92.3 | 3.0 | 23 | 4.78 | 25.6 |
+| 8 | 0.25 | printed | 91.7 | 3.1 | 25 | 4.96 | 25.6 |
+| 16 | 0.25 | printed | 95.0 | 2.5 | 15 | 5.09 | 26.7 |
+| 0 | 0.1 | marginal | 86.0 | 3.9 | 42 | 4.56 | 31.5 |
+| 1 | 0.1 | marginal | 91.7 | 3.1 | 25 | 4.78 | 26.5 |
+| 2 | 0.1 | marginal | 93.0 | 2.9 | 21 | 4.79 | 24.9 |
+| 4 | 0.1 | marginal | 97.0 | 1.9 | 9 | 5.01 | 22.4 |
+| 8 | 0.1 | marginal | 98.0 | 1.6 | 6 | 5.03 | 21.2 |
+| 16 | 0.1 | marginal | 98.0 | 1.6 | 5 | 5.12 | 22.6 |
+
+- **Energy left is the biggest gain.** Deck-out losses fall from 42 to 6, and games are a third shorter.
+- **The marginal threat value is better once energy is scored:** 97 to 98 % against 92 to 95 %.
+- **Random no longer separates the settings.** From 8 points on, the differences are within the margin. The next comparisons should be greedy variants against each other.
 
 ## Open points
 

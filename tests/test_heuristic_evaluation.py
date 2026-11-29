@@ -88,7 +88,8 @@ def test_energy_still_missing_is_counted_per_attack():
     active(game, 1, "Absol ex")
     start(game)
     position = _position(game)
-    assert _option_values(position.me, position) == {1: 4 * 3}  # Psychic Pulse needs D + C; 3 counters (Resistance doesn't apply: Absol is Dark)
+    # Psychic Pulse needs D + C. 3 counters on a 100-HP ex add 2 × 12/48 of a prize (Absol resists Psychic, not Dark).
+    assert _option_values(position.me, position) == pytest.approx({1: 20 * 2 * 12 / 48})
 
 
 def test_evolution_factor_depends_on_when_we_can_evolve():
@@ -190,3 +191,74 @@ def test_super_scoop_up_values_a_damaged_ex_that_wont_attack_this_turn():
     start(game)
     position = _position(game)
     assert card_value("Super Scoop Up", position.me, position) == pytest.approx(6 + 3 * 0.8)
+
+
+def test_a_basic_in_hand_is_redundant_with_two_in_play_or_a_full_bench():
+    from ptcg_rl.heuristic.evaluation import card_value
+
+    game = new_game()
+    active(game, 0, "Eevee")
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    start(game)
+    position = _position(game)
+    assert card_value("Eevee", position.me, position) == 1  # two Eevee in play already
+    assert card_value("Absol ex", position.me, position) == 7
+    game = new_game()
+    active(game, 0, "Absol ex")
+    for name in ("Eevee", "Mew ex", "Jirachi ex", "Lickitung δ", "Rayquaza ex δ"):
+        bench(game, 0, name)
+    active(game, 1, "Eevee")
+    start(game)
+    position = _position(game)
+    assert card_value("Absol ex", position.me, position) == 1  # no room on the Bench
+
+
+def test_energy_of_the_wrong_type_does_not_ready_an_attack_this_turn():
+    from ptcg_rl.heuristic.evaluation import planned_attacker
+
+    def lickitung_with(energy):
+        game = new_game()
+        active(game, 0, "Lickitung δ")  # Delta Mind needs Psychic
+        active(game, 1, "Eevee", damage=20)
+        hand(game, 0, energy)
+        start(game)
+        position = _position(game)
+        return threat_value(position.me, position), planned_attacker(position.me, position)
+
+    wrong_value, wrong_attacker = lickitung_with("Darkness Energy")
+    right_value, right_attacker = lickitung_with("Psychic Energy")
+    assert wrong_attacker is None and right_attacker is not None  # nothing attacks this turn with Darkness
+    assert wrong_value < right_value
+
+
+def test_marginal_attack_value_counts_only_the_progress_added():
+    from ptcg_rl.heuristic.evaluation import attack_value
+    from ptcg_rl.heuristic.attacks import Hit
+
+    game = new_game()
+    active(game, 0, "Absol ex")
+    active(game, 1, "Eevee", evolutions=["Jolteon ex"], damage=80)  # 20 HP left: most of its 2 prizes already counted
+    start(game)
+    position = _position(game)
+    knock_out = [Hit(0, 30)]
+    assert attack_value(knock_out, position.me, position.opponent, "printed") == 40
+    progress_left = 2 - prize_progress(position.opponent.active)
+    assert attack_value(knock_out, position.me, position.opponent, "marginal") == pytest.approx(20 * progress_left)
+
+
+def test_retreating_loses_the_energy_discarded():
+    from ptcg_rl.heuristic.evaluation import energy_left
+
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D", "P"])
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    hand(game, 0, "Lightning Energy")
+    start(game)
+    before = energy_left(_position(game).me)
+    game.step(game.pending.find(kind="attach", target=(0, 1)))
+    assert energy_left(_position(game).me) == before  # attaching keeps the energy
+    game.step(game.pending.find(kind="retreat"))
+    game.step(game.pending.find(card="Psychic Energy"))
+    assert energy_left(_position(game).me) == before - 1  # retreating discards one

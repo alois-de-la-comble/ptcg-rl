@@ -1,0 +1,65 @@
+"""The greedy heuristic agent: plays the option with the best Φ after it."""
+
+from helpers import active, bench, hand, new_game, prizes, start
+
+from ptcg_rl.agents import GreedyAgent, RandomAgent
+from ptcg_rl.arena import play_game
+from ptcg_rl.engine import observe
+
+
+def _choice(game, agent=None):
+    agent = agent or GreedyAgent()
+    observation = observe(game, game.pending.player)
+    return observation["decision"]["options"][agent.choose(observation)]
+
+
+def test_takes_the_winning_knock_out():
+    game = new_game()
+    active(game, 0, "Eevee", evolutions=["Jolteon ex"], energies=["L", "L", "L"])
+    active(game, 1, "Eevee")
+    hand(game, 0, "Holon Transceiver", "Psychic Energy")
+    prizes(game, 0, 1)
+    start(game)
+    assert _choice(game)["label"] == "Thunder Blast"
+
+
+def test_searches_the_evolution_it_can_use():
+    game = new_game()
+    active(game, 0, "Eevee", energies=["L", "L"])
+    active(game, 1, "Absol ex")
+    hand(game, 0, "Professor Elm's Training Method")
+    start(game)
+    game.step(game.pending.find(kind="play_trainer"))
+    assert _choice(game)["card"] == "Jolteon ex"  # the only evolution that can attack with Lightning
+
+
+def test_attaches_energy_where_it_readies_an_attack():
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D"])
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    hand(game, 0, "Psychic Energy")
+    start(game)
+    game.step(game.pending.find(kind="attach", target=(0, 0)))
+    assert _choice(game)["label"] == "Psychic Pulse"  # 30 damage to a 50-HP Eevee, then the turn ends
+
+
+def test_plays_whole_games_without_unknown_decisions():
+    greedy = GreedyAgent()
+    for seed in range(4):
+        agents = [greedy, RandomAgent()] if seed % 2 == 0 else [RandomAgent(), greedy]
+        game = play_game(agents, seed)
+        assert game.done
+    assert not greedy.unhandled
+
+
+def test_agents_take_parameters_after_a_colon():
+    import pytest
+
+    from ptcg_rl.agents import make_agent
+
+    agent = make_agent("greedy:hand=0.5,attack_value=marginal")
+    assert agent.weights["hand"] == 0.5 and agent.weights["prizes"] == 1.0
+    assert agent.settings == {"attack_value": "marginal"}
+    with pytest.raises(ValueError):
+        make_agent("random:hand=0.5")

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from ..engine.carddb import CardDef, card_db
+from ..engine.energy import POKEMON_AS_ENERGY, can_pay, energy_units_from_names
 from .attacks import attack_cost, attack_hits, available_attacks, damage_to_active, missing_energy
 from .position import FIRST_TURNS, Pokemon, Position, Side, is_attachable_energy, position_from_observation
 
@@ -24,8 +25,8 @@ THREAT_DISCOUNT = 0.5  # γ: an attack one turn later is worth half as much
 THREAT_HORIZON = 3  # turns of attacks looked at by the attack schedule
 NEED_FLOOR = 0.05  # ε for the prizes still needed
 POINTS_FLOOR = 1.0  # ε for the hand and board values
-PHI_GAME_OVER = 10.0
-DEFAULT_WEIGHTS = {"prizes": 1.0, "hand": 1.0, "board": 1.0}  # to be fitted (docs/heuristic.md, section 6)
+PHI_GAME_OVER = 100.0  # above any ongoing position (|Φ| stays well under 20): winning always comes first
+DEFAULT_WEIGHTS = {"prizes": 1.0, "hand": 0.1, "board": 1.0}  # hand 0.1 from the sweep against random; to be fitted
 
 ELM = "Professor Elm's Training Method"
 TRANSCEIVER = "Holon Transceiver"
@@ -157,11 +158,16 @@ class AttackOption:
     attack: str
     missing: int
     value: float  # points, evolution factor applied
+    cost: tuple[str, ...] = ()
 
 
-def attack_value(hits, attacking: Side, defending: Side) -> float:
-    """20 points per prize the attack takes (1000 if it takes the last ones), 4 per damage counter
-    on the Pokémon it doesn't Knock Out."""
+def attack_value(hits, attacking: Side, defending: Side, mode: str = "marginal") -> float:
+    """"printed" (the owner's table): 20 points per prize the attack takes, 4 per damage counter on
+    the Pokémon it doesn't Knock Out. "marginal": 20 points per prize of progress the attack *adds*,
+    so damage already on the target, which the prize component counts, is not counted twice.
+    Either way, 1000 if it takes the last prizes."""
+    if mode == "marginal":
+        return _marginal_attack_value(hits, attacking, defending)
     prizes, points = 0, 0.0
     for hit in hits:
         target = defending.pokemon[hit.target]
@@ -172,6 +178,22 @@ def attack_value(hits, attacking: Side, defending: Side) -> float:
     if prizes and prizes >= attacking.prizes_left:
         return LETHAL_POINTS
     return points + POINTS_PER_PRIZE * prizes
+
+
+def _marginal_attack_value(hits, attacking: Side, defending: Side) -> float:
+    prizes, progress_added = 0, 0.0
+    for hit in hits:
+        target = defending.pokemon[hit.target]
+        before = prize_progress(target)
+        if hit.damage >= target.hp_left:
+            prizes += target.definition.prize_value
+            progress_added += target.definition.prize_value - before
+        else:
+            target_after = Pokemon(target.definition, target.damage + hit.damage, [], False, 0, -1, False)
+            progress_added += prize_progress(target_after) - before
+    if prizes and prizes >= attacking.prizes_left:
+        return LETHAL_POINTS
+    return POINTS_PER_PRIZE * progress_added
 
 
 def attack_options(side: Side, position: Position) -> list[AttackOption]:
@@ -191,11 +213,13 @@ def attack_options(side: Side, position: Position) -> list[AttackOption]:
         best_by_missing: dict[int, AttackOption] = {}
         for form, factor in forms:
             for source, attack in available_attacks(form, position):
-                missing = missing_energy(form.energy_units, attack_cost(form, source, attack, side, defending))
+                cost = attack_cost(form, source, attack, side, defending)
+                missing = missing_energy(form.energy_units, cost)
                 outcomes = attack_hits(form, source, attack, side, defending, position.stadium_owner)
-                value = factor * max((attack_value(hits, side, defending) for hits in outcomes), default=0.0)
+                mode = position.settings.get("attack_value", "marginal")
+                value = factor * max((attack_value(hits, side, defending, mode) for hits in outcomes), default=0.0)
                 if value > 0 and (missing not in best_by_missing or value > best_by_missing[missing].value):
-                    best_by_missing[missing] = AttackOption(pokemon_index, form, attack.name, missing, value)
+                    best_by_missing[missing] = AttackOption(pokemon_index, form, attack.name, missing, value, tuple(cost))
         best_so_far = 0.0
         for missing in sorted(best_by_missing):
             option = best_by_missing[missing]
@@ -309,6 +333,8 @@ def threat_value(side: Side, position: Position) -> float:
                 continue
             if turn == 0 and not option.form.is_active and not switch_first:
                 continue
+            if turn == 0 and option.missing > 0 and side.is_viewer and not _hand_completes(side, option):
+                continue  # the energy in hand is of the wrong type for this attack
             spent = energy_spent + option.missing
             if spent > supply[turn] + 1e-9:
                 continue
@@ -334,6 +360,16 @@ def planned_attacker(side: Side, position: Position) -> Pokemon | None:
     return None if index is None else side.pokemon[index]
 
 
+def _hand_completes(side: Side, option: AttackOption) -> bool:
+    """Whether one energy card of the (known) hand, attached now, pays the attack's cost."""
+    for name in set(side.known_hand):
+        if not is_attachable_energy(name) or (name == "Holon's Castform" and not option.form.energies):
+            continue
+        if can_pay(option.form.energy_units + energy_units_from_names([name]), option.cost):
+            return True
+    return False
+
+
 def no_pokemon_left_risk(side: Side, position: Position) -> float:
     """Probability-weighted risk of losing for lack of Pokémon: one Pokémon in play and no Basic in hand."""
     if len(side.pokemon) != 1 or has_basic(side.known_hand):
@@ -341,8 +377,21 @@ def no_pokemon_left_risk(side: Side, position: Position) -> float:
     return _probability_none(side.unseen, lambda name: card_db()[name].is_basic_pokemon, side.unknown_hand_count)
 
 
+ENERGY_LEFT_POINTS = 8.0  # per energy card not yet discarded (sweep against random); setting "energy_left"
+
+
+def energy_left(side: Side) -> int:
+    """Energy cards `side` hasn't lost: attached, in hand, in the deck or prizes. Attaching keeps the
+    count, discarding (to retreat, for Thunder Blast) lowers it."""
+    attached = sum(1 for pokemon in side.pokemon for name in pokemon.energies if is_attachable_energy(name))
+    in_hand = sum(1 for name in side.known_hand if is_attachable_energy(name))
+    unseen = sum(count for name, count in side.unseen.items() if is_attachable_energy(name))
+    return attached + in_hand + unseen
+
+
 def board_value(side: Side, position: Position) -> float:
-    return threat_value(side, position) - 20 * no_pokemon_left_risk(side, position)
+    points_per_energy = float(position.settings.get("energy_left", ENERGY_LEFT_POINTS))
+    return threat_value(side, position) - 20 * no_pokemon_left_risk(side, position) + points_per_energy * energy_left(side)
 
 
 # ---------------------------------------------------------------- 2.2 hand
@@ -403,9 +452,27 @@ def _damage_fraction(pokemon: Pokemon) -> float:
     return min(1.0, pokemon.damage / pokemon.definition.hp)
 
 
+REDUNDANT_BASIC_VALUE = 1
+REDUNDANT_IN_PLAY = 2  # copies of a Basic already in play beyond which another one in hand is redundant
+
+
+def bench_limit(position: Position) -> int:
+    return 3 if position.stadium == "Giant Stump" else 5
+
+
+def is_redundant_basic(name: str, side: Side, position: Position) -> bool:
+    """A Basic in hand that can't be benched (full Bench) or that we already have twice in play."""
+    if not card_db()[name].is_basic_pokemon or name in POKEMON_AS_ENERGY:
+        return False
+    in_play = sum(1 for pokemon in side.pokemon if pokemon.stack and pokemon.stack[0] == name)
+    return len(side.bench) >= bench_limit(position) or in_play >= REDUNDANT_IN_PLAY
+
+
 def card_value(name: str, side: Side, position: Position) -> float:
     """Value of one card in `side`'s hand, given the board (docs/heuristic.md, table of 2.2)."""
     opponent = position.other(side)
+    if is_redundant_basic(name, side, position):
+        return REDUNDANT_BASIC_VALUE
     if name == "Rayquaza ex δ":
         return 9 if _losing_at_prizes(side, position) else 7
     if name == ELM:

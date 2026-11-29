@@ -1,15 +1,20 @@
 from .base import Agent
+from .greedy import GreedyAgent
 from .random_agent import RandomAgent
 
 # Agents that scripts can build by name.
-AGENTS: dict[str, type[Agent]] = {RandomAgent.name: RandomAgent}
+AGENTS: dict[str, type[Agent]] = {RandomAgent.name: RandomAgent, GreedyAgent.name: GreedyAgent}
 
 
-def make_agent(name: str) -> Agent:
-    try:
+def make_agent(spec: str) -> Agent:
+    """Build an agent from its name, optionally with parameters: "greedy" or "greedy:hand=0.5,attack_value=marginal"."""
+    name, _, parameter_text = spec.partition(":")
+    if name not in AGENTS:
+        raise ValueError(f"unknown agent {name!r}; known agents: {', '.join(AGENTS)}")
+    if not parameter_text:
         return AGENTS[name]()
-    except KeyError:
-        raise ValueError(f"unknown agent {name!r}; known agents: {', '.join(AGENTS)}") from None
+    parameters = dict(item.split("=", 1) for item in parameter_text.split(","))
+    return AGENTS[name].with_parameters(parameters)
 
 
-__all__ = ["Agent", "RandomAgent", "AGENTS", "make_agent"]
+__all__ = ["Agent", "GreedyAgent", "RandomAgent", "AGENTS", "make_agent"]

@@ -8,7 +8,7 @@ discarded by Thunder Blast, the Poké-Power lock of Shield Beam, the draws and s
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..engine.carddb import ALL_TYPES, AttackDef, CardDef
 from ..engine.energy import can_pay
@@ -114,7 +114,7 @@ def attack_hits(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking
 
 def damage_to_active(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking: Side, target: Pokemon, stadium_owner: int | None) -> int:
     """Most damage the attack could do to `target` if it were the Defending Pokémon."""
-    as_active = Pokemon(target.definition, target.damage, target.energies, True, target.turn_played, target.turn_evolved, target.protected)
+    as_active = replace(target, is_active=True)
     defending = Side(
         index=1 - attacking.index, is_viewer=False, pokemon=[as_active], known_hand=[], hand_count=0, unseen=None,
         prize_cards=None, deck_count=0, prizes_left=6, discard=[], supporter_zone=[], energy_attached=False,

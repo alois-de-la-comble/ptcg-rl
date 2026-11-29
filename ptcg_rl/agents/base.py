@@ -15,6 +15,11 @@ class Agent(ABC):
 
     name = "agent"
 
+    @classmethod
+    def with_parameters(cls, parameters: dict[str, str]) -> "Agent":
+        """The agent built from "name:key=value,..." (see make_agent)."""
+        raise ValueError(f"agent {cls.name!r} takes no parameters")
+
     def start_game(self, player: int, seed: int) -> None:
         """Called before each game with the seat (0 or 1) and the game's seed."""
 

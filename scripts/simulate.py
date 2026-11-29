@@ -19,14 +19,16 @@ from ptcg_rl.arena import play_game, play_match, summarize
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--agents", nargs=2, default=["random", "random"], choices=list(AGENTS), metavar="AGENT",
-                        help=f"agents A and B, among: {', '.join(AGENTS)}")
+    parser.add_argument("--agents", nargs=2, default=["random", "random"], metavar="AGENT",
+                        help=f"agents A and B, among: {', '.join(AGENTS)}; parameters after a colon, e.g. greedy:hand=0.5")
     parser.add_argument("--games", type=int, default=10_000)
     parser.add_argument("--first-seed", type=int, default=0)
     parser.add_argument("--workers", type=int, default=multiprocessing.cpu_count())
     parser.add_argument("--no-swap", action="store_true", help="A always sits in seat 0")
     parser.add_argument("--show", type=int, metavar="SEED", help="play one game (A in seat 0) and print its log")
     args = parser.parse_args()
+    for spec in args.agents:
+        make_agent(spec)  # fail early on an unknown agent or parameter
 
     if args.show is not None:
         game = play_game([make_agent(name) for name in args.agents], args.show, keep_log=True)

@@ -60,7 +60,7 @@ uv run python scripts/simulate.py --show 42
 uv run python scripts/play.py
 ```
 
-Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`). You play one seat, the agent the other.
+Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`, `--agent random|greedy`). You play one seat, the agent the other.
 - Click an option (or press 1 to 9), or click a highlighted card in your hand and then its target. U undoes your last decision.
 - "Show hidden cards" reveals both hands, the decks and the prizes.
 - "Export" gives the game as JSON (paste it into "Load" to come back) and a unit-test skeleton that replays the position, to turn a rules bug into a test.
@@ -97,8 +97,8 @@ ptcg_rl/engine/
   cards/         effects: pokemon.py (attacks, Poké-Powers), trainers.py
   observe.py     a player's view (hides hidden information)
   invariants.py  consistency checks (60 cards, Bench, damage…)
-ptcg_rl/agents/  Agent interface, RandomAgent, registry by name
-ptcg_rl/heuristic/  position model from an observation, attack estimates, evaluation Φ (docs/heuristic.md)
+ptcg_rl/agents/  Agent interface, RandomAgent, GreedyAgent (best Φ after each option), registry by name
+ptcg_rl/heuristic/  position model from an observation, attack estimates, evaluation Φ, forward model (docs/heuristic.md)
 ptcg_rl/arena.py play_game, play_match (parallel, reproducible), summarize
 ptcg_rl/web/     play against an agent: session.py (game, undo, export), server.py (JSON API), static/ (page)
 tests/           one or more tests per card and per rule, plus agents, matches and the web session

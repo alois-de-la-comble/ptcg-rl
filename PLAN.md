@@ -148,4 +148,14 @@ L'heuristique sert de référence d'évaluation, d'adversaire fixe et de profess
     - Les trois composantes sont en place : Récompenses avec progression, main, et planning d'attaques.
     - Le planning d'attaques fait ce qui était voulu : un deuxième attaquant prêt ne vaut rien quand l'énergie abonde, et compte quand elle manque.
     - Les parties aléatoires ne valident pas Φ, car elles finissent par deck vide : Φ y prédit même le perdant. Le calage se fera sur des parties de l'heuristique.
-  - Prochaine étape : un agent glouton (l'option qui maximise Φ) pour la première courbe contre l'aléatoire.
+  - Étape 3 faite : `GreedyAgent` (`--agent greedy`) joue l'option qui maximise Φ, grâce à un modèle avant (`ptcg_rl/heuristic/forward.py`). Il bat l'aléatoire 78,0 % ± 4,1 % (400 parties) et prend 4,4 Récompenses par partie.
+    - Toutes ses défaites sont des decks vides.
+    - Deux défauts en sont la cause : il pioche compulsivement (chaque carte en main augmente la valeur de la main), et il recule sans cesse en défaussant ses énergies. Voir docs/heuristic.md.
+  - Corrections (voir docs/heuristic.md) :
+    - les Basiques redondants en main valent 1 ;
+    - l'énergie attachée ce tour doit être du bon type ;
+    - le poids de la main est abaissé ;
+    - l'énergie restante (non défaussée) compte avec le plateau ;
+    - option `attack_value=marginal` : une attaque vaut la progression qu'elle ajoute.
+  - Avec main 0,1, marginal et 8 points par énergie, greedy bat l'aléatoire 98,0 % ± 1,6 % (6 défaites par deck vide sur 300, contre 70 au départ). L'aléatoire ne départage plus les réglages.
+  - Prochaine étape : choisir les réglages par défaut, comparer les variantes de greedy entre elles, puis le planificateur de tour.
