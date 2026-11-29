@@ -28,6 +28,12 @@ POINTS_FLOOR = 1.0  # ε for the hand and board values
 PHI_GAME_OVER = 100.0  # above any ongoing position (|Φ| stays well under 20): winning always comes first
 DEFAULT_WEIGHTS = {"prizes": 1.0, "hand": 0.1, "board": 1.0}  # hand 0.1 from the sweep against random; to be fitted
 
+
+def setting(position: Position, name: str, default: float) -> float:
+    """A numeric parameter of the evaluation: `position.settings[name]` when an agent sets it (for
+    sweeps, e.g. "greedy:gamma=0.7"), the module's default otherwise."""
+    return float(position.settings.get(name, default))
+
 ELM = "Professor Elm's Training Method"
 TRANSCEIVER = "Holon Transceiver"
 HOLON_SUPPORTERS = ("Holon Mentor", "Holon Scientist", "Holon Adventurer")
@@ -58,7 +64,7 @@ def prize_progress(pokemon: Pokemon) -> float:
 def prizes_needed(side: Side, position: Position) -> float:
     """Prizes `side` still has to take, minus the progress made on the opposing Pokémon."""
     progress = sum(prize_progress(pokemon) for pokemon in position.other(side).pokemon)
-    return max(NEED_FLOOR, side.prizes_left - progress)
+    return max(setting(position, "need_floor", NEED_FLOOR), side.prizes_left - progress)
 
 
 # ---------------------------------------------------------------- probabilities on hidden cards
@@ -275,7 +281,7 @@ def attacks_before_knock_out(option: AttackOption, side: Side, position: Positio
     """How many times this Pokémon attacks before the opponent's replies Knock it Out."""
     damage_per_turn = incoming_damage(option.form, side, position)
     if damage_per_turn <= 0:
-        return THREAT_HORIZON
+        return int(setting(position, "horizon", THREAT_HORIZON))
     hits_survived = math.ceil(option.form.hp_left / damage_per_turn) - 1
     hit_first = option.form.is_active and not position.is_current(side)  # the opponent attacks before our next turn
     return hits_survived if hit_first else hits_survived + 1
@@ -289,7 +295,7 @@ def energy_supply(side: Side, position: Position) -> list[float]:
     current = position.is_current(side)
     attachments_now = 0 if (current and side.energy_attached) else 1
     supply = []
-    for turn in range(THREAT_HORIZON):
+    for turn in range(int(setting(position, "horizon", THREAT_HORIZON))):
         attachments = attachments_now + turn
         draws = turn if current else turn + 1
         supply.append(min(attachments, in_hand + draw_rate * draws))
@@ -322,10 +328,12 @@ def threat_value(side: Side, position: Position) -> float:
     supply = energy_supply(side, position)
     durations = {id(option): attacks_before_knock_out(option, side, position) for option in options}
     switch_first = can_switch_before_first_attack(side, position)
+    horizon = int(setting(position, "horizon", THREAT_HORIZON))
+    discount = setting(position, "gamma", THREAT_DISCOUNT)
 
     def best_from(turn: int, used: frozenset[int], energy_spent: float) -> tuple[float, int | None]:
         """(best value from `turn` on, Pokémon attacking at `turn` in that schedule)."""
-        if turn >= THREAT_HORIZON:
+        if turn >= horizon:
             return 0.0, None
         best = (best_from(turn + 1, used, energy_spent)[0], None)  # no attack this turn
         for option in options:
@@ -338,10 +346,10 @@ def threat_value(side: Side, position: Position) -> float:
             spent = energy_spent + option.missing
             if spent > supply[turn] + 1e-9:
                 continue
-            attack_turns = min(durations[id(option)], THREAT_HORIZON - turn)
+            attack_turns = min(durations[id(option)], horizon - turn)
             if attack_turns <= 0:
                 continue
-            value = sum(option.value * THREAT_DISCOUNT ** (turn + offset) for offset in range(attack_turns))
+            value = sum(option.value * discount ** (turn + offset) for offset in range(attack_turns))
             value += best_from(turn + attack_turns, used | {option.pokemon_index}, spent)[0]
             if value > best[0]:
                 best = (value, option.pokemon_index)
@@ -390,7 +398,7 @@ def energy_left(side: Side) -> int:
 
 
 def board_value(side: Side, position: Position) -> float:
-    points_per_energy = float(position.settings.get("energy_left", ENERGY_LEFT_POINTS))
+    points_per_energy = setting(position, "energy_left", ENERGY_LEFT_POINTS)
     return threat_value(side, position) - 20 * no_pokemon_left_risk(side, position) + points_per_energy * energy_left(side)
 
 
@@ -425,7 +433,7 @@ BASE_CARD_VALUES = {
     "Psychic Energy": 4,
 }
 COPY_DISCOUNT = 0.5  # (proposal) the k-th copy of a card counts COPY_DISCOUNT^(k-1)
-NO_SUPPORTER_PENALTY = 10
+NO_SUPPORTER_PENALTY = 10  # setting "need_penalty" (both needs)
 NO_ENERGY_PENALTY = 10
 LOW_DECK_SIZE = 6
 LOW_DECK_PENALTY_PER_CARD = 5  # (proposal)
@@ -512,8 +520,10 @@ def has_supporter_access(names, side: Side) -> bool:
 def hand_value(side: Side, position: Position) -> float:
     copies: Counter = Counter()
     total = 0.0
+    copy_discount = setting(position, "copy_discount", COPY_DISCOUNT)
+    need_penalty = setting(position, "need_penalty", NO_SUPPORTER_PENALTY)
     for name in side.known_hand:
-        total += card_value(name, side, position) * COPY_DISCOUNT ** copies[name]
+        total += card_value(name, side, position) * copy_discount ** copies[name]
         copies[name] += 1
     unknown = side.unknown_hand_count
     if unknown > 0:
@@ -524,11 +534,11 @@ def hand_value(side: Side, position: Position) -> float:
     # Needs: a Supporter and an energy for the next opportunities.
     if not has_supporter_access(side.known_hand, side):
         draws = unknown_cards_that_may_match(side, position, not side.supporter_played, first_turn_counts=False)
-        total -= NO_SUPPORTER_PENALTY * _probability_none(side.unseen, is_supporter, draws)
+        total -= need_penalty * _probability_none(side.unseen, is_supporter, draws)
     if not any(is_attachable_energy(name) for name in side.known_hand):
         draws = unknown_cards_that_may_match(side, position, not side.energy_attached, first_turn_counts=True)
-        total -= NO_ENERGY_PENALTY * _probability_none(side.unseen, is_attachable_energy, draws)
-    total -= LOW_DECK_PENALTY_PER_CARD * max(0, LOW_DECK_SIZE - side.deck_count)
+        total -= need_penalty * _probability_none(side.unseen, is_attachable_energy, draws)
+    total -= setting(position, "low_deck", LOW_DECK_PENALTY_PER_CARD) * max(0, LOW_DECK_SIZE - side.deck_count)
     return total
 
 
@@ -563,9 +573,9 @@ def evaluate_position(position: Position, weights: dict[str, float] | None = Non
         "board_opponent": board_value(opponent, position),
     }
     components = {
-        "prizes": _log_ratio(values["prizes_needed_opponent"], values["prizes_needed_me"], NEED_FLOOR),
-        "hand": _log_ratio(values["hand_me"], values["hand_opponent"], POINTS_FLOOR),
-        "board": _log_ratio(values["board_me"], values["board_opponent"], POINTS_FLOOR),
+        "prizes": _log_ratio(values["prizes_needed_opponent"], values["prizes_needed_me"], setting(position, "need_floor", NEED_FLOOR)),
+        "hand": _log_ratio(values["hand_me"], values["hand_opponent"], setting(position, "points_floor", POINTS_FLOOR)),
+        "board": _log_ratio(values["board_me"], values["board_opponent"], setting(position, "points_floor", POINTS_FLOOR)),
     }
     phi = sum(weights[name] * component for name, component in components.items())
     return Evaluation(phi, components, values)

@@ -1,0 +1,189 @@
+"""The heuristic's model of a position, built from an observation only (never from the game).
+
+It is deliberately light: the planner will copy and modify it to try plans, so it holds card
+names and definitions, not engine objects.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field, replace
+from functools import cached_property
+
+from ..engine.carddb import CardDef, card_db
+from ..engine.energy import POKEMON_AS_ENERGY, energy_units_from_names
+
+FIRST_TURNS = 2  # nobody evolves during their own first turn: game turns 1 and 2
+
+
+def is_attachable_energy(name: str) -> bool:
+    return card_db()[name].is_energy or name in POKEMON_AS_ENERGY
+
+
+@dataclass
+class Pokemon:
+    definition: CardDef  # the current Pokémon (top of the stack)
+    damage: int
+    energies: list[str]
+    is_active: bool
+    turn_played: int
+    turn_evolved: int
+    protected: bool  # Agility: attacks can't affect it until the end of the opponent's next turn
+    stack: list[str] = field(default_factory=list)  # [Basic, evolution]: the cards it returns to a hand
+
+    @property
+    def name(self) -> str:
+        return self.definition.name
+
+    @property
+    def hp_left(self) -> int:
+        return self.definition.hp - self.damage
+
+    @cached_property
+    def energy_units(self) -> list[frozenset[str]]:
+        return energy_units_from_names(self.energies)
+
+    def evolved_into(self, evolution: CardDef) -> Pokemon:
+        """The same Pokémon after evolving: damage and energy stay."""
+        return replace(self, definition=evolution, stack=[*self.stack, evolution.name], energies=list(self.energies))
+
+    def copy(self) -> Pokemon:
+        return replace(self, energies=list(self.energies), stack=list(self.stack))
+
+
+@dataclass
+class Side:
+    """One player's side, as the viewer knows it."""
+
+    index: int
+    is_viewer: bool
+    pokemon: list[Pokemon]  # the Active first (when there is one), then the Bench
+    known_hand: list[str]  # the whole hand for the viewer; the cards seen entering it for the opponent
+    hand_count: int
+    unseen: Counter  # cards the viewer can't locate (see observe)
+    prize_cards: Counter | None  # the viewer's prizes once their deck was searched; None otherwise
+    deck_count: int
+    prizes_left: int
+    discard: list[str]
+    supporter_zone: list[str]
+    energy_attached: bool
+    supporter_played: bool
+    stadium_played: bool
+    retreated: bool
+    powers_locked: bool
+
+    @property
+    def active(self) -> Pokemon | None:
+        if self.pokemon and self.pokemon[0].is_active:
+            return self.pokemon[0]
+        return None
+
+    @property
+    def bench(self) -> list[Pokemon]:
+        return self.pokemon[1:] if self.active is not None else self.pokemon
+
+    @property
+    def unknown_hand_count(self) -> int:
+        return self.hand_count - len(self.known_hand)
+
+    @cached_property
+    def deck_pool(self) -> Counter:
+        """Cards that can still be found in the deck: the unseen cards, minus the prizes when known.
+        For the opponent it also holds their unknown hand cards (the viewer can't tell them apart)."""
+        if self.prize_cards is None:
+            return self.unseen
+        return self.unseen - self.prize_cards
+
+    def copy(self) -> Side:
+        return replace(
+            self,
+            pokemon=[pokemon.copy() for pokemon in self.pokemon],
+            known_hand=list(self.known_hand),
+            unseen=Counter(self.unseen),
+            prize_cards=None if self.prize_cards is None else Counter(self.prize_cards),
+            discard=list(self.discard),
+            supporter_zone=list(self.supporter_zone),
+        )
+
+
+@dataclass
+class Position:
+    viewer: int
+    turn: int
+    current: int
+    phase: str
+    winner: int | None
+    stadium: str | None
+    stadium_owner: int | None
+    bench_limit: int
+    me: Side
+    opponent: Side
+    cache: dict = field(default_factory=dict)  # values computed once per position (threats, …)
+    # Variants of the evaluation being compared (e.g. {"attack_value": "marginal"}); kept by copy().
+    settings: dict = field(default_factory=dict)
+
+    def other(self, side: Side) -> Side:
+        return self.opponent if side is self.me else self.me
+
+    def is_current(self, side: Side) -> bool:
+        return self.current == side.index
+
+    def side(self, player: int) -> Side:
+        return self.me if player == self.viewer else self.opponent
+
+    def copy(self) -> Position:
+        """An independent copy to modify (the cache is not copied: it describes this position only)."""
+        return replace(self, me=self.me.copy(), opponent=self.opponent.copy(), cache={})
+
+
+def _pokemon(view: dict, is_active: bool) -> Pokemon:
+    return Pokemon(
+        definition=card_db()[view["name"]],
+        damage=view["damage"],
+        energies=list(view["energies"]),
+        is_active=is_active,
+        turn_played=view["turn_played"],
+        turn_evolved=view["turn_evolved"],
+        protected=view["protected"],
+        stack=list(view["stack"]),
+    )
+
+
+def _side(view: dict, index: int, is_viewer: bool) -> Side:
+    pokemon = [_pokemon(view["active"], True)] if view["active"] is not None else []
+    pokemon += [_pokemon(benched, False) for benched in view["bench"]]
+    return Side(
+        index=index,
+        is_viewer=is_viewer,
+        pokemon=pokemon,
+        known_hand=list(view["hand"] if is_viewer else view["known_hand"]),
+        hand_count=view["hand_count"],
+        unseen=Counter(view["unseen_cards"]),
+        prize_cards=Counter(view["prize_cards"]) if is_viewer and view["prize_cards"] is not None else None,
+        deck_count=view["deck_count"],
+        prizes_left=view["prizes_count"],
+        discard=list(view["discard"]),
+        supporter_zone=list(view["supporter_zone"]),
+        energy_attached=view["energy_attached"],
+        supporter_played=view["supporter_played"],
+        stadium_played=view["stadium_played"],
+        retreated=view["retreated"],
+        powers_locked=view["powers_locked"],
+    )
+
+
+def position_from_observation(observation: dict) -> Position:
+    viewer = observation["player"]
+    stadium = observation["stadium"]
+    return Position(
+        viewer=viewer,
+        turn=observation["turn"],
+        current=observation["current"],
+        phase=observation["phase"],
+        winner=observation["winner"],
+        stadium=None if stadium is None else stadium["name"],
+        stadium_owner=None if stadium is None else stadium["owner"],
+        bench_limit=observation["bench_limit"],
+        me=_side(observation["me"], viewer, True),
+        opponent=_side(observation["opponent"], 1 - viewer, False),
+    )

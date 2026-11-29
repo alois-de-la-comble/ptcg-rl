@@ -311,6 +311,35 @@ The owner then proposed scoring the energy left with the board: each energy card
 - **The marginal threat value is better once energy is scored:** 97 to 98 % against 92 to 95 %.
 - **Random no longer separates the settings.** From 8 points on, the differences are within the margin. The next comparisons should be greedy variants against each other.
 
+### Mirror sweep against the first heuristic
+
+The first heuristic is frozen as `greedy_v1` (`ptcg_rl/heuristic_v1/`, `ptcg_rl/agents/greedy_v1.py`, commit 1417487), so that every later version is measured against the same opponent. Each line below is the live greedy with one setting changed, against `greedy_v1`, over 400 games on the same seeds. The control has no change: both sides play identically.
+
+| Setting | Win % | ± | Prizes for / against | Turns | Deck outs |
+|---|---|---|---|---|---|
+| (control) | 52.8 | 4.9 | 3.75 / 3.59 | 24.5 | 29 |
+| hand=0.05 | 49.5 | 4.9 | 3.60 / 3.67 | 23.1 | 15 |
+| hand=0.2 | 45.5 | 4.9 | 3.54 / 3.83 | 25.0 | 32 |
+| prizes=0.5 | 52.0 | 4.9 | 3.76 / 3.60 | 25.4 | 33 |
+| prizes=2 | 48.0 | 4.9 | 3.48 / 3.71 | 23.9 | 29 |
+| board=0.5 | 46.8 | 4.9 | 3.47 / 3.79 | 24.5 | 24 |
+| board=2 | 54.0 | 4.9 | 3.73 / 3.47 | 24.4 | 34 |
+| gamma=0.3 | 51.7 | 4.9 | 3.69 / 3.62 | 24.5 | 27 |
+| gamma=0.7 | 51.2 | 4.9 | 3.74 / 3.74 | 24.4 | 25 |
+| horizon=2 | 49.8 | 4.9 | 3.58 / 3.67 | 24.9 | 41 |
+| horizon=4 | 55.5 | 4.9 | 3.87 / 3.52 | 24.4 | 25 |
+| energy_left=4 | 51.2 | 4.9 | 3.74 / 3.61 | 24.8 | 33 |
+| energy_left=16 | 51.5 | 4.9 | 3.69 / 3.71 | 24.4 | 26 |
+| copy_discount=0.25 | 50.7 | 4.9 | 3.66 / 3.59 | 24.6 | 32 |
+| copy_discount=1 | 50.0 | 4.9 | 3.56 / 3.54 | 23.7 | 31 |
+| need_penalty=5 | 51.2 | 4.9 | 3.64 / 3.65 | 24.8 | 32 |
+| need_penalty=20 | 45.8 | 4.9 | 3.60 / 3.82 | 25.3 | 33 |
+| low_deck=0 | 52.8 | 4.9 | 3.74 / 3.58 | 24.4 | 33 |
+| low_deck=15 | 53.0 | 4.9 | 3.73 / 3.62 | 24.5 | 29 |
+| points_floor=5 | 50.2 | 4.9 | 3.69 / 3.66 | 24.5 | 36 |
+
+**Every line is within the margin of the control.** Near these defaults, the parameters barely matter: the remaining gains have to come from better decisions, not from tuning. The defaults stay.
+
 ## Open points
 
 The values still marked *(proposal)* above:

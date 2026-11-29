@@ -1,9 +1,14 @@
 from .base import Agent
 from .greedy import GreedyAgent
+from .greedy_v1 import GreedyAgentV1
 from .random_agent import RandomAgent
 
 # Agents that scripts can build by name.
-AGENTS: dict[str, type[Agent]] = {RandomAgent.name: RandomAgent, GreedyAgent.name: GreedyAgent}
+AGENTS: dict[str, type[Agent]] = {
+    RandomAgent.name: RandomAgent,
+    GreedyAgent.name: GreedyAgent,
+    GreedyAgentV1.name: GreedyAgentV1,  # frozen reference opponent
+}
 
 
 def make_agent(spec: str) -> Agent:
@@ -17,4 +22,4 @@ def make_agent(spec: str) -> Agent:
     return AGENTS[name].with_parameters(parameters)
 
 
-__all__ = ["Agent", "GreedyAgent", "RandomAgent", "AGENTS", "make_agent"]
+__all__ = ["Agent", "GreedyAgent", "GreedyAgentV1", "RandomAgent", "AGENTS", "make_agent"]
