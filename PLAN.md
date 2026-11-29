@@ -158,4 +158,11 @@ L'heuristique sert de référence d'évaluation, d'adversaire fixe et de profess
     - l'énergie restante (non défaussée) compte avec le plateau ;
     - option `attack_value=marginal` : une attaque vaut la progression qu'elle ajoute.
   - Avec main 0,1, marginal et 8 points par énergie, greedy bat l'aléatoire 98,0 % ± 1,6 % (6 défaites par deck vide sur 300, contre 70 au départ). L'aléatoire ne départage plus les réglages.
-  - Prochaine étape : choisir les réglages par défaut, comparer les variantes de greedy entre elles, puis le planificateur de tour.
+  - Balayage des paramètres en miroir contre une copie figée (`greedy_v1`, `ptcg_rl/heuristic_v1/`) : aucun ne s'écarte du témoin au-delà de la marge. Les gains doivent venir de meilleures décisions.
+  - Améliorations contre `greedy_v1` (400 parties chacune, détail dans docs/heuristic.md) : 52,8 % → 86,5 % ± 3,3 %.
+    - comparer les options en fin de tour (attaquer termine le tour) ;
+    - 8 points par énergie attachée ;
+    - promouvoir un Pokémon sans coût de retraite après un KO ;
+    - risque de perdre le dernier Pokémon en jeu ;
+    - planificateur de tour (`ptcg_rl/heuristic/planner.py`, profondeur 1 par défaut, 4,4 s par partie au lieu de 0,7 s).
+  - Prochaine étape : la réponse adverse dans le plan, puis le calage des poids par régression logistique sur des parties de l'heuristique.

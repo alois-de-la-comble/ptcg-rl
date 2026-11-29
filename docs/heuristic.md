@@ -340,6 +340,29 @@ The first heuristic is frozen as `greedy_v1` (`ptcg_rl/heuristic_v1/`, `ptcg_rl/
 
 **Every line is within the margin of the control.** Near these defaults, the parameters barely matter: the remaining gains have to come from better decisions, not from tuning. The defaults stay.
 
+### Improving against the first heuristic
+
+Goal set by the owner: raise the win rate against `greedy_v1`, one idea at a time, each idea coming from observed games. Every line is 400 games against `greedy_v1` on the same seeds, ± the 95 % margin; each line keeps the changes above it.
+
+| Change | Observation that led to it | Win % against `greedy_v1` |
+|---|---|---|
+| none (control) | — | 52.8 ± 4.9 |
+| Compare options at the end of the turn | 62 % of attacks came before the turn's energy attachment: an attack ends the turn, and was compared with positions whose turn wasn't over | 62.7 ± 4.7 |
+| Attached energy scores with the board (8 points per card) | Still 43 % of attacks before attaching, and turns ended holding energy: Φ valued an energy the same in hand and in play, although only one can be attached per turn | 78.8 ± 4.0 (2: 74.5, 4: 76.8, 16: 79.5) |
+| Promote a Pokémon with no retreat cost after a KO (section 3.1) | the owner's design | 79.0 ± 4.0 (no measurable effect, kept) |
+| Last-Pokémon risk: 20 Φ × chance that our only Pokémon is Knocked Out next turn | 15 of 42 losses were "no Pokémon left"; a Basic in hand counted as safety even after our turn | 83.8 ± 3.6 (5: 83.5) |
+| Turn plan, one action ahead (`plan_depth=1`, section 3) | the owner's design: an option is worth the turn it opens, e.g. a retreat is worth the attack after the next attachment | 86.5 ± 3.3 (depth 2: 87.5 ± 3.2) |
+
+**How "compare options at the end of the turn" works.** An option that doesn't end the turn is worth its best ending: end the turn now, or attack now. On equal endings, the option with the best immediate Φ wins, so that a winning attack isn't delayed by a Transceiver.
+
+**How the turn plan works** (`ptcg_rl/heuristic/planner.py`). After an option, the planner tries every action without hidden outcome (bench, evolve, attach, retreat, search Trainers, Stadiums) and keeps the one whose best ending is highest, up to `plan_depth` times. The option is worth the best ending met on the way. Draw Supporters and Super Scoop Up are only planned as the first action: once their result is known, the next decision plans again. Every decision re-plans, so the plan is the objective of the turn, and the cards outside it are played when they raise Φ.
+
+The plan concedes fewer prizes (1.75 per game instead of 2.14). It costs time: a game takes 4.4 s at depth 1 and 6.7 s at depth 2, against 0.7 s without it. Depth 1 is the default; `greedy:plan_depth=0` gives the fast agent back, e.g. to generate many games for behaviour cloning.
+
+**Where the loop stops (29/11/2026, 20:00).** From 52.8 % to 86.5 % against `greedy_v1`. Each of the last steps gains less than the margin of 400 games, so measuring the next ideas needs larger samples (2000 games for ±1.5 %). Next ideas, from the losses:
+- the opponent's reply in the plan (a depth-2 search over their best attack, not only the threat schedule);
+- fitting the weights by logistic regression on the outcome of heuristic games (section 6).
+
 ## Open points
 
 The values still marked *(proposal)* above:

@@ -11,7 +11,7 @@ from collections import Counter
 
 from ..engine.carddb import card_db
 from ..engine.energy import POKEMON_AS_ENERGY
-from ..heuristic import forward
+from ..heuristic import forward, planner
 from ..heuristic.evaluation import BASE_CARD_VALUES, DEFAULT_WEIGHTS, evaluate_position
 from ..heuristic.position import Pokemon, Position, position_from_observation
 from .base import Agent
@@ -96,6 +96,14 @@ class GreedyAgent(Agent):
         return scores
 
     def end_of_turn_value(self, position: Position) -> float:
+        """The value of a position reached by an option: the best end of turn the plan can reach
+        from it (docs/heuristic.md, section 3), with `plan_depth` more actions."""
+        depth = int(self.settings.get("plan_depth", "1"))
+        if depth <= 0:
+            return self.ending_value(position)
+        return planner.plan_value(position, depth, self.ending_value, self.evaluate)
+
+    def ending_value(self, position: Position) -> float:
         """Φ compared at the end of our turn: a position where our turn goes on is worth its best
         ending, either ending the turn now or attacking now. Otherwise an attack, which ends the turn,
         would always be compared with positions where the turn hasn't ended yet (and win against

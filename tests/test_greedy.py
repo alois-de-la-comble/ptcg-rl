@@ -44,6 +44,24 @@ def test_attaches_energy_where_it_readies_an_attack():
     assert _choice(game)["label"] == "Psychic Pulse"  # 30 damage to a 50-HP Eevee, then the turn ends
 
 
+def test_plan_sees_an_attack_readied_by_an_attachment():
+    from ptcg_rl.heuristic import planner
+    from ptcg_rl.heuristic.position import position_from_observation
+
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D"])
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    hand(game, 0, "Psychic Energy")
+    start(game)
+    agent = GreedyAgent()
+    position = position_from_observation(observe(game, 0))
+    position.settings = agent.settings
+    now = agent.ending_value(position)  # end the turn or attack with one energy
+    planned = planner.plan_value(position, 1, agent.ending_value, agent.evaluate)  # attach, then Psychic Pulse
+    assert planned > now
+
+
 def test_plays_whole_games_without_unknown_decisions():
     greedy = GreedyAgent()
     for seed in range(4):
