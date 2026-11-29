@@ -156,7 +156,32 @@ def test_psychic_pulse_hits_damaged_bench():
     healthy = bench(game, 1, "Jirachi ex")
     start(game)
     act(game, kind="attack", label="Psychic Pulse")
-    assert eevee.damage == 30 and hurt.damage == 20 and healthy.damage == 0
+    # Darkness Energy: +10 to the Active only (Absol ex is a Darkness Pokémon)
+    assert eevee.damage == 40 and hurt.damage == 20 and healthy.damage == 0
+
+
+def test_each_darkness_energy_adds_10_to_a_darkness_attacker():
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D", "D"])
+    absol = active(game, 1, "Absol ex")
+    start(game)
+    act(game, kind="attack", label="Psychic Pulse")
+    assert absol.damage == 50  # 30 + 2 × 10
+
+
+def test_darkness_energy_adds_nothing_to_other_attackers():
+    game = new_game()
+    active(game, 0, "Eevee", energies=["D", "L"])
+    absol = active(game, 1, "Absol ex")
+    start(game)
+    act(game, kind="attack", label="Rear Kick")
+    assert absol.damage == 20  # Eevee is Colorless
+
+
+def test_darkness_energy_is_special_for_multi_energy():
+    from ptcg_rl.engine.energy import COLORLESS, energy_units_from_names
+
+    assert energy_units_from_names(["Darkness Energy", "Multi Energy"]) == [frozenset({"D"}), COLORLESS]
 
 
 def test_agility_prevents_next_attack():

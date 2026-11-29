@@ -20,7 +20,7 @@ from typing import Callable, Iterable
 from . import registry
 from .carddb import AttackDef, CardDef, card_db, load_deck
 from .decisions import Decision, Option
-from .energy import can_attach_as_energy, can_pay, card_energy_units, slot_energy_units
+from .energy import can_attach_as_energy, can_pay, card_energy_units, darkness_energy_bonus, slot_energy_units
 from .state import Card, PlayerState, PokemonSlot, first_of_each_name
 
 BENCH_SIZE = 5
@@ -393,6 +393,7 @@ class Game:
             return 0
         owner = self.players[target.owner]
         if target is owner.active:
+            amount += darkness_energy_bonus(attacker.definition, [card.name for card in attacker.energies])
             attacker_type = attacker.definition.type
             if target.definition.weakness == attacker_type:
                 amount *= 2

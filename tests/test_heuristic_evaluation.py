@@ -88,8 +88,8 @@ def test_energy_still_missing_is_counted_per_attack():
     active(game, 1, "Absol ex")
     start(game)
     position = _position(game)
-    # Psychic Pulse needs D + C. 3 counters on a 100-HP ex add 2 × 12/48 of a prize (Absol resists Psychic, not Dark).
-    assert _option_values(position.me, position) == pytest.approx({1: 20 * 2 * 12 / 48})
+    # Psychic Pulse needs D + C. 30 + 10 (Darkness Energy) = 4 counters on a 100-HP ex add 2 × 16/48 of a prize.
+    assert _option_values(position.me, position) == pytest.approx({1: 20 * 2 * 16 / 48})
 
 
 def test_evolution_factor_depends_on_when_we_can_evolve():

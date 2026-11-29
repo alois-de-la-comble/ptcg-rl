@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from ..engine.carddb import ALL_TYPES, AttackDef, CardDef
-from ..engine.energy import can_pay
+from ..engine.energy import can_pay, darkness_energy_bonus
 from .position import Pokemon, Position, Side
 
 # Attacks that let the attacker choose any of the opponent's Pokémon.
@@ -65,6 +65,7 @@ def _damage_to_active(attacker: Pokemon, target: Pokemon, amount: int, *, ignore
     """Attack damage to the Defending Pokémon: Weakness, Resistance and Agility apply."""
     if amount <= 0 or (target.protected and not ignore_effects):
         return 0
+    amount += darkness_energy_bonus(attacker.definition, attacker.energies)
     attacker_type = attacker.definition.type
     if target.definition.weakness == attacker_type:
         amount *= 2

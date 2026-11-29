@@ -13,6 +13,9 @@ COLORLESS = frozenset({"C"})
 
 # Pokémon cards that can be attached as Special Energy.
 POKEMON_AS_ENERGY = {"Holon's Castform", "Holon's Voltorb"}
+# Special Energy cards that provide one unit of their type, like a basic Energy (their other effects are elsewhere).
+TYPED_SPECIAL_ENERGY = {"Darkness Energy"}
+DARKNESS_ENERGY_BONUS = 10  # per Darkness Energy card on a Darkness attacker, to the Active, before Weakness and Resistance
 
 
 def can_attach_as_energy(card_def: CardDef) -> bool:
@@ -27,7 +30,7 @@ def is_special_energy(card: Card) -> bool:
 def card_energy_units(card: Card, slot: PokemonSlot) -> list[frozenset[str]]:
     """Energy units provided by one card attached to `slot`."""
     card_def = card.definition
-    if card_def.is_basic_energy:
+    if card_def.is_basic_energy or card_def.name in TYPED_SPECIAL_ENERGY:
         return [frozenset({card_def.provides})]
     if card_def.name == "Multi Energy":
         # Provides Colorless if the Pokémon has any *other* Special Energy (two Multi cancel each other).
@@ -55,7 +58,7 @@ def energy_units_from_names(energy_names: list[str]) -> list[frozenset[str]]:
     units: list[frozenset[str]] = []
     for name in energy_names:
         card_def = definitions[name]
-        if card_def.is_basic_energy:
+        if card_def.is_basic_energy or name in TYPED_SPECIAL_ENERGY:
             units.append(frozenset({card_def.provides}))
         elif name == "Multi Energy":
             units.append(COLORLESS if special_count > 1 else ALL_TYPES)
@@ -66,6 +69,14 @@ def energy_units_from_names(energy_names: list[str]) -> list[frozenset[str]]:
         else:
             raise ValueError(f"{name} is not an energy")
     return units
+
+
+def darkness_energy_bonus(attacker_definition: CardDef, energy_names) -> int:
+    """Extra damage the attack does to the Active Pokémon (compendium: only if it does damage at all;
+    only for a Darkness Pokémon or one with "Dark" in its name; each Darkness Energy card counts)."""
+    if attacker_definition.type != "D" and "Dark" not in attacker_definition.name:
+        return 0
+    return DARKNESS_ENERGY_BONUS * sum(1 for name in energy_names if name == "Darkness Energy")
 
 
 def can_pay(available: list[frozenset[str]], cost: list[str] | tuple[str, ...]) -> bool:
