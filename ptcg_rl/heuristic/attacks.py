@@ -16,6 +16,8 @@ from .position import Pokemon, Position, Side
 
 # Attacks that let the attacker choose any of the opponent's Pokémon.
 TARGET_ANY = {("Espeon ex", "Snap Tail"), ("Rayquaza ex δ", "Special Circuit"), ("Lickitung δ", "Delta Mind")}
+# Attacks whose damage to the Active isn't the printed damage (attack_hits computes them)
+SPECIAL_ACTIVE_DAMAGE = {("Absol ex", "Psychic Pulse"), ("Jolteon ex", "Second Bite"), ("Espeon ex", "Psyloop"), ("Vaporeon ex", "Fastwave")}
 
 
 @dataclass(frozen=True)
@@ -114,6 +116,9 @@ def attack_hits(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking
 
 def damage_to_active(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking: Side, target: Pokemon, stadium_owner: int | None) -> int:
     """Most damage the attack could do to `target` if it were the Defending Pokémon."""
+    key = (source.name, attack.name)
+    if key not in TARGET_ANY and key not in SPECIAL_ACTIVE_DAMAGE:  # fast path: printed damage
+        return _damage_to_active(attacker, target, attack.damage)
     as_active = replace(target, is_active=True)
     defending = Side(
         index=1 - attacking.index, is_viewer=False, pokemon=[as_active], known_hand=[], hand_count=0, unseen=None,

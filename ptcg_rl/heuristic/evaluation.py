@@ -267,6 +267,13 @@ def incoming_damage(target: Pokemon, side: Side, position: Position, energy_budg
     """Most damage the opponent of `side` can do to `target` as the Active in their next attack."""
     attacking = position.other(side)
     budget = energy_budget_next_turn(attacking, position) if energy_budget is None else energy_budget
+    key = ("incoming_damage", side.index, target.name, target.damage, target.protected, budget)
+    if key not in position.cache:
+        position.cache[key] = _incoming_damage(target, attacking, position, budget)
+    return position.cache[key]
+
+
+def _incoming_damage(target: Pokemon, attacking: Side, position: Position, budget: int) -> int:
     return max(
         (
             damage_to_active(form, source, attack, attacking, target, position.stadium_owner)
