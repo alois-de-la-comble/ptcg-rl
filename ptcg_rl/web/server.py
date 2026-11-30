@@ -2,6 +2,7 @@
 
     GET  /api/state?reveal=1     the current view (reveal shows every hidden card)
     GET  /api/cards              card name -> images and type
+    GET  /images/<card id>.jpg   card images downloaded by scripts/fetch_images.py
     GET  /api/export             seed, history and a unit-test skeleton
     POST /api/new     {seed?, human?, agent?}
     POST /api/play    {index, steps}   steps: the history length the page saw, to ignore double clicks
@@ -21,10 +22,16 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from ..engine import IllegalAction
-from .session import Session, card_catalogue
+from .session import IMAGE_DIR, Session, card_catalogue
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+}
 
 
 class GameServer(ThreadingHTTPServer):
@@ -53,8 +60,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json(self.server.cards)
             elif url.path == "/api/export":
                 self._send_json(self.server.session.export())
+            elif url.path.startswith("/images/"):
+                self._send_file(IMAGE_DIR, url.path.removeprefix("/images/"), cache=True)
             else:
-                self._send_static(url.path)
+                self._send_file(STATIC_DIR, url.path.lstrip("/") or "index.html")
 
     def do_POST(self) -> None:
         url = urlparse(self.path)
@@ -97,16 +106,16 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _send_static(self, path: str) -> None:
-        file = (STATIC_DIR / (path.lstrip("/") or "index.html")).resolve()
-        if not file.is_file() or STATIC_DIR not in file.parents or file.suffix not in CONTENT_TYPES:
+    def _send_file(self, directory: Path, path: str, cache: bool = False) -> None:
+        file = (directory / path).resolve()
+        if not file.is_file() or directory not in file.parents or file.suffix not in CONTENT_TYPES:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         data = file.read_bytes()
         self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", CONTENT_TYPES[file.suffix] + "; charset=utf-8")
+        self.send_header("Content-Type", CONTENT_TYPES[file.suffix])
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
         self.end_headers()
         self.wfile.write(data)
 

@@ -64,6 +64,7 @@ Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`, `--agent rand
 - Click an option (or press 1 to 9), or click a highlighted card in your hand and then its target. U undoes your last decision.
 - "Show hidden cards" reveals both hands, the decks and the prizes.
 - "Export" gives the game as JSON (paste it into "Load" to come back) and a unit-test skeleton that replays the position, to turn a rules bug into a test.
+- The card images and the card back are in `data/images/`, so the page works offline. After adding cards to `data/cards.json`, run `uv run python scripts/fetch_images.py` to download theirs (a card without one falls back to pokemontcg.io).
 
 ## Tests and fuzzing
 

@@ -131,11 +131,11 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .card .fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 11px; padding: 4px; color: #1d2329; }
 .card.small { width: var(--prize-w); }
 .card.tiny { width: 30px; border-radius: 3px; }
-.card-back {
+.card-back {  /* data/images/back.jpg (scripts/fetch_images.py); the gradients show if it is missing */
   background:
+    url("/images/back.jpg") center / cover no-repeat,
     radial-gradient(circle at 50% 50%, #e8eef5 0 16%, #20324a 17% 21%, transparent 22%),
     linear-gradient(160deg, #2b4a78, #1b2f4f);
-  border: 2px solid #c9d3df;
 }
 .hand .card, .slot .card, .pile .card, .card-list .card { cursor: pointer; }
 .playable { outline: 3px solid var(--playable); outline-offset: 2px; box-shadow: 0 0 12px var(--playable); }

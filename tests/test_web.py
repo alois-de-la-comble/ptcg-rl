@@ -110,7 +110,17 @@ def test_server_round_trip():
         assert played["steps"] > steps
         assert post("/api/new", {"seed": 77, "human": 1})["seed"] == 77
         with urllib.request.urlopen(base + "/api/cards") as response:
-            assert "image" in json.load(response)["Absol ex"]
+            cards = json.load(response)
+        # Every image is in data/images/ (scripts/fetch_images.py), so the page works offline.
+        remote = [name for name, card in cards.items() if not card["image"].startswith("/images/")]
+        assert not remote, f"run scripts/fetch_images.py for: {remote}"
+        with urllib.request.urlopen(base + cards["Absol ex"]["image"]) as response:
+            assert response.headers["Content-Type"] == "image/jpeg"
+            assert response.read(3) == b"\xff\xd8\xff"
+        with urllib.request.urlopen(base + "/images/back.jpg") as response:  # face-down cards (style.css)
+            assert response.headers["Content-Type"] == "image/jpeg"
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(base + "/images/../cards.json")
     finally:
         server.shutdown()
         server.server_close()

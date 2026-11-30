@@ -13,6 +13,7 @@ from dataclasses import InitVar, dataclass, field
 
 from ..agents import Agent, make_agent
 from ..engine import Game, card_db, observe
+from ..engine.carddb import DATA_DIR
 from ..engine.state import PlayerState, PokemonSlot
 
 
@@ -211,12 +212,21 @@ def _slot_view(slot: PokemonSlot | None, position: tuple[int, int], turn: int) -
     }
 
 
+IMAGE_DIR = DATA_DIR / "images"
+
+
+def card_image(card_id: str) -> str | None:
+    """The page's URL of the card's image in data/images/ (see scripts/fetch_images.py), if it was downloaded."""
+    local = sorted(IMAGE_DIR.glob(f"{card_id}.*"))
+    return f"/images/{local[0].name}" if local else None
+
+
 def card_catalogue() -> dict[str, dict]:
-    """Card name -> what the page needs to draw it."""
+    """Card name -> what the page needs to draw it. Local images first, so the page works offline."""
     return {
         name: {
-            "image": definition.image,
-            "small": definition.image.replace("_hires.png", ".png"),
+            "image": card_image(definition.id) or definition.image,
+            "small": card_image(definition.id) or definition.image.replace("_hires.png", ".png"),
             "supertype": definition.supertype,
             "type": definition.type,
             "provides": definition.provides,
