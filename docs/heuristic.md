@@ -438,6 +438,12 @@ The owner played the server on port 1234, which runs `greedy_v1`, not the curren
 | (Second game's Absol ex, first game's proposal) | — | 243 of 368 Absol ex benched next to another one | **Cursed Eyes reserve**: board points for each Absol ex in hand, whose power is unused (`cursed_eyes_reserve`) | 6: 87.5 ± 1.4, 12: 87.3 ± 1.5: worse, rejected |
 | Benches Holon's Castform when the Bench is full, without Giant Stump in hand | 20 Castform benched, 11 filling the Bench, 10 of them without Giant Stump | never benched as a Pokémon | none needed | — |
 
+### A second reference opponent: `greedy_v2` (30/11/2026)
+
+At 90 % against `greedy_v1`, most of the games left are probably decided by the cards drawn: a real improvement moves the win rate by a point or two, within the margin. The owner chose to freeze the current default as `greedy_v2` (`ptcg_rl/heuristic_v2/`, `ptcg_rl/agents/greedy_v2.py`, the agent of commit 915929e, plan depth 1) and to measure the next changes against it. Close to 50 %, the same improvement moves the win rate more, and the opponent no longer makes the mistakes fixed above. `greedy_v1` stays as a second check (`OPPONENT=greedy_v1`), so that a change that only helps against `greedy_v2` shows. A copy check scores 289 decisions of six games identically with both agents.
+
+Ideas are still compared without the plan, on both sides (`OPPONENT=greedy_v2:plan_depth=0`, our variant at `plan_depth=0`), then confirmed with it.
+
 ## Open points
 
 The values still marked *(proposal)* above:

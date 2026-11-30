@@ -98,15 +98,16 @@ ptcg_rl/engine/
   cards/         effects: pokemon.py (attacks, Poké-Powers), trainers.py
   observe.py     a player's view (hides hidden information)
   invariants.py  consistency checks (60 cards, Bench, damage…)
-ptcg_rl/agents/  Agent interface, RandomAgent, GreedyAgent (best end of turn after each option, with a one-action turn plan), GreedyAgentV1 (frozen reference), registry by name
+ptcg_rl/agents/  Agent interface, RandomAgent, GreedyAgent (best end of turn after each option, with a one-action turn plan), GreedyAgentV1 and GreedyAgentV2 (frozen references), registry by name
 ptcg_rl/heuristic/  position model from an observation, attack estimates, evaluation Φ, forward model, turn planner (docs/heuristic.md)
-ptcg_rl/heuristic_v1/  frozen copy of the first heuristic, the reference for improvements
+ptcg_rl/heuristic_v1/  frozen copy of the first heuristic
+ptcg_rl/heuristic_v2/  frozen copy of the second heuristic, the reference for improvements
 ptcg_rl/arena.py play_game, play_match (parallel, reproducible), summarize
 ptcg_rl/web/     play against an agent: session.py (game, undo, export), server.py (JSON API), static/ (page)
 tests/           one or more tests per card and per rule, plus agents, matches and the web session
 scripts/play.py  web interface to play against an agent
 scripts/simulate.py  match between two agents (specs like greedy:plan_depth=0), with statistics
-scripts/sweep_mirror.py  greedy variants against greedy_v1 on the same seeds
+scripts/sweep_mirror.py  greedy variants against a frozen greedy (greedy_v2, or OPPONENT=greedy_v1) on the same seeds
 scripts/fuzz.py  random games in parallel
 scripts/bench.py single-process throughput (games/s, decisions/s), optional cProfile
 ```

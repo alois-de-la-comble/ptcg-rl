@@ -102,3 +102,11 @@ def test_absol_ex_stays_in_hand_at_setup_unless_the_active_would_be_alone():
     assert _setup_bench_score(options[1], options, {"bench": []}, hold_absol=True) < -1.0
     alone = [options[0], options[1]]
     assert _setup_bench_score(alone[1], alone, {"bench": []}, hold_absol=True) > -1.0
+
+
+def test_frozen_agents_play_whole_games():
+    from ptcg_rl.agents import make_agent
+
+    for name in ("greedy_v1", "greedy_v2:plan_depth=0"):
+        game = play_game([make_agent(name), RandomAgent()], 1)
+        assert game.done
