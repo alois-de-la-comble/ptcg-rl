@@ -426,6 +426,18 @@ The owner played the agent of 20:14 (plan depth 1, no reply). The patterns were 
 | Two Absol ex benched without using Cursed Eyes | Benched 435 times, only 34 with nothing to move; 300 as a 2nd or later Absol ex | to do: the hand value of Absol ex should keep the power's value until it sets up a Knock Out | — |
 | Cursed Eyes moved damage onto a threat it can't Knock Out | — | to do: damage counts as progress by the attacks it saves before the Knock Out | — |
 
+### The owner's observations after a second game (30/11/2026)
+
+The owner played the server on port 1234, which runs `greedy_v1`, not the current agent. The patterns were counted over 200 games for both (a throwaway script), and fixed in the current agent only (`greedy_v1` stays the frozen opponent).
+
+| Observation | `greedy_v1` (200 games) | Current agent (200 games) | Change | Result (2000 games, `plan_depth=0`) |
+|---|---|---|---|---|
+| Considers a Benched Pokémon the main threat without the cost of promoting it | — | The threat schedule let a Benched attacker take over for free after the first turn, even with the Active still in front: the user's position (Absol ex Active without energy, Eevee with a Lightning on the Bench, Jolteon ex and an energy in hand) was worth exactly the same as Eevee Active | **Switch cost** (setting `switch_cost`): while the Active stands in front, a Benched attacker costs the energy its retreat lacks, taken from the energy supply. It is free once the Active has been Knocked Out, after attacking or by the opponent's expected attacks | **90.3 ± 1.3** against 86.9 ± 1.5 |
+| After a Knock Out, promoted Absol ex without energy instead of an Eevee with a Lightning Energy | 85 of 245 promotions chose a Pokémon without energy while another had some | 52 of 157 | the same switch cost | (same line) |
+| Benches every Absol ex at the start of the game | 56 Absol ex benched at setup | 56: the setup benched every Basic | Absol ex stays in hand at setup, unless the Active would be alone (`setup_absol`): Cursed Eyes has nothing to move then | 90.5 ± 1.3: no measurable effect, kept as the owner's rule |
+| (Second game's Absol ex, first game's proposal) | — | 243 of 368 Absol ex benched next to another one | **Cursed Eyes reserve**: board points for each Absol ex in hand, whose power is unused (`cursed_eyes_reserve`) | 6: 87.5 ± 1.4, 12: 87.3 ± 1.5: worse, rejected |
+| Benches Holon's Castform when the Bench is full, without Giant Stump in hand | 20 Castform benched, 11 filling the Bench, 10 of them without Giant Stump | never benched as a Pokémon | none needed | — |
+
 ## Open points
 
 The values still marked *(proposal)* above:

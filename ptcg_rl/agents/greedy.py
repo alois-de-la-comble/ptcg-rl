@@ -71,7 +71,8 @@ class GreedyAgent(Agent):
         if kind == "setup_active":
             return [_setup_active_score(option["card"]) for option in options]
         if kind == "setup_bench":
-            return [-1.0 if option["kind"] == "skip" else (-2.0 if option["card"] in POKEMON_AS_ENERGY else 1.0) for option in options]
+            hold_absol = self.settings.get("setup_absol", "0") == "0"
+            return [_setup_bench_score(option, options, observation["me"], hold_absol) for option in options]
         if kind == "choose_count":
             target = _draw_count(position, max(int(option["label"]) for option in options))
             return [-abs(int(option["label"]) - target) for option in options]
@@ -279,6 +280,23 @@ def _choose_card(position: Position, prompt: str, option: dict) -> list[tuple[fl
 def _retreat_cost(position: Position, target) -> int:
     side = position.side(target[0])
     return side.pokemon[forward.index_of(side, target[1])].definition.retreat
+
+
+HELD_AT_SETUP = {"Absol ex"}  # Cursed Eyes is used when it is benched from the hand: nothing to move at setup
+
+
+def _setup_bench_score(option: dict, options: list[dict], me: dict, hold_absol: bool) -> float:
+    """Bench every Basic at setup (skip scores -1), except the Pokémon played as energy and, with
+    `hold_absol`, Absol ex unless it is the only Pokémon that can join the Active."""
+    if option["kind"] == "skip":
+        return -1.0
+    card = option["card"]
+    if card in POKEMON_AS_ENERGY:
+        return -2.0
+    if hold_absol and card in HELD_AT_SETUP:
+        others = [each for each in options if each["kind"] != "skip" and each["card"] not in POKEMON_AS_ENERGY | HELD_AT_SETUP]
+        return 1.0 if not me["bench"] and not others else -1.5
+    return 1.0
 
 
 def _setup_active_score(name: str) -> float:

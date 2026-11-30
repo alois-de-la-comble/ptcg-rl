@@ -172,4 +172,7 @@ L'heuristique sert de référence d'évaluation, d'adversaire fixe et de profess
     - Giant Stump n'est joué que s'il améliore strictement la fin de tour ;
     - bases d'évolution (4 points par Pokémon en jeu qui peut encore évoluer) : Eevee n'est plus gardé en main, 86,9 % contre 83,2 %.
   - Avec les bases d'évolution, l'agent par défaut (profondeur 1) gagne 91,7 % contre `greedy_v1` (1000 parties). La réponse adverse aide encore à profondeur 0 (88,5 % contre 86,9 %) mais plus à profondeur 1 (91,2 %) : elle reste une option.
-  - Prochaine étape : Absol ex au bon moment (garder la valeur de Cursed Eyes en main), progression par attaques économisées, Lickitung δ (en attente de la position).
+  - Observations du propriétaire après une deuxième partie (30/11, jouée contre `greedy_v1`) :
+    - coût de bascule : un attaquant du Banc coûte l'énergie qui manque à la retraite de l'Actif tant que celui-ci est devant ; 90,3 % contre 86,9 % à profondeur 0 ;
+    - Absol ex reste en main à la mise en place (règle du propriétaire, sans effet mesurable) ; une valeur de réserve pour Cursed Eyes est rejetée (87,5 %).
+  - Prochaine étape : attacher une énergie à chaque tour, progression par attaques économisées, Lickitung δ (en attente de la position).

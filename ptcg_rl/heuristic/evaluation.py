@@ -322,6 +322,22 @@ def can_switch_before_first_attack(side: Side, position: Position) -> bool:
     return len(active.energy_units) + 1 >= active.definition.retreat
 
 
+def _switch_cost(side: Side, position: Position) -> tuple[int, int]:
+    """(energy a Benched attacker costs to bring in while the Active stays, first turn of the
+    schedule from which the opponent has Knocked the Active Out and the promotion is free).
+    Retreating uses the Active's own energy first; what it lacks comes from the energy supply."""
+    active = side.active
+    if active is None:
+        return 0, 0
+    cost = max(0, active.definition.retreat - len(active.energy_units))
+    damage_per_turn = incoming_damage(active, side, position)
+    if damage_per_turn <= 0:
+        return cost, int(setting(position, "horizon", THREAT_HORIZON))
+    hits_to_knock_out = math.ceil(active.hp_left / damage_per_turn)
+    # The opponent hits after each of our turns, and once before our first if it is their turn.
+    return cost, hits_to_knock_out if position.is_current(side) else hits_to_knock_out - 1
+
+
 def threat_value(side: Side, position: Position) -> float:
     """Value of the best attack schedule over the next turns: Σₜ γᵗ × value of turn t's attack.
 
@@ -337,12 +353,15 @@ def threat_value(side: Side, position: Position) -> float:
     switch_first = can_switch_before_first_attack(side, position)
     horizon = int(setting(position, "horizon", THREAT_HORIZON))
     discount = setting(position, "gamma", THREAT_DISCOUNT)
+    charge_switch = setting(position, "switch_cost", 1.0) > 0
+    switch_cost, front_gone_at = _switch_cost(side, position) if charge_switch else (0, 0)
 
-    def best_from(turn: int, used: frozenset[int], energy_spent: float) -> tuple[float, int | None]:
-        """(best value from `turn` on, Pokémon attacking at `turn` in that schedule)."""
+    def best_from(turn: int, used: frozenset[int], energy_spent: float, front_cleared: bool) -> tuple[float, int | None]:
+        """(best value from `turn` on, Pokémon attacking at `turn` in that schedule). `front_cleared`:
+        the Active standing in front of the Bench has been Knocked Out after attacking."""
         if turn >= horizon:
             return 0.0, None
-        best = (best_from(turn + 1, used, energy_spent)[0], None)  # no attack this turn
+        best = (best_from(turn + 1, used, energy_spent, front_cleared)[0], None)  # no attack this turn
         for option in options:
             if option.pokemon_index in used:
                 continue
@@ -351,18 +370,20 @@ def threat_value(side: Side, position: Position) -> float:
             if turn == 0 and option.missing > 0 and side.is_viewer and not _hand_completes(side, option):
                 continue  # the energy in hand is of the wrong type for this attack
             spent = energy_spent + option.missing
+            if not option.form.is_active and not front_cleared and turn < front_gone_at:
+                spent += switch_cost  # the Active is still there: retreating it takes energy
             if spent > supply[turn] + 1e-9:
                 continue
             attack_turns = min(durations[id(option)], horizon - turn)
             if attack_turns <= 0:
                 continue
             value = sum(option.value * discount ** (turn + offset) for offset in range(attack_turns))
-            value += best_from(turn + attack_turns, used | {option.pokemon_index}, spent)[0]
+            value += best_from(turn + attack_turns, used | {option.pokemon_index}, spent, True)[0]
             if value > best[0]:
                 best = (value, option.pokemon_index)
         return best
 
-    value, first_attacker = best_from(0, frozenset(), 0.0)
+    value, first_attacker = best_from(0, frozenset(), 0.0, False)
     position.cache[key] = value
     position.cache[("planned_attacker", side.index)] = first_attacker
     return value
@@ -446,16 +467,28 @@ def evolution_bases(side: Side) -> int:
     return count
 
 
+CURSED_EYES_RESERVE_POINTS = 0.0  # per Absol ex in hand, its power not used yet; setting "cursed_eyes_reserve" (6 and 12 measure worse)
+
+
+def expected_copies_in_hand(side: Side, name: str) -> float:
+    """Copies of `name` in `side`'s hand: the known ones, plus the unknown cards' share."""
+    pool_size = sum(side.unseen.values())
+    share = side.unseen[name] / pool_size if pool_size else 0.0
+    return side.known_hand.count(name) + side.unknown_hand_count * share
+
+
 def board_value(side: Side, position: Position) -> float:
     points_per_energy = setting(position, "energy_left", ENERGY_LEFT_POINTS)
     points_per_attached = setting(position, "attached_energy", ATTACHED_ENERGY_POINTS)
     points_per_base = setting(position, "evolution_base", EVOLUTION_BASE_POINTS)
+    points_per_reserve = setting(position, "cursed_eyes_reserve", CURSED_EYES_RESERVE_POINTS)
     return (
         threat_value(side, position)
         - 20 * no_pokemon_left_risk(side, position)
         + points_per_energy * energy_left(side)
         + points_per_attached * energy_attached_count(side)
         + (points_per_base * evolution_bases(side) if points_per_base else 0.0)
+        + (points_per_reserve * expected_copies_in_hand(side, "Absol ex") if points_per_reserve else 0.0)
     )
 
 

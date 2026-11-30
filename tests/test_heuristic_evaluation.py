@@ -274,3 +274,26 @@ def test_an_eevee_in_play_is_an_evolution_base():
     start(game)
     position = _position(game)
     assert evolution_bases(position.me) == 1  # Eevee, with its evolutions in the deck; Absol ex doesn't evolve
+
+
+def test_a_benched_attacker_costs_the_retreat_of_the_active_in_front_of_it():
+    """The owner's game: after a Knock Out, promote the Eevee with a Lightning Energy (Jolteon ex
+    and an energy in hand), not the Absol ex without energy that would have to retreat first."""
+
+    def threats(eevee_active: bool, switch_cost: str) -> float:
+        game = new_game()
+        if eevee_active:
+            active(game, 0, "Eevee", energies=["L"])
+            bench(game, 0, "Absol ex")
+        else:
+            active(game, 0, "Absol ex")
+            bench(game, 0, "Eevee", energies=["L"])
+        active(game, 1, "Eevee")
+        hand(game, 0, "Jolteon ex", "Lightning Energy")
+        start(game, current=1)  # promoted during the opponent's turn
+        position = _position(game)
+        position.settings = {"switch_cost": switch_cost}
+        return threat_value(position.me, position)
+
+    assert threats(eevee_active=True, switch_cost="1") > threats(eevee_active=False, switch_cost="1")
+    assert threats(eevee_active=True, switch_cost="0") == threats(eevee_active=False, switch_cost="0")  # the old blind spot

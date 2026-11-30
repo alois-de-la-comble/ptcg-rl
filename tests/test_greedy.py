@@ -93,3 +93,12 @@ def test_giant_stump_is_kept_unless_it_strictly_improves_the_end_of_turn():
     better = [1.5, 1.0]
     _keep_unless_strictly_better(options, [1.5, 1.0], better)
     assert better[0] > better[1]
+
+
+def test_absol_ex_stays_in_hand_at_setup_unless_the_active_would_be_alone():
+    from ptcg_rl.agents.greedy import _setup_bench_score
+
+    options = [{"kind": "skip", "card": None}, {"kind": "play_basic", "card": "Absol ex"}, {"kind": "play_basic", "card": "Eevee"}]
+    assert _setup_bench_score(options[1], options, {"bench": []}, hold_absol=True) < -1.0
+    alone = [options[0], options[1]]
+    assert _setup_bench_score(alone[1], alone, {"bench": []}, hold_absol=True) > -1.0
