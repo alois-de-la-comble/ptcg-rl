@@ -176,4 +176,5 @@ L'heuristique sert de référence d'évaluation, d'adversaire fixe et de profess
     - coût de bascule : un attaquant du Banc coûte l'énergie qui manque à la retraite de l'Actif tant que celui-ci est devant ; 90,3 % contre 86,9 % à profondeur 0 ;
     - Absol ex reste en main à la mise en place (règle du propriétaire, sans effet mesurable) ; une valeur de réserve pour Cursed Eyes est rejetée (87,5 %).
   - `greedy_v2` gelé (l'agent par défaut du 30/11) : à 90 % contre `greedy_v1`, les parties restantes se jouent surtout sur la pioche ; les changements suivants se mesurent contre `greedy_v2`, `greedy_v1` restant un contrôle.
-  - Prochaine étape : attacher une énergie à chaque tour, progression par attaques économisées, Lickitung δ (en attente de la position).
+  - Attacher une énergie à chaque tour (règle du propriétaire, avec son exception : une seule énergie en main qui préparerait deux attaquants peut attendre) : 53,2 % contre 48,8 % face à `greedy_v2` sans plan.
+  - Prochaine étape : confirmer avec le plan, progression par attaques économisées, Lickitung δ (en attente de la position).

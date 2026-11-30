@@ -367,7 +367,7 @@ def threat_value(side: Side, position: Position) -> float:
                 continue
             if turn == 0 and not option.form.is_active and not switch_first:
                 continue
-            if turn == 0 and option.missing > 0 and side.is_viewer and not _hand_completes(side, option):
+            if turn == 0 and option.missing > 0 and side.is_viewer and not hand_completes(side, option):
                 continue  # the energy in hand is of the wrong type for this attack
             spent = energy_spent + option.missing
             if not option.form.is_active and not front_cleared and turn < front_gone_at:
@@ -396,7 +396,7 @@ def planned_attacker(side: Side, position: Position) -> Pokemon | None:
     return None if index is None else side.pokemon[index]
 
 
-def _hand_completes(side: Side, option: AttackOption) -> bool:
+def hand_completes(side: Side, option: AttackOption) -> bool:
     """Whether one energy card of the (known) hand, attached now, pays the attack's cost."""
     for name in set(side.known_hand):
         if not is_attachable_energy(name) or (name == "Holon's Castform" and not option.form.energies):

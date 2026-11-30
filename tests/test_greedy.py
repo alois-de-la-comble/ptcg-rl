@@ -104,6 +104,46 @@ def test_absol_ex_stays_in_hand_at_setup_unless_the_active_would_be_alone():
     assert _setup_bench_score(alone[1], alone, {"bench": []}, hold_absol=True) > -1.0
 
 
+def test_attaches_an_energy_before_ending_the_turn_with_always_attach():
+    from ptcg_rl.agents.greedy import _attach_before_ending_the_turn
+
+    options = [
+        {"kind": "attack", "card": "Absol ex"},
+        {"kind": "attach", "card": "Multi Energy"},
+        {"kind": "attach", "card": "Holon's Castform"},
+        {"kind": "end_turn", "card": None},
+    ]
+    scores = [5.0, 4.0, 4.5, 4.9]
+    _attach_before_ending_the_turn(options, scores, pokemon_as_energy=False)
+    assert max(range(4), key=lambda index: scores[index]) == 2  # still the scores' choice among the attachments
+    assert scores[0] < 4.0 and scores[3] < 4.0
+    only_castform = options[:1] + options[2:]
+    scores = [5.0, 4.5, 4.9]
+    _attach_before_ending_the_turn(only_castform, scores, pokemon_as_energy=False)
+    assert scores == [5.0, 4.5, 4.9]  # Castform is a Pokémon card: not forced
+    winning = [100.0, 4.0, 4.5, 4.9]
+    _attach_before_ending_the_turn(options, winning, pokemon_as_energy=True)
+    assert winning[0] == 100.0  # an attack that wins the game is not delayed
+
+
+def test_a_single_energy_that_readies_two_attackers_may_wait_for_next_turn():
+    from ptcg_rl.agents.greedy import _delays_the_choice_of_attacker
+    from ptcg_rl.heuristic.position import position_from_observation
+
+    def delays(eevee_energies, hand_energies):
+        game = new_game()
+        active(game, 0, "Absol ex", energies=["D"])  # Psychic Pulse: one energy away
+        bench(game, 0, "Eevee", energies=eevee_energies)  # Rear Kick: one energy away with one energy
+        active(game, 1, "Eevee")
+        hand(game, 0, *hand_energies)
+        start(game)
+        return _delays_the_choice_of_attacker(position_from_observation(observe(game, 0)), pokemon_as_energy=False)
+
+    assert delays(["L"], ["P"])  # one energy, two Pokémon it would ready
+    assert not delays(["L"], ["P", "L"])  # enough energy for both
+    assert not delays([], ["P"])  # only Absol ex would be ready
+
+
 def test_frozen_agents_play_whole_games():
     from ptcg_rl.agents import make_agent
 

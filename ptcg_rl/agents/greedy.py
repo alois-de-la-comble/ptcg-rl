@@ -12,8 +12,8 @@ from collections import Counter
 from ..engine.carddb import card_db
 from ..engine.energy import POKEMON_AS_ENERGY
 from ..heuristic import forward, planner, reply
-from ..heuristic.evaluation import BASE_CARD_VALUES, DEFAULT_WEIGHTS, evaluate_position
-from ..heuristic.position import Pokemon, Position, position_from_observation
+from ..heuristic.evaluation import BASE_CARD_VALUES, DEFAULT_WEIGHTS, PHI_GAME_OVER, attack_options, evaluate_position, hand_completes
+from ..heuristic.position import Pokemon, Position, is_attachable_energy, position_from_observation
 from .base import Agent
 
 # Attacks that ask for a target, by the prompt's first words: (card the attack is printed on, attack).
@@ -100,6 +100,11 @@ class GreedyAgent(Agent):
             scores.append(end_of_turn + TIE_BREAK * immediate)  # on equal endings, take the gain now
         if kind == "main" and self.settings.get("stump_rule", "1") == "1":
             _keep_unless_strictly_better(options, ends, scores)
+        always_attach = self.settings.get("always_attach", "all")
+        if kind == "main" and always_attach != "0":
+            pokemon_as_energy = always_attach == "all"
+            if not _delays_the_choice_of_attacker(position, pokemon_as_energy):
+                _attach_before_ending_the_turn(options, scores, pokemon_as_energy)
         return scores
 
     def end_of_turn_value(self, position: Position) -> float:
@@ -239,6 +244,37 @@ def _keep_unless_strictly_better(options: list[dict], ends: list[float], scores:
             best_other = max((end for other, end in enumerate(ends) if other != index), default=float("-inf"))
             if ends[index] <= best_other + STRICTLY_BETTER:
                 scores[index] = float("-inf") if best_other > float("-inf") else scores[index]
+
+
+ENDS_THE_TURN = {"end_turn", "attack"}
+
+
+def _attach_before_ending_the_turn(options: list[dict], scores: list[float], pokemon_as_energy: bool) -> None:
+    """The owner's rule: the turn doesn't end (by passing or attacking) while an energy card can
+    still be attached. The scores still choose which energy and where. With `pokemon_as_energy`,
+    Holon's Castform and Holon's Voltorb count as energy cards. An attack that wins the game is kept."""
+    attaches = [
+        index
+        for index, option in enumerate(options)
+        if option["kind"] == "attach" and (pokemon_as_energy or option["card"] not in POKEMON_AS_ENERGY)
+    ]
+    if not attaches:
+        return
+    best_attach = max(scores[index] for index in attaches)
+    for index, option in enumerate(options):
+        if option["kind"] in ENDS_THE_TURN and scores[index] < PHI_GAME_OVER:
+            scores[index] = min(scores[index], best_attach - 1.0)
+
+
+def _delays_the_choice_of_attacker(position: Position, pokemon_as_energy: bool) -> bool:
+    """The owner's exception to the rule above: with a single energy card in hand that would ready
+    an attack on two different Pokémon, keeping it lets next turn choose which one gets it."""
+    side = position.me
+    energies = [name for name in side.known_hand if is_attachable_energy(name) and (pokemon_as_energy or name not in POKEMON_AS_ENERGY)]
+    if len(energies) != 1:
+        return False
+    readied = {option.pokemon_index for option in attack_options(side, position) if option.missing == 1 and hand_completes(side, option)}
+    return len(readied) >= 2
 
 
 def _found(position: Position, card: str, prompt: str) -> Position:
