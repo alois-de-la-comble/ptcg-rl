@@ -446,6 +446,14 @@ At 90 % against `greedy_v1`, most of the games left are probably decided by the 
 
 Ideas are still compared without the plan, on both sides (`OPPONENT=greedy_v2:plan_depth=0`, our variant at `plan_depth=0`), then confirmed with it.
 
+### The owner's observations after a third game (02/12/2026)
+
+The owner played `greedy:always_supporter=1` with the plan. Measured as above: against `greedy_v2`, both sides without the plan (2000 games, control 53.2 ± 2.2), then with the plan (1000 games, control 50.8 ± 3.1).
+
+| Observation | Cause | Change | Result |
+|---|---|---|---|
+| Super Scoop Up on Jolteon ★ to replay Yellow Ray, and Cursed Eyes moving 1 or 2 counters, without setting up a Knock Out, waste the card or the power. Cursed Eyes moving counters off a Pokémon Knocked Out this turn anyway is brilliant | Prize progress counts every damage counter (section 2.1): 10 damage on each Active is worth a little, whatever the Knock Out it leads to | **Progress by attacks saved** (`progress=attacks`): damage counts only when it saves an attack before the Knock Out, attacks sized on the opposing Pokémon in play (`incoming_damage` with 3 energy). 30 damage on a 100-HP Pokémon facing attacks of 60 is no progress, 50 damage saves one attack | Without the plan: **40.1 ± 2.1**; with the plan: **33.0 ± 2.9**; prizes taken fall (3.66 and 3.35 against about 4). Much worse, rejected: applied to the whole evaluation, it also stops valuing the chip damage of attacks and of the opponent's attacks, which the plan relies on. Kept as an option, off by default |
+
 ## Open points
 
 The values still marked *(proposal)* above:

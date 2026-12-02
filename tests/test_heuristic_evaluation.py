@@ -9,6 +9,7 @@ from ptcg_rl.engine import Game, card_db, observe
 from ptcg_rl.heuristic import evaluate, features, position_from_observation
 from ptcg_rl.heuristic.evaluation import (
     attack_options,
+    damage_per_attack,
     damage_points,
     evolution_factor,
     expected_energy_in_hand,
@@ -48,6 +49,25 @@ def test_damage_counts_as_prize_progress():
     position = _position(game)
     assert prize_progress(position.opponent.active) == pytest.approx(2 * 20 / 48)
     assert evaluate(observe(game, 0)).components["prizes"] > 0
+
+
+def test_with_progress_by_attacks_damage_counts_only_when_it_saves_an_attack():
+    absol = card_db()["Absol ex"]  # 100 HP, 2 prizes
+    game = new_game()
+    active(game, 0, "Absol ex")
+    active(game, 1, "Absol ex", damage=30)
+    start(game)
+    pokemon = _position(game).opponent.active
+    assert prize_progress(pokemon, damage_per_attack=60) == 0  # 70 HP left: still two attacks of 60
+    pokemon.damage = 50
+    assert prize_progress(pokemon, damage_per_attack=60) == 1  # 50 HP left: one attack instead of two
+    pokemon.damage = absol.hp
+    assert prize_progress(pokemon, damage_per_attack=60) == 2
+
+    position = _position(game)
+    assert damage_per_attack(position.opponent.active, position.opponent, position) == 0  # the default: every counter counts
+    position.settings = {**position.settings, "progress": "attacks"}
+    assert damage_per_attack(position.opponent.active, position.opponent, position) > 0
 
 
 # ---------------------------------------------------------------- attacks and threats

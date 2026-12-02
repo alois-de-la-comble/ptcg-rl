@@ -54,16 +54,37 @@ def damage_points(definition: CardDef, damage: int) -> float:
     return points
 
 
-def prize_progress(pokemon: Pokemon) -> float:
+def prize_progress(pokemon: Pokemon, damage_per_attack: int = 0) -> float:
     """Fraction of the prizes this Pokémon gives that its damage already stands for. Equals the
-    prize value at the Knock Out, so knocking it out never lowers the score."""
+    prize value at the Knock Out, so knocking it out never lowers the score.
+
+    With `damage_per_attack` (setting "progress=attacks", the owner's view), damage counts only
+    by the attacks it saves: 60 damage on a Pokémon that still takes as many attacks of that size
+    to Knock Out is no progress. Otherwise every damage counter counts (`damage_points`)."""
     definition = pokemon.definition
+    if damage_per_attack > 0:
+        attacks_at_full_hp = math.ceil(definition.hp / damage_per_attack)
+        attacks_left = math.ceil(max(0, definition.hp - pokemon.damage) / damage_per_attack)
+        return definition.prize_value * (1 - attacks_left / attacks_at_full_hp)
     return definition.prize_value * damage_points(definition, pokemon.damage) / damage_points(definition, definition.hp)
+
+
+PROGRESS_ENERGY_BUDGET = 3  # "progress=attacks" sizes attacks on the Pokémon in play, whatever energy they still need (measures much worse, off by default)
+
+
+def damage_per_attack(pokemon: Pokemon, owner: Side, position: Position) -> int:
+    """With "progress=attacks", the most damage an attack of the opponent of `owner` can do to
+    `pokemon` (the Pokémon in play, energy not counted: the threat schedule counts the timing);
+    0 (every counter counts) otherwise, or when they have no attack at all."""
+    if position.settings.get("progress", "damage") != "attacks":
+        return 0
+    return incoming_damage(pokemon, owner, position, energy_budget=PROGRESS_ENERGY_BUDGET)
 
 
 def prizes_needed(side: Side, position: Position) -> float:
     """Prizes `side` still has to take, minus the progress made on the opposing Pokémon."""
-    progress = sum(prize_progress(pokemon) for pokemon in position.other(side).pokemon)
+    defending = position.other(side)
+    progress = sum(prize_progress(pokemon, damage_per_attack(pokemon, defending, position)) for pokemon in defending.pokemon)
     return max(setting(position, "need_floor", NEED_FLOOR), side.prizes_left - progress)
 
 
@@ -167,13 +188,13 @@ class AttackOption:
     cost: tuple[str, ...] = ()
 
 
-def attack_value(hits, attacking: Side, defending: Side, mode: str = "marginal") -> float:
+def attack_value(hits, attacking: Side, defending: Side, mode: str = "marginal", position: Position | None = None) -> float:
     """"printed" (the owner's table): 20 points per prize the attack takes, 4 per damage counter on
     the Pokémon it doesn't Knock Out. "marginal": 20 points per prize of progress the attack *adds*,
     so damage already on the target, which the prize component counts, is not counted twice.
     Either way, 1000 if it takes the last prizes."""
     if mode == "marginal":
-        return _marginal_attack_value(hits, attacking, defending)
+        return _marginal_attack_value(hits, attacking, defending, position)
     prizes, points = 0, 0.0
     for hit in hits:
         target = defending.pokemon[hit.target]
@@ -186,17 +207,18 @@ def attack_value(hits, attacking: Side, defending: Side, mode: str = "marginal")
     return points + POINTS_PER_PRIZE * prizes
 
 
-def _marginal_attack_value(hits, attacking: Side, defending: Side) -> float:
+def _marginal_attack_value(hits, attacking: Side, defending: Side, position: Position | None = None) -> float:
     prizes, progress_added = 0, 0.0
     for hit in hits:
         target = defending.pokemon[hit.target]
-        before = prize_progress(target)
+        per_attack = 0 if position is None else damage_per_attack(target, defending, position)
+        before = prize_progress(target, per_attack)
         if hit.damage >= target.hp_left:
             prizes += target.definition.prize_value
             progress_added += target.definition.prize_value - before
         else:
             target_after = Pokemon(target.definition, target.damage + hit.damage, [], False, 0, -1, False)
-            progress_added += prize_progress(target_after) - before
+            progress_added += prize_progress(target_after, per_attack) - before
     if prizes and prizes >= attacking.prizes_left:
         return LETHAL_POINTS
     return POINTS_PER_PRIZE * progress_added
@@ -223,7 +245,7 @@ def attack_options(side: Side, position: Position) -> list[AttackOption]:
                 missing = missing_energy(form.energy_units, cost)
                 outcomes = attack_hits(form, source, attack, side, defending, position.stadium_owner)
                 mode = position.settings.get("attack_value", "marginal")
-                value = factor * max((attack_value(hits, side, defending, mode) for hits in outcomes), default=0.0)
+                value = factor * max((attack_value(hits, side, defending, mode, position) for hits in outcomes), default=0.0)
                 if value > 0 and (missing not in best_by_missing or value > best_by_missing[missing].value):
                     best_by_missing[missing] = AttackOption(pokemon_index, form, attack.name, missing, value, tuple(cost))
         best_so_far = 0.0
