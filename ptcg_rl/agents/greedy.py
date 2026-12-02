@@ -105,6 +105,8 @@ class GreedyAgent(Agent):
             pokemon_as_energy = always_attach == "all"
             if not _delays_the_choice_of_attacker(position, pokemon_as_energy):
                 _attach_before_ending_the_turn(options, scores, pokemon_as_energy)
+        if kind == "main" and self.settings.get("always_supporter", "0") == "1":
+            _play_a_supporter_before_ending_the_turn(options, scores, position.me.supporter_played)
         return scores
 
     def end_of_turn_value(self, position: Position) -> float:
@@ -247,6 +249,7 @@ def _keep_unless_strictly_better(options: list[dict], ends: list[float], scores:
 
 
 ENDS_THE_TURN = {"end_turn", "attack"}
+FETCHES_A_SUPPORTER = {"Holon Transceiver"}  # an Item that searches the deck or the discard pile for a Holon Supporter
 
 
 def _attach_before_ending_the_turn(options: list[dict], scores: list[float], pokemon_as_energy: bool) -> None:
@@ -264,6 +267,28 @@ def _attach_before_ending_the_turn(options: list[dict], scores: list[float], pok
     for index, option in enumerate(options):
         if option["kind"] in ENDS_THE_TURN and scores[index] < PHI_GAME_OVER:
             scores[index] = min(scores[index], best_attach - 1.0)
+
+
+def _play_a_supporter_before_ending_the_turn(options: list[dict], scores: list[float], supporter_played: bool) -> None:
+    """The same rule for the turn's Supporter: the turn doesn't end while a Supporter can be
+    played. The scores still choose which one. With no Supporter to play and none played this
+    turn, Holon Transceiver is played first to fetch one (the owner's addition). An attack that
+    wins the game is kept."""
+    supporters = [
+        index
+        for index, option in enumerate(options)
+        if option["kind"] == "play_trainer" and card_db()[option["card"]].is_supporter
+    ]
+    if not supporters and not supporter_played:
+        supporters = [
+            index for index, option in enumerate(options) if option["kind"] == "play_trainer" and option["card"] in FETCHES_A_SUPPORTER
+        ]
+    if not supporters:
+        return
+    best_supporter = max(scores[index] for index in supporters)
+    for index, option in enumerate(options):
+        if option["kind"] in ENDS_THE_TURN and scores[index] < PHI_GAME_OVER:
+            scores[index] = min(scores[index], best_supporter - 1.0)
 
 
 def _delays_the_choice_of_attacker(position: Position, pokemon_as_energy: bool) -> bool:

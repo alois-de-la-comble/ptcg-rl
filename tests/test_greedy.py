@@ -126,6 +126,33 @@ def test_attaches_an_energy_before_ending_the_turn_with_always_attach():
     assert winning[0] == 100.0  # an attack that wins the game is not delayed
 
 
+def test_plays_a_supporter_before_ending_the_turn_with_always_supporter():
+    from ptcg_rl.agents.greedy import _play_a_supporter_before_ending_the_turn
+
+    options = [
+        {"kind": "attack", "card": "Absol ex"},
+        {"kind": "play_trainer", "card": "Holon Mentor"},
+        {"kind": "play_trainer", "card": "Professor Elm's Training Method"},
+        {"kind": "play_trainer", "card": "Super Scoop Up"},
+        {"kind": "end_turn", "card": None},
+    ]
+    scores = [5.0, 4.0, 4.5, 4.8, 4.9]
+    _play_a_supporter_before_ending_the_turn(options, scores, supporter_played=False)
+    assert max(range(5), key=lambda index: scores[index]) == 3  # an Item may still come first
+    assert scores[0] < 4.5 and scores[4] < 4.5  # but the turn doesn't end before the best Supporter
+    winning = [100.0, 4.0, 4.5, 4.8, 4.9]
+    _play_a_supporter_before_ending_the_turn(options, winning, supporter_played=False)
+    assert winning[0] == 100.0  # an attack that wins the game is not delayed
+
+    no_supporter = [options[0], {"kind": "play_trainer", "card": "Holon Transceiver"}, options[4]]
+    scores = [5.0, 4.0, 4.9]
+    _play_a_supporter_before_ending_the_turn(no_supporter, scores, supporter_played=False)
+    assert max(range(3), key=lambda index: scores[index]) == 1  # Holon Transceiver fetches one first
+    scores = [5.0, 4.0, 4.9]
+    _play_a_supporter_before_ending_the_turn(no_supporter, scores, supporter_played=True)
+    assert scores == [5.0, 4.0, 4.9]  # this turn's Supporter is already played
+
+
 def test_a_single_energy_that_readies_two_attackers_may_wait_for_next_turn():
     from ptcg_rl.agents.greedy import _delays_the_choice_of_attacker
     from ptcg_rl.heuristic.position import position_from_observation
