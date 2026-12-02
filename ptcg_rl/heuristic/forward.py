@@ -354,7 +354,7 @@ def end_turn_now(position: Position) -> list[Position]:
 # ---------------------------------------------------------------- Trainers
 
 
-def _search_best(position: Position, side_index: int, candidates: list[str], up_to: int, evaluate) -> Position:
+def search_best(position: Position, side_index: int, candidates: list[str], up_to: int, evaluate) -> Position:
     """Take up to `up_to` cards from the deck into the hand, one at a time, while each improves Φ."""
     current = position
     for _ in range(up_to):
@@ -390,6 +390,26 @@ def _discard_worst(position: Position, side: Side, evaluate) -> str | None:
     return best_name
 
 
+def mentor_basics(side: Side) -> list[str]:
+    """What Holon Mentor can find: the Basic Pokémon with 100 HP or less left in the deck."""
+    return [name for name, count in side.deck_pool.items() if count > 0 and card_db()[name].is_basic_pokemon and card_db()[name].hp <= 100]
+
+
+def discard_then_search(position: Position, side_index: int, candidates: list[str], up_to: int, evaluate) -> Position:
+    """A discard followed by a search: each discard is judged by the position after the best
+    search, so that a card isn't discarded for the very Basic it evolves from."""
+    best, best_value = position, None
+    for name in set(position.side(side_index).known_hand):
+        discarded = position.copy()
+        remove_from_hand(discarded.side(side_index), name)
+        discarded.side(side_index).discard.append(name)
+        searched = search_best(discarded, side_index, candidates, up_to, evaluate)
+        value = evaluate(searched)
+        if best_value is None or value > best_value:
+            best, best_value = searched, value
+    return best
+
+
 def play_trainer(position: Position, name: str, evaluate) -> list[tuple[float, list[Position]]]:
     """(probability, alternatives) pairs: the player then picks the best alternative of each case."""
     outcome = position.copy()
@@ -410,15 +430,17 @@ def play_trainer(position: Position, name: str, evaluate) -> list[tuple[float, l
     deck_cards = [card for card, count in side.deck_pool.items() if count > 0]
 
     if name == "Professor Elm's Training Method":
-        return [(1.0, [_search_best(outcome, index, [card for card in deck_cards if card_db()[card].is_evolution], 1, evaluate)])]
+        return [(1.0, [search_best(outcome, index, [card for card in deck_cards if card_db()[card].is_evolution], 1, evaluate)])]
     if name == "Mary's Request":
         stage_two = any(pokemon.definition.stage == 2 for pokemon in side.pokemon)
         draw_unknown(side, 1 if stage_two else 3)
         return [(1.0, [outcome])]
     if name == "Holon Mentor":
+        basics = mentor_basics(side)
+        if outcome.settings.get("mentor_discard", "before_search") == "after_search":
+            return [(1.0, [discard_then_search(outcome, index, basics, 3, evaluate)])]
         _discard_worst(outcome, outcome.side(index), evaluate)
-        basics = [card for card in deck_cards if card_db()[card].is_basic_pokemon and card_db()[card].hp <= 100]
-        return [(1.0, [_search_best(outcome, index, basics, 3, evaluate)])]
+        return [(1.0, [search_best(outcome, index, basics, 3, evaluate)])]
     if name == "Holon Scientist":
         _discard_worst(outcome, outcome.side(index), evaluate)
         side = outcome.side(index)
@@ -431,7 +453,7 @@ def play_trainer(position: Position, name: str, evaluate) -> list[tuple[float, l
         return [(1.0, [outcome])]
     if name == "Scott":
         wanted = [card for card in deck_cards if card_db()[card].is_supporter or card_db()[card].is_stadium]
-        return [(1.0, [_search_best(outcome, index, wanted, 3, evaluate)])]
+        return [(1.0, [search_best(outcome, index, wanted, 3, evaluate)])]
     if name == "Holon Transceiver":
         alternatives = [outcome]
         for supporter in ("Holon Mentor", "Holon Scientist", "Holon Adventurer"):

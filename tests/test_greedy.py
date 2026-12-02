@@ -171,6 +171,30 @@ def test_a_single_energy_that_readies_two_attackers_may_wait_for_next_turn():
     assert not delays([], ["P"])  # only Absol ex would be ready
 
 
+def test_holon_mentor_keeps_the_evolution_of_the_basic_it_fetches_with_mentor_discard_after_search():
+    """The owner's game: Mentor discarded Jolteon ex to go and fetch Eevee. Judged after the
+    search (Eevee joins the hand), the discard is the weak card instead."""
+    from ptcg_rl.heuristic import forward
+    from ptcg_rl.heuristic.position import position_from_observation
+
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D"])
+    active(game, 1, "Absol ex")
+    hand(game, 0, "Holon Mentor", "Jolteon ex", "Windstorm")  # no Eevee in play, all 4 in the deck
+    start(game)
+    agent = GreedyAgent(settings={"mentor_discard": "after_search"})
+
+    position = position_from_observation(observe(game, 0))
+    position.settings = agent.settings
+    [(_, [after_mentor])] = forward.play_trainer(position, "Holon Mentor", agent.evaluate)
+    assert "Jolteon ex" in after_mentor.me.known_hand and "Eevee" in after_mentor.me.known_hand
+    assert "Windstorm" in after_mentor.me.discard
+
+    game.step(game.pending.find(kind="play_trainer", card="Holon Mentor"))
+    assert game.pending.prompt.startswith("Holon Mentor: discard")
+    assert _choice(game, agent)["card"] == "Windstorm"
+
+
 def test_frozen_agents_play_whole_games():
     from ptcg_rl.agents import make_agent
 

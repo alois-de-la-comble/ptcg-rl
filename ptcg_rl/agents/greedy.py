@@ -221,6 +221,9 @@ class GreedyAgent(Agent):
             side.discard.append(card)
             if prompt.startswith("Holon Adventurer") and card_db()[card].is_pokemon and card_db()[card].is_delta:
                 forward.draw_unknown(side, 1)
+            if prompt.startswith("Holon Mentor") and self.settings.get("mentor_discard", "before_search") == "after_search":
+                # Judge the discard by the hand after Mentor's best search (Jolteon ex is kept when Eevee comes).
+                return [(1.0, [forward.search_best(outcome, side.index, forward.mentor_basics(side), 3, self.evaluate)])]
             return [(1.0, [outcome])]
         if kind == "discard_energy":
             outcome = position.copy()
