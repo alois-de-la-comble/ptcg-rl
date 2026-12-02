@@ -12,7 +12,15 @@ from collections import Counter
 from ..engine.carddb import card_db
 from ..engine.energy import POKEMON_AS_ENERGY
 from ..heuristic import forward, planner, reply
-from ..heuristic.evaluation import BASE_CARD_VALUES, DEFAULT_WEIGHTS, PHI_GAME_OVER, attack_options, evaluate_position, hand_completes
+from ..heuristic.evaluation import (
+    BASE_CARD_VALUES,
+    DEFAULT_WEIGHTS,
+    PHI_GAME_OVER,
+    attack_options,
+    evaluate_position,
+    hand_completes,
+    planned_attacker,
+)
 from ..heuristic.position import Pokemon, Position, is_attachable_energy, position_from_observation
 from .base import Agent
 
@@ -107,7 +115,66 @@ class GreedyAgent(Agent):
                 _attach_before_ending_the_turn(options, scores, pokemon_as_energy)
         if kind == "main" and self.settings.get("always_supporter", "0") == "1":
             _play_a_supporter_before_ending_the_turn(options, scores, position.me.supporter_played)
+        if kind == "main" and self.settings.get("hold_powers", "0") == "1":
+            self._hold_bench_powers_until_useful(position, options, scores)
         return scores
+
+    # ------------------------------------------------------------ the owner's rule on Poké-Powers used when benched
+
+    def _hold_bench_powers_until_useful(self, position: Position, options: list[dict], scores: list[float]) -> None:
+        """The owner's rule: a Basic whose Poké-Power is used when it is benched from the hand
+        (Absol ex, Jolteon ★) stays in hand, below ending the turn, unless one of the owner's
+        reasons to bench it holds (`reason_to_bench_a_power`). The turn-ending options are scored
+        first, so it comes after the other rules."""
+        turn_endings = [scores[index] for index, option in enumerate(options) if option["kind"] in ENDS_THE_TURN]
+        if not turn_endings:
+            return
+        best_turn_ending = max(turn_endings)
+        for index, option in enumerate(options):
+            if option["kind"] == "play_basic" and option["card"] in forward.POWERS_ON_BENCH:
+                if self.reason_to_bench_a_power(position, option["card"]) is None:
+                    scores[index] = min(scores[index], best_turn_ending - 1.0)
+
+    def reason_to_bench_a_power(self, position: Position, name: str) -> str | None:
+        """Why benching `name` now is worth its Poké-Power, or None (the owner's three reasons):
+        - "power useful": using the power raises Φ compared with benching it without using it
+          (Cursed Eyes needs a damaged opposing Pokémon and a second one to move the damage to);
+        - "would attack": it is the planned attacker once benched, or this turn's energy
+          attachment goes on it;
+        - "alone in play": our Active is our only Pokémon; a second one keeps us from running out
+          of Pokémon and gives the Active something to retreat or be sacrificed for."""
+        if len(position.me.pokemon) < 2:
+            return "alone in play"
+        benched_without_power, *benched_with_power = forward.play_basic(position, name)
+        without_power = self.ending_value(benched_without_power)
+        if any(self.ending_value(outcome) > without_power + STRICTLY_BETTER for outcome in benched_with_power):
+            return "power useful"
+        side = benched_without_power.me
+        newcomer = side.pokemon[-1]
+        if planned_attacker(side, benched_without_power) is newcomer:
+            return "would attack"
+        if self._best_attachment_target(benched_without_power) is newcomer:
+            return "would attack"
+        return None
+
+    def _best_attachment_target(self, position: Position) -> Pokemon | None:
+        """The Pokémon this turn's energy attachment would go on (the best ending value over the
+        energy cards in hand and the targets), or None when no energy can be attached this turn."""
+        side = position.me
+        if side.energy_attached:
+            return None
+        best_target, best_value = None, float("-inf")
+        for name in set(side.known_hand):
+            if not is_attachable_energy(name):
+                continue
+            for index, pokemon in enumerate(side.pokemon):
+                if name == "Holon's Castform" and not pokemon.energies:
+                    continue
+                board_position = index if side.active is not None else index + 1
+                value = max(self.ending_value(outcome) for outcome in forward.attach(position, name, board_position))
+                if value > best_value:
+                    best_target, best_value = pokemon, value
+        return best_target
 
     def end_of_turn_value(self, position: Position) -> float:
         """The value of a position reached by an option: the best end of turn the plan can reach

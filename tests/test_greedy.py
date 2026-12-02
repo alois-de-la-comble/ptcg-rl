@@ -177,3 +177,55 @@ def test_frozen_agents_play_whole_games():
     for name in ("greedy_v1", "greedy_v2:plan_depth=0"):
         game = play_game([make_agent(name), RandomAgent()], 1)
         assert game.done
+
+
+def _hold_powers_choice(build):
+    """The agent's choice with `hold_powers=1` in the position `build` sets up, and its reason to
+    bench Absol ex there."""
+    from ptcg_rl.heuristic.position import position_from_observation
+
+    game = new_game()
+    build(game)
+    start(game)
+    agent = GreedyAgent(settings={"hold_powers": "1"})
+    position = position_from_observation(observe(game, 0))
+    position.settings = agent.settings
+    return _choice(game, agent)["label"], agent.reason_to_bench_a_power(position, "Absol ex")
+
+
+def test_absol_ex_stays_in_hand_while_cursed_eyes_has_nothing_to_move_with_hold_powers():
+    def nothing_damaged(game):
+        active(game, 0, "Absol ex", energies=["D", "P"])
+        bench(game, 0, "Eevee")
+        active(game, 1, "Eevee")
+        bench(game, 1, "Eevee")
+        hand(game, 0, "Absol ex")
+
+    label, reason = _hold_powers_choice(nothing_damaged)
+    assert reason is None
+    assert label != "Bench Absol ex"
+
+
+def test_absol_ex_is_benched_when_cursed_eyes_sets_up_a_knock_out_with_hold_powers():
+    def damaged_bench(game):
+        active(game, 0, "Absol ex", energies=["D", "P"])  # Psychic Pulse: 30 damage
+        bench(game, 0, "Eevee")
+        active(game, 1, "Eevee")  # 50 HP
+        bench(game, 1, "Eevee", damage=30)  # Cursed Eyes moves these 3 counters to the Active
+        hand(game, 0, "Absol ex")
+
+    label, reason = _hold_powers_choice(damaged_bench)
+    assert reason == "power useful"
+    assert label == "Bench Absol ex"
+
+
+def test_absol_ex_is_benched_next_to_a_lone_active_with_hold_powers():
+    def alone(game):
+        active(game, 0, "Eevee", damage=20)  # the opponent's Psychic Pulse Knocks it Out next turn
+        active(game, 1, "Absol ex", energies=["D", "P"])
+        bench(game, 1, "Eevee")
+        hand(game, 0, "Absol ex")
+
+    label, reason = _hold_powers_choice(alone)
+    assert reason == "alone in play"
+    assert label == "Bench Absol ex"
