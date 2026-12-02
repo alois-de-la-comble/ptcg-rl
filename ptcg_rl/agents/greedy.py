@@ -115,7 +115,7 @@ class GreedyAgent(Agent):
                 _attach_before_ending_the_turn(options, scores, pokemon_as_energy)
         if kind == "main" and self.settings.get("always_supporter", "0") == "1":
             _play_a_supporter_before_ending_the_turn(options, scores, position.me.supporter_played)
-        if kind == "main" and self.settings.get("hold_powers", "0") == "1":
+        if kind == "main" and self.settings.get("hold_powers", "1") == "1":
             self._hold_bench_powers_until_useful(position, options, scores)
         return scores
 
