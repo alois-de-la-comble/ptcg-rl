@@ -195,6 +195,50 @@ def test_holon_mentor_keeps_the_evolution_of_the_basic_it_fetches_with_mentor_di
     assert _choice(game, agent)["card"] == "Windstorm"
 
 
+def _mentor_discard(settings):
+    """What Holon Mentor discards from Jolteon ex and Super Scoop Up, with no Eevee in play (all 4
+    in the deck, so Mentor fetches one)."""
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D"])
+    active(game, 1, "Absol ex")
+    hand(game, 0, "Holon Mentor", "Jolteon ex", "Super Scoop Up")
+    start(game)
+    game.step(game.pending.find(kind="play_trainer", card="Holon Mentor"))
+    assert game.pending.prompt.startswith("Holon Mentor: discard")
+    return _choice(game, GreedyAgent(settings=settings))["card"]
+
+
+def test_holon_mentor_keeps_the_evolution_of_the_eevee_it_fetches_with_evolution_pair():
+    """Judged after the search, Jolteon ex sits next to the fetched Eevee: with the pair value it
+    is worth more than Super Scoop Up (6), without it less (5)."""
+    after_search = {"mentor_discard": "after_search"}
+    assert _mentor_discard(after_search) == "Jolteon ex"
+    assert _mentor_discard({**after_search, "evolution_pair": "3"}) == "Super Scoop Up"
+
+
+def test_evolution_pair_counts_one_bonus_per_evolution_card():
+    from ptcg_rl.heuristic.evaluation import hand_value
+    from ptcg_rl.heuristic.position import position_from_observation
+
+    def value(cards, settings):
+        game = new_game()
+        active(game, 0, "Absol ex")
+        active(game, 1, "Absol ex")
+        hand(game, 0, *cards)
+        start(game)
+        position = position_from_observation(observe(game, 0))
+        position.settings = settings
+        return hand_value(position.me, position)
+
+    def pair_bonus(cards):
+        return value(cards, {"evolution_pair": "3"}) - value(cards, {})
+
+    assert pair_bonus(["Jolteon ex"]) == 0  # no Eevee in hand or in play
+    assert pair_bonus(["Jolteon ex", "Eevee"]) == 3
+    assert pair_bonus(["Jolteon ex", "Eevee", "Eevee"]) == 3  # not one per pair
+    assert pair_bonus(["Jolteon ex", "Vaporeon ex", "Eevee"]) == 6
+
+
 def test_frozen_agents_play_whole_games():
     from ptcg_rl.agents import make_agent
 

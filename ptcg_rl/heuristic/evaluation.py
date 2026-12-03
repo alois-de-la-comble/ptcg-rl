@@ -549,6 +549,13 @@ NO_SUPPORTER_PENALTY = 10  # setting "need_penalty" (both needs)
 NO_ENERGY_PENALTY = 10
 LOW_DECK_SIZE = 6
 LOW_DECK_PENALTY_PER_CARD = 5  # (proposal)
+EVOLUTION_PAIR_POINTS = 0.0  # (experiment) setting "evolution_pair"; 0 leaves the hand value unchanged
+
+
+def has_pokemon_to_evolve(evolution: str, side: Side) -> bool:
+    """A Pokémon `evolution` can evolve from, in hand or in play (for the Eeveelutions, an Eevee)."""
+    base = card_db()[evolution].evolves_from
+    return base in side.known_hand or _in_play(side, base)
 
 
 def _in_play(side: Side, name: str) -> bool:
@@ -634,8 +641,15 @@ def hand_value(side: Side, position: Position) -> float:
     total = 0.0
     copy_discount = setting(position, "copy_discount", COPY_DISCOUNT)
     need_penalty = setting(position, "need_penalty", NO_SUPPORTER_PENALTY)
+    pair_points = setting(position, "evolution_pair", EVOLUTION_PAIR_POINTS)
     for name in side.known_hand:
-        total += card_value(name, side, position) * copy_discount ** copies[name]
+        value = card_value(name, side, position)
+        # An Evolution with its Basic next to it (an Eevee in hand or in play) is a Pokémon that can
+        # come into play and evolve; alone it waits for an Eevee. One bonus per Evolution card, and
+        # like the card itself it is discounted for the second copy.
+        if pair_points and card_db()[name].is_evolution and has_pokemon_to_evolve(name, side):
+            value += pair_points
+        total += value * copy_discount ** copies[name]
         copies[name] += 1
     unknown = side.unknown_hand_count
     if unknown > 0:
