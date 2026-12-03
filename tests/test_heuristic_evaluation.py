@@ -178,7 +178,7 @@ def test_an_opponent_who_attached_no_energy_is_assumed_to_have_none():
 
 def test_the_no_supporter_inference_does_not_cover_the_cards_drawn_from_evolutionary_swirl():
     from ptcg_rl.heuristic import forward
-    from ptcg_rl.heuristic.evaluation import unknown_cards_that_may_match
+    from ptcg_rl.heuristic.evaluation import opponent_hand_holds_no_supporter, unknown_cards_that_may_match
 
     game = new_game()
     active(game, 0, "Absol ex")
@@ -191,10 +191,12 @@ def test_the_no_supporter_inference_does_not_cover_the_cards_drawn_from_evolutio
     opponent = position.opponent
     assert not opponent.supporter_played  # so none of the 6 cards they held is a Supporter
     assert unknown_cards_that_may_match(opponent, position, True, first_turn_counts=False) == 0
+    assert opponent_hand_holds_no_supporter(opponent, position)
 
     [swirled] = forward.power_outcomes(position, position.me, "Evolutionary Swirl")
     opponent = swirled.opponent
     assert unknown_cards_that_may_match(opponent, swirled, True, first_turn_counts=False) == 4  # a new hand
+    assert not opponent_hand_holds_no_supporter(opponent, swirled)
     as_if_held_last_turn = swirled.copy()
     as_if_held_last_turn.opponent.unknown_cards_drawn_since_their_turn = 0
     # The missing-Supporter penalty (10) is no longer certain: their new hand is worth more.

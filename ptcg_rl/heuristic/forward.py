@@ -163,7 +163,7 @@ def power_outcomes(position: Position, side: Side, power: str) -> list[Position]
         for index, pokemon in enumerate(defending.pokemon):
             if not pokemon.is_active and len(pokemon.stack) > 1:
                 outcomes.append(devolve(position, opponent_index, index))
-    elif power == "Evolutionary Swirl":
+    elif power == "Evolutionary Swirl" and not swirl_declined(position, side):
         outcome = position.copy()
         opponent = outcome.side(opponent_index)
         opponent.deck_count += opponent.hand_count
@@ -176,6 +176,19 @@ def power_outcomes(position: Position, side: Side, power: str) -> list[Position]
     for outcome in outcomes:
         check_knock_outs(outcome)
     return outcomes
+
+
+def swirl_declined(position: Position, side: Side) -> bool:
+    """docs/heuristic.md, rule 4 (setting swirl_rule=1): we don't refresh with Evolutionary Swirl
+    an opponent who played no Supporter last turn. Their hand likely holds none (the inference of
+    section 4), and a new hand of 4 cards would give them a fresh chance at one. The end-of-turn
+    evaluation can't see this (after our turn the inference no longer applies), so the rule is
+    applied here, to the plan and to the live decision alike."""
+    from .evaluation import opponent_hand_holds_no_supporter
+
+    if position.settings.get("swirl_rule", "0") != "1" or not side.is_viewer:
+        return False
+    return opponent_hand_holds_no_supporter(position.other(side), position)
 
 
 def move_counters(position: Position, owner: int, source_index: int, destination_index: int) -> Position:

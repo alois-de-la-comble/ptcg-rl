@@ -123,6 +123,8 @@ class GreedyAgent(Agent):
             _play_a_supporter_before_ending_the_turn(options, scores, position.me.supporter_played)
         if kind == "main" and self.settings.get("hold_powers", "1") == "1":
             self._hold_bench_powers_until_useful(position, options, scores)
+        if kind == "use_power" and decision["prompt"] == "Use Evolutionary Swirl?" and forward.swirl_declined(position, position.me):
+            _skip_the_power(options, scores)
         return scores
 
     # ------------------------------------------------------------ the owner's rule on Poké-Powers used when benched
@@ -332,6 +334,14 @@ def _keep_unless_strictly_better(options: list[dict], ends: list[float], scores:
             best_other = max((end for other, end in enumerate(ends) if other != index), default=float("-inf"))
             if ends[index] <= best_other + STRICTLY_BETTER:
                 scores[index] = float("-inf") if best_other > float("-inf") else scores[index]
+
+
+def _skip_the_power(options: list[dict], scores: list[float]) -> None:
+    """A power the forward model declines (no outcome) would tie with skipping it: skip wins."""
+    skip = next(index for index, option in enumerate(options) if option["kind"] == "skip")
+    for index, option in enumerate(options):
+        if option["kind"] == "use":
+            scores[index] = min(scores[index], scores[skip] - 1.0)
 
 
 ENDS_THE_TURN = {"end_turn", "attack"}

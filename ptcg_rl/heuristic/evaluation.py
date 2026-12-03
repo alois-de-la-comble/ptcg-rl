@@ -637,6 +637,17 @@ def has_supporter_access(names, side: Side) -> bool:
     return TRANSCEIVER in names and any(side.deck_pool[name] or name in side.discard for name in HOLON_SUPPORTERS)
 
 
+def opponent_hand_holds_no_supporter(side: Side, position: Position) -> bool:
+    """During our turn, the inference on `side` (the opponent) says their hand holds no Supporter:
+    they played none last turn, so the cards they held then are none, they drew none since, and
+    no Supporter (or Holon Transceiver reaching one) is known in their hand."""
+    if side.supporter_played or not _opponent_had_a_turn_since(position, side, first_turn_counts=False):
+        return False
+    if has_supporter_access(side.known_hand, side):
+        return False
+    return unknown_cards_that_may_match(side, position, flag_says_none=True, first_turn_counts=False) == 0
+
+
 def hand_value(side: Side, position: Position) -> float:
     copies: Counter = Counter()
     total = 0.0

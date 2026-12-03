@@ -392,3 +392,42 @@ def test_super_scoop_up_is_not_played_to_replay_yellow_ray_without_a_knock_out_w
         prizes(game, 0, 3)
 
     assert _choices_with_and_without_power_progress(jolteon_star_on_the_bench) == ["Play Super Scoop Up", "Psychic Pulse"]
+
+
+def _swirl_choice(settings, opponent_played_a_supporter):
+    """The choice offered right after evolving into Vaporeon ex, against an opponent holding 6
+    cards without a Supporter."""
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D"])
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    hand(game, 0, "Vaporeon ex")
+    hand(game, 1, "Eevee", "Eevee", "Lightning Energy", "Lightning Energy", "Darkness Energy", "Multi Energy")
+    game.players[1].supporter_played = opponent_played_a_supporter  # what they did last turn
+    start(game)
+    game.step(game.pending.find(kind="evolve", card="Vaporeon ex"))
+    assert game.pending.prompt == "Use Evolutionary Swirl?"
+    return _choice(game, GreedyAgent(settings=settings))["kind"]
+
+
+def test_evolutionary_swirl_is_declined_against_an_opponent_who_played_no_supporter_with_swirl_rule():
+    assert _swirl_choice({}, opponent_played_a_supporter=False) == "use"  # 6 cards down to 4
+    assert _swirl_choice({"swirl_rule": "1"}, opponent_played_a_supporter=False) == "skip"
+    assert _swirl_choice({"swirl_rule": "1"}, opponent_played_a_supporter=True) == "use"
+
+
+def test_the_plan_does_not_count_on_a_declined_evolutionary_swirl():
+    from ptcg_rl.heuristic import forward
+    from ptcg_rl.heuristic.position import position_from_observation
+
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D"])
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    hand(game, 0, "Vaporeon ex")
+    hand(game, 1, "Eevee", "Eevee", "Lightning Energy")
+    start(game)
+    position = position_from_observation(observe(game, 0))
+    assert len(forward.evolve(position, "Vaporeon ex", 1)) == 2  # without the power, and with it
+    position.settings = {"swirl_rule": "1"}
+    assert len(forward.evolve(position, "Vaporeon ex", 1)) == 1  # only without it
