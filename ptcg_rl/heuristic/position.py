@@ -72,6 +72,9 @@ class Side:
     stadium_played: bool
     retreated: bool
     powers_locked: bool
+    # Unknown cards that entered the hand after the player's last turn ended (Evolutionary Swirl's
+    # draws). What the player did last turn says nothing about them (see unknown_cards_that_may_match).
+    unknown_cards_drawn_since_their_turn: int = 0
 
     @property
     def active(self) -> Pokemon | None:

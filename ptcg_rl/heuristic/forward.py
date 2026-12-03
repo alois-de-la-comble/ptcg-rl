@@ -119,6 +119,7 @@ def end_turn(position: Position) -> None:
     previous = position.side(position.current)
     previous.discard.extend(previous.supporter_zone)
     previous.supporter_zone.clear()
+    previous.unknown_cards_drawn_since_their_turn = 0  # they held all their cards at the end of their turn
     position.current = 1 - position.current
     position.turn += 1
     player = position.side(position.current)
@@ -169,6 +170,8 @@ def power_outcomes(position: Position, side: Side, power: str) -> list[Position]
         opponent.known_hand.clear()
         opponent.hand_count = 0
         draw_unknown(opponent, 4)
+        # A new hand: what they did last turn (no Supporter played, no energy attached) says nothing about it.
+        opponent.unknown_cards_drawn_since_their_turn = opponent.hand_count
         outcomes.append(outcome)
     for outcome in outcomes:
         check_knock_outs(outcome)

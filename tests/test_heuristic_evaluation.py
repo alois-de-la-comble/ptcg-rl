@@ -176,6 +176,36 @@ def test_an_opponent_who_attached_no_energy_is_assumed_to_have_none():
     assert expected_energy_in_hand(position.opponent, position) > 0
 
 
+def test_the_no_supporter_inference_does_not_cover_the_cards_drawn_from_evolutionary_swirl():
+    from ptcg_rl.heuristic import forward
+    from ptcg_rl.heuristic.evaluation import unknown_cards_that_may_match
+
+    game = new_game()
+    active(game, 0, "Absol ex")
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    hand(game, 0, "Vaporeon ex")
+    hand(game, 1, "Eevee", "Eevee", "Lightning Energy", "Lightning Energy", "Darkness Energy", "Multi Energy")
+    start(game, turn=5, current=0)
+    position = _position(game)
+    opponent = position.opponent
+    assert not opponent.supporter_played  # so none of the 6 cards they held is a Supporter
+    assert unknown_cards_that_may_match(opponent, position, True, first_turn_counts=False) == 0
+
+    [swirled] = forward.power_outcomes(position, position.me, "Evolutionary Swirl")
+    opponent = swirled.opponent
+    assert unknown_cards_that_may_match(opponent, swirled, True, first_turn_counts=False) == 4  # a new hand
+    as_if_held_last_turn = swirled.copy()
+    as_if_held_last_turn.opponent.unknown_cards_drawn_since_their_turn = 0
+    # The missing-Supporter penalty (10) is no longer certain: their new hand is worth more.
+    assert hand_value(opponent, swirled) > hand_value(as_if_held_last_turn.opponent, as_if_held_last_turn) + 1
+
+    forward.end_turn(swirled)  # our turn ends: the new hand is still newer than their last turn
+    assert swirled.opponent.unknown_cards_drawn_since_their_turn == 4
+    forward.end_turn(swirled)  # once their turn is over, they held all of their cards then
+    assert swirled.opponent.unknown_cards_drawn_since_their_turn == 0
+
+
 # ---------------------------------------------------------------- Φ
 
 

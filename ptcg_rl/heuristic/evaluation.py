@@ -119,9 +119,10 @@ def _opponent_had_a_turn_since(position: Position, side: Side, first_turn_counts
 
 def unknown_cards_that_may_match(side: Side, position: Position, flag_says_none: bool, first_turn_counts: bool) -> int:
     """Unknown hand cards that may be an energy (or a Supporter). If the opponent did not attach one
-    (play one) last turn, assume they had none: the cards they hold now can't be one."""
+    (play one) last turn, assume they had none: the cards they held then can't be one. Cards drawn
+    since (Evolutionary Swirl's 4) are ordinary unknown cards."""
     if flag_says_none and _opponent_had_a_turn_since(position, side, first_turn_counts):
-        return 0
+        return min(side.unknown_cards_drawn_since_their_turn, side.unknown_hand_count)
     return side.unknown_hand_count
 
 
