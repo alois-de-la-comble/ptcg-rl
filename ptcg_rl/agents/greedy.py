@@ -106,6 +106,12 @@ class GreedyAgent(Agent):
             immediate = sum(probability * max(self.evaluate(outcome) for outcome in alternatives) for probability, alternatives in cases)
             ends.append(end_of_turn)
             scores.append(end_of_turn + TIE_BREAK * immediate)  # on equal endings, take the gain now
+            if kind == "use_power" and option["kind"] != "skip" and self.settings.get("power_progress", "damage") == "attacks":
+                [(_, alternatives)] = cases
+                if len(alternatives) == 1 and alternatives[0] is position:
+                    # A use not worth the power is scored like not using it (the position
+                    # unchanged), and loses the tie against "Don't use".
+                    scores[-1] -= TIE_BREAK
         if kind == "main" and self.settings.get("stump_rule", "1") == "1":
             _keep_unless_strictly_better(options, ends, scores)
         always_attach = self.settings.get("always_attach", "all")
@@ -145,7 +151,7 @@ class GreedyAgent(Agent):
           of Pokémon and gives the Active something to retreat or be sacrificed for."""
         if len(position.me.pokemon) < 2:
             return "alone in play"
-        benched_without_power, *benched_with_power = forward.play_basic(position, name)
+        benched_without_power, *benched_with_power = planner.play_basic(position, name, self.ending_value)
         without_power = self.ending_value(benched_without_power)
         if any(self.ending_value(outcome) > without_power + STRICTLY_BETTER for outcome in benched_with_power):
             return "power useful"
@@ -156,6 +162,11 @@ class GreedyAgent(Agent):
         if self._best_attachment_target(benched_without_power) is newcomer:
             return "would attack"
         return None
+
+    def _power_uses_worth_it(self, without_power: Position, with_power: list[Position]) -> list[Position]:
+        """With `power_progress=attacks`, the uses of Cursed Eyes or Yellow Ray worth the power
+        (planner.power_uses_worth_it); all of them otherwise."""
+        return planner.power_uses_worth_it(without_power, with_power, self.ending_value)
 
     def _best_attachment_target(self, position: Position) -> Pokemon | None:
         """The Pokémon this turn's energy attachment would go on (the best ending value over the
@@ -252,7 +263,7 @@ class GreedyAgent(Agent):
     def _main_action(self, position: Position, option: dict) -> list[tuple[float, list[Position]]] | None:
         option_kind, card, target = option["kind"], option["card"], option["target"]
         if option_kind == "play_basic":
-            return [(1.0, forward.play_basic(position, card))]
+            return [(1.0, planner.play_basic(position, card, self.ending_value))]
         if option_kind == "evolve":
             return [(1.0, forward.evolve(position, card, target[1]))]
         if option_kind == "attach":
@@ -285,13 +296,17 @@ class GreedyAgent(Agent):
         if prompt.startswith("Cursed Eyes: move them to") and self.cursed_eyes_source is not None:
             source_owner, source_position = self.cursed_eyes_source
             source_index = forward.index_of(position.side(source_owner), source_position)
-            return [(1.0, [forward.move_counters(position, owner, source_index, index)])]
+            moved = forward.move_counters(position, owner, source_index, index)
+            # A move not worth the power is scored like not moving anything (power_progress=attacks).
+            return [(1.0, self._power_uses_worth_it(position, [moved]) or [position])]
         return None
 
     def _power(self, position: Position, prompt: str, option: dict) -> list[tuple[float, list[Position]]] | None:
         if option["kind"] == "use":
             power = prompt.removeprefix("Use ").removesuffix("?")
             outcomes = forward.power_outcomes(position, position.me, power)
+            if power in forward.POWERS_ON_BENCH.values():  # Yellow Ray: scored like "don't use" unless worth it
+                outcomes = self._power_uses_worth_it(position, outcomes)
             return [(1.0, outcomes or [position])]
         owner, board_position = option["target"]
         side = position.side(owner)
@@ -302,7 +317,8 @@ class GreedyAgent(Agent):
                 for destination in range(len(side.pokemon))
                 if destination != index
             ]
-            return [(1.0, destinations or [position])]
+            # Only the moves worth the power count; with none, this source is scored like "don't use".
+            return [(1.0, self._power_uses_worth_it(position, destinations) or [position])]
         if prompt.startswith("Devo Flash"):
             return [(1.0, [forward.devolve(position, owner, index)])]
         return None

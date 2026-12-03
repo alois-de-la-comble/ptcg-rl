@@ -297,3 +297,98 @@ def test_absol_ex_is_benched_next_to_a_lone_active_with_hold_powers():
     label, reason = _hold_powers_choice(alone)
     assert reason == "alone in play"
     assert label == "Bench Absol ex"
+
+
+# ---------------------------------------------------------------- power_progress=attacks: Cursed Eyes and Yellow Ray
+
+POWER_PROGRESS = {"power_progress": "attacks"}
+
+
+def _choices_with_and_without_power_progress(build, before=None):
+    """The default agent's choice and the choice with `power_progress=attacks`, in the position
+    `build` sets up (after `before`, if given)."""
+    labels = []
+    for settings in ({}, POWER_PROGRESS):
+        game = new_game()
+        build(game)
+        start(game)
+        if before is not None:
+            before(game)
+        labels.append(_choice(game, GreedyAgent(settings=settings))["label"])
+    return labels
+
+
+def _bench_absol_ex(game):
+    game.step(game.pending.find(kind="play_basic", card="Absol ex"))
+    assert game.pending.prompt.startswith("Cursed Eyes: move damage counters from")
+
+
+def test_cursed_eyes_moving_one_counter_that_saves_no_attack_is_declined_with_power_progress():
+    def one_counter(game):
+        active(game, 0, "Absol ex")  # Psychic Pulse: 30 damage, once it has its energy
+        bench(game, 0, "Eevee")
+        active(game, 1, "Eevee")
+        bench(game, 1, "Eevee", evolutions=["Jolteon ex"], damage=10)  # 1 counter to move: no Knock Out closer
+        hand(game, 0, "Absol ex")
+
+    by_default, with_power_progress = _choices_with_and_without_power_progress(one_counter)
+    assert by_default == "Bench Absol ex" and with_power_progress == "End turn"
+    by_default, with_power_progress = _choices_with_and_without_power_progress(one_counter, _bench_absol_ex)
+    assert by_default == "Jolteon ex (P1 Bench 1)" and with_power_progress == "Don't use Cursed Eyes"
+
+
+def test_cursed_eyes_setting_up_a_knock_out_is_used_with_power_progress():
+    def damaged_bench(game):
+        active(game, 0, "Absol ex", energies=["D", "P"])  # Psychic Pulse: 30 damage
+        bench(game, 0, "Eevee")
+        active(game, 1, "Eevee")  # 50 HP
+        bench(game, 1, "Eevee", damage=30)  # Cursed Eyes moves these 3 counters to the Active: Psychic Pulse Knocks it Out
+        hand(game, 0, "Absol ex")
+
+    assert _choices_with_and_without_power_progress(damaged_bench) == ["Bench Absol ex"] * 2
+    assert _choices_with_and_without_power_progress(damaged_bench, _bench_absol_ex) == ["Eevee (P1 Bench 1)"] * 2
+
+
+def test_cursed_eyes_moving_counters_off_a_pokemon_knocked_out_anyway_is_used_with_power_progress():
+    """The owner's "brilliant" use: Psyloop Knocks the Active Eevee Out with or without its 3
+    counters, so Cursed Eyes moves them to Vaporeon ex first. On 120 HP facing attacks of 60 they
+    save no attack: only the exception for counters taken off a Pokémon Knocked Out anyway keeps it."""
+    from ptcg_rl.heuristic import forward, planner
+    from ptcg_rl.heuristic.position import position_from_observation
+
+    def knocked_out_anyway(game):
+        active(game, 0, "Eevee", evolutions=["Espeon ex"], energies=["P", "P", "D"])  # Psyloop: 60 damage
+        bench(game, 0, "Eevee")
+        active(game, 1, "Eevee", damage=30)  # 50 HP: Psyloop Knocks it Out anyway
+        bench(game, 1, "Eevee", evolutions=["Vaporeon ex"])
+        hand(game, 0, "Absol ex")
+
+    assert _choices_with_and_without_power_progress(knocked_out_anyway) == ["Bench Absol ex"] * 2
+    assert _choices_with_and_without_power_progress(knocked_out_anyway, _bench_absol_ex) == ["Eevee (P1 Active)"] * 2
+
+    game = new_game()
+    knocked_out_anyway(game)
+    start(game)
+    _bench_absol_ex(game)
+    agent = GreedyAgent(settings=POWER_PROGRESS)
+    position = position_from_observation(observe(game, 0))
+    position.settings = agent.settings
+    moved = forward.move_counters(position, 1, 0, 1)
+    saved = agent.ending_value(planner.with_attack_progress(moved)) - agent.ending_value(planner.with_attack_progress(position))
+    assert saved <= 0  # no attack saved on Vaporeon ex
+    assert planner.counters_taken_are_free(position, moved, agent.ending_value)
+
+
+def test_super_scoop_up_is_not_played_to_replay_yellow_ray_without_a_knock_out_with_power_progress():
+    """The plan sees Super Scoop Up return Jolteon ★, then Jolteon ★ benched again for Yellow Ray:
+    10 more on the opposing Absol ex (40 of 100 HP, facing attacks of 40 at most) saves no attack."""
+
+    def jolteon_star_on_the_bench(game):
+        active(game, 0, "Absol ex", energies=["D", "P"])  # Psychic Pulse: 30 damage
+        bench(game, 0, "Jolteon ★")
+        active(game, 1, "Absol ex", energies=["Holon's Castform"], damage=30)
+        bench(game, 1, "Jirachi ex")
+        hand(game, 0, "Super Scoop Up")
+        prizes(game, 0, 3)
+
+    assert _choices_with_and_without_power_progress(jolteon_star_on_the_bench) == ["Play Super Scoop Up", "Psychic Pulse"]
