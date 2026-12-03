@@ -132,7 +132,7 @@ def power_uses_worth_it(without_power: Position, with_power: list[Position], end
 
     One exception, the owner's too: counters taken off a Pokémon that the turn Knocks Out anyway
     cost nothing, and moving them elsewhere is brilliant. Such a use is kept and judged as usual."""
-    if without_power.settings.get("power_progress", "damage") != "attacks" or not with_power:
+    if without_power.settings.get("power_progress", "attacks") != "attacks" or not with_power:
         return with_power
     value_without = ending_value(with_attack_progress(without_power))
     return [

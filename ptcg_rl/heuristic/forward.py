@@ -453,7 +453,7 @@ def play_trainer(position: Position, name: str, evaluate) -> list[tuple[float, l
         return [(1.0, [outcome])]
     if name == "Holon Mentor":
         basics = mentor_basics(side)
-        if outcome.settings.get("mentor_discard", "before_search") == "after_search":
+        if outcome.settings.get("mentor_discard", "after_search") == "after_search":
             return [(1.0, [discard_then_search(outcome, index, basics, 3, evaluate)])]
         _discard_worst(outcome, outcome.side(index), evaluate)
         return [(1.0, [search_best(outcome, index, basics, 3, evaluate)])]

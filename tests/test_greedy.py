@@ -212,8 +212,10 @@ def test_holon_mentor_keeps_the_evolution_of_the_eevee_it_fetches_with_evolution
     """Judged after the search, Jolteon ex sits next to the fetched Eevee: with the pair value it
     is worth more than Super Scoop Up (6), without it less (5)."""
     after_search = {"mentor_discard": "after_search"}
-    assert _mentor_discard(after_search) == "Jolteon ex"
+    assert _mentor_discard({**after_search, "evolution_pair": "0"}) == "Jolteon ex"
     assert _mentor_discard({**after_search, "evolution_pair": "3"}) == "Super Scoop Up"
+    assert _mentor_discard({}) == "Super Scoop Up"  # the default: after the search, pair value 6
+    assert _mentor_discard({"mentor_discard": "before_search"}) == "Jolteon ex"  # the tie: first card listed
 
 
 def test_evolution_pair_counts_one_bonus_per_evolution_card():
@@ -231,7 +233,7 @@ def test_evolution_pair_counts_one_bonus_per_evolution_card():
         return hand_value(position.me, position)
 
     def pair_bonus(cards):
-        return value(cards, {"evolution_pair": "3"}) - value(cards, {})
+        return value(cards, {"evolution_pair": "3"}) - value(cards, {"evolution_pair": "0"})
 
     assert pair_bonus(["Jolteon ex"]) == 0  # no Eevee in hand or in play
     assert pair_bonus(["Jolteon ex", "Eevee"]) == 3
@@ -305,10 +307,10 @@ POWER_PROGRESS = {"power_progress": "attacks"}
 
 
 def _choices_with_and_without_power_progress(build, before=None):
-    """The default agent's choice and the choice with `power_progress=attacks`, in the position
-    `build` sets up (after `before`, if given)."""
+    """The choice with every damage counter counted (`power_progress=damage`) and with
+    `power_progress=attacks` (the default), in the position `build` sets up (after `before`, if given)."""
     labels = []
-    for settings in ({}, POWER_PROGRESS):
+    for settings in ({"power_progress": "damage"}, POWER_PROGRESS):
         game = new_game()
         build(game)
         start(game)
@@ -331,10 +333,10 @@ def test_cursed_eyes_moving_one_counter_that_saves_no_attack_is_declined_with_po
         bench(game, 1, "Eevee", evolutions=["Jolteon ex"], damage=10)  # 1 counter to move: no Knock Out closer
         hand(game, 0, "Absol ex")
 
-    by_default, with_power_progress = _choices_with_and_without_power_progress(one_counter)
-    assert by_default == "Bench Absol ex" and with_power_progress == "End turn"
-    by_default, with_power_progress = _choices_with_and_without_power_progress(one_counter, _bench_absol_ex)
-    assert by_default == "Jolteon ex (P1 Bench 1)" and with_power_progress == "Don't use Cursed Eyes"
+    counting_every_counter, with_power_progress = _choices_with_and_without_power_progress(one_counter)
+    assert counting_every_counter == "Bench Absol ex" and with_power_progress == "End turn"
+    counting_every_counter, with_power_progress = _choices_with_and_without_power_progress(one_counter, _bench_absol_ex)
+    assert counting_every_counter == "Jolteon ex (P1 Bench 1)" and with_power_progress == "Don't use Cursed Eyes"
 
 
 def test_cursed_eyes_setting_up_a_knock_out_is_used_with_power_progress():

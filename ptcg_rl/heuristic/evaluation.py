@@ -550,7 +550,7 @@ NO_SUPPORTER_PENALTY = 10  # setting "need_penalty" (both needs)
 NO_ENERGY_PENALTY = 10
 LOW_DECK_SIZE = 6
 LOW_DECK_PENALTY_PER_CARD = 5  # (proposal)
-EVOLUTION_PAIR_POINTS = 0.0  # (experiment) setting "evolution_pair"; 0 leaves the hand value unchanged
+EVOLUTION_PAIR_POINTS = 6.0  # per Evolution in hand next to a Pokémon it evolves from; setting "evolution_pair" (0 turns it off)
 
 
 def has_pokemon_to_evolve(evolution: str, side: Side) -> bool:

@@ -106,7 +106,7 @@ class GreedyAgent(Agent):
             immediate = sum(probability * max(self.evaluate(outcome) for outcome in alternatives) for probability, alternatives in cases)
             ends.append(end_of_turn)
             scores.append(end_of_turn + TIE_BREAK * immediate)  # on equal endings, take the gain now
-            if kind == "use_power" and option["kind"] != "skip" and self.settings.get("power_progress", "damage") == "attacks":
+            if kind == "use_power" and option["kind"] != "skip" and self.settings.get("power_progress", "attacks") == "attacks":
                 [(_, alternatives)] = cases
                 if len(alternatives) == 1 and alternatives[0] is position:
                     # A use not worth the power is scored like not using it (the position
@@ -234,7 +234,7 @@ class GreedyAgent(Agent):
             side.discard.append(card)
             if prompt.startswith("Holon Adventurer") and card_db()[card].is_pokemon and card_db()[card].is_delta:
                 forward.draw_unknown(side, 1)
-            if prompt.startswith("Holon Mentor") and self.settings.get("mentor_discard", "before_search") == "after_search":
+            if prompt.startswith("Holon Mentor") and self.settings.get("mentor_discard", "after_search") == "after_search":
                 # Judge the discard by the hand after Mentor's best search (Jolteon ex is kept when Eevee comes).
                 return [(1.0, [forward.search_best(outcome, side.index, forward.mentor_basics(side), 3, self.evaluate)])]
             return [(1.0, [outcome])]

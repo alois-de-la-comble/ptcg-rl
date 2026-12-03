@@ -182,4 +182,8 @@ L'heuristique sert de référence d'évaluation, d'adversaire fixe et de profess
   - Garder Absol ex et Jolteon ★ en main tant que leur Poké-Power n'est pas utile (règle du propriétaire, sauf s'ils attaqueront, reçoivent l'énergie du tour ou si l'Actif est seul) : gaspillages divisés par deux, 52,5 % contre 53,2 % sans plan, 52,0 % contre 50,8 % avec (dans la marge) : `hold_powers`, activée par défaut.
   - Holon Mentor : choisir la défausse après la recherche (`mentor_discard=after_search`) : sans effet mesurable (53,3 % sans plan, 50,5 % avec) ; option désactivée par défaut. Jolteon ex vaut 5 en main même à côté d'Évoli : la vraie correction est dans la valeur de main.
   - Main adverse : Vaporeon ex attend surtout pour ne pas prendre l'Évoli d'un futur Jolteon ex ; Swirl est joué. Poids de main plus fort (`hand=0.2/0.3` : 46,9 / 45,9 %) ou poids séparé sur la main adverse (`opponent_hand=0.3` : 52,6 % sans plan, 48,2 % avec) : rejetés, le poids reste 0,1.
+  - Test « attaques économisées » sur les seuls Poké-Powers (Cursed Eyes, Yellow Ray ; Super Scoop Up via le plan) : 53,8 % sans plan, 54,8 % avec ; activé par défaut (`power_progress=attacks`).
+  - Évolution en main à côté d'un Évoli (+6, `evolution_pair`) avec la défausse de Mentor après la recherche : le cas « défausser Jolteon ex pour chercher Évoli » passe de 48 à 12 sur 400 parties ; 53,9 % sans plan, 55,0 % avec ; activés par défaut.
+  - Absol ex sur le Banc comme cibles : 0,19 Récompense concédée par partie, rien à corriger.
+  - Swirl : l'hypothèse « pas de Supporter » ne couvre plus les 4 cartes piochées (correctif par défaut) ; la règle 4 (`swirl_rule=1`) n'aide pas (52,1 % / 51,4 %), désactivée.
   - Prochaine étape : Lickitung δ (en attente de la position).
