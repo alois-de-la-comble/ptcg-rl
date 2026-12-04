@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ptcg-rl walkthrough</title>
+<style>
+  :root {
+    --bg: #f7f6f2;
+    --surface: #ffffff;
+    --surface-2: #f0eee8;
+    --text: #1d1c1a;
+    --muted: #66635c;
+    --border: #dedad1;
+    --accent: #c2410c;
+    --accent-soft: #fde7da;
+    --blue: #1d4ed8;
+    --blue-soft: #dce6fd;
+    --green: #15803d;
+    --green-soft: #d9f2e1;
+    --yellow: #a16207;
+    --yellow-soft: #fbf0cf;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161513; --surface: #201f1c; --surface-2: #2a2925; --text: #eeece6; --muted: #a29e94;
+      --border: #3a3832; --accent: #fb923c; --accent-soft: #3d2416; --blue: #93b4fd; --blue-soft: #1c2742;
+      --green: #6ad48f; --green-soft: #15301f; --yellow: #f0c75e; --yellow-soft: #352b12;
+      --shadow: 0 1px 2px rgba(0,0,0,.3);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161513; --surface: #201f1c; --surface-2: #2a2925; --text: #eeece6; --muted: #a29e94;
+    --border: #3a3832; --accent: #fb923c; --accent-soft: #3d2416; --blue: #93b4fd; --blue-soft: #1c2742;
+    --green: #6ad48f; --green-soft: #15301f; --yellow: #f0c75e; --yellow-soft: #352b12;
+    --shadow: 0 1px 2px rgba(0,0,0,.3);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 16px 96px; }
+  header { margin-bottom: 40px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.15; margin: 8px 0 12px; letter-spacing: -.02em; }
+  .lede { font-size: 19px; color: var(--muted); margin: 0; max-width: 680px; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  nav.toc a { font-size: 13px; color: var(--text); text-decoration: none; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+  nav.toc a:hover { border-color: var(--accent); }
+  section { margin-top: 64px; }
+  h2 { font-size: 26px; letter-spacing: -.01em; margin: 0 0 6px; display: flex; align-items: baseline; gap: 12px; }
+  h2 .n { color: var(--accent); font-variant-numeric: tabular-nums; font-size: 18px; }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p { margin: 12px 0; }
+  .muted { color: var(--muted); }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .grid { display: grid; gap: 14px; }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); }
+  .card h4 { margin: 0 0 4px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .icon { font-size: 22px; line-height: 1; margin-bottom: 10px; display: block; }
+  figure { margin: 24px 0; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; text-align: center; }
+  svg { display: block; width: 100%; height: auto; }
+  .svg-text { fill: var(--text); font: 600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .svg-small { fill: var(--muted); font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+  .callout p { margin: 4px 0; }
+
+  /* decision mock */
+  .decision { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); max-width: 520px; margin: 24px auto; }
+  .decision .head { padding: 12px 16px; background: var(--blue-soft); color: var(--blue); font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; }
+  .decision ol { list-style: none; margin: 0; padding: 6px; counter-reset: opt; }
+  .decision li { counter-increment: opt; display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; font-size: 15px; }
+  .decision li::before { content: counter(opt, decimal); counter-increment: none; font: 600 12px ui-monospace, Menlo, monospace; color: var(--muted); background: var(--surface-2); border-radius: 6px; min-width: 26px; text-align: center; padding: 3px 0; }
+  .decision li:nth-child(1)::before { content: "0"; } .decision li:nth-child(2)::before { content: "1"; } .decision li:nth-child(3)::before { content: "2"; }
+  .decision li:nth-child(4)::before { content: "3"; } .decision li:nth-child(5)::before { content: "4"; } .decision li:nth-child(6)::before { content: "5"; }
+  .decision li.picked { background: var(--accent-soft); }
+  .tag { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-left: auto; }
+
+  /* players */
+  .players { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .player { text-align: center; }
+  .player .phase { display: inline-block; font-size: 12px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 1px 8px; margin-top: 6px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .chip { font-size: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+
+  /* game flow */
+  .flow { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+  .step { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; position: relative; }
+  .step b { display: block; }
+  .step span { color: var(--muted); font-size: 14px; }
+  .q { position: absolute; top: 10px; right: 12px; background: var(--blue-soft); color: var(--blue); font-weight: 700; font-size: 12px; border-radius: 999px; padding: 1px 8px; }
+  .down { text-align: center; color: var(--muted); font-size: 18px; line-height: 1; }
+  .turn { border: 2px dashed var(--accent); border-radius: 16px; padding: 30px 14px 14px; position: relative; }
+  .turn-label { position: absolute; top: -12px; left: 16px; background: var(--bg); color: var(--accent); font-weight: 700; font-size: 14px; padding: 0 8px; }
+  .turn-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .loop { text-align: center; color: var(--accent); font-weight: 600; font-size: 14px; margin-top: 12px; }
+  .end { background: var(--green-soft); border-color: transparent; }
+  .end b { color: var(--green); }
+
+  /* boards */
+  .board { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .board h4 { margin: 0 0 10px; font-size: 15px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+  .row .lbl { font-size: 12px; color: var(--muted); width: 100%; }
+  .c { font-size: 12px; border-radius: 6px; padding: 6px 8px; background: var(--yellow-soft); color: var(--text); border: 1px solid var(--border); white-space: nowrap; }
+  .c.back { background: repeating-linear-gradient(45deg, var(--blue-soft), var(--blue-soft) 4px, var(--surface-2) 4px, var(--surface-2) 8px); color: transparent; width: 34px; }
+  .count { font-size: 13px; color: var(--muted); }
+
+  /* hooks */
+  .hooks { display: grid; gap: 10px; }
+  .hook { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+  .hook .when { background: var(--blue-soft); color: var(--blue); border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 600; }
+  .hook .arrow { color: var(--muted); }
+  .hook .who { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+  @media (max-width: 560px) { .hook { grid-template-columns: 1fr; } .hook .arrow { display: none; } }
+
+  .story { counter-reset: s; list-style: none; padding: 0; margin: 16px 0; }
+  .story li { counter-increment: s; position: relative; padding: 0 0 18px 44px; }
+  .story li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+  .story li::after { content: ""; position: absolute; left: 13px; top: 30px; bottom: 2px; width: 2px; background: var(--border); }
+  .story li:last-child::after { display: none; }
+
+  /* seed */
+  .seedrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin: 20px 0; }
+  .seed { background: var(--accent); color: #fff; font-weight: 700; border-radius: 8px; padding: 6px 12px; }
+  .ans { font: 600 13px ui-monospace, Menlo, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+  .eq { font-size: 22px; color: var(--muted); padding: 0 6px; }
+  .same { background: var(--green-soft); color: var(--green); font-weight: 600; border-radius: 8px; padding: 6px 12px; }
+
+  /* stats */
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .stat .v { font-size: 28px; font-weight: 700; letter-spacing: -.02em; }
+  .stat .k { color: var(--muted); font-size: 14px; }
+  ul.checks { list-style: none; padding: 0; }
+  ul.checks li { padding: 4px 0 4px 28px; position: relative; }
+  ul.checks li::before { content: "✓"; position: absolute; left: 4px; color: var(--green); font-weight: 700; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  td:first-child { white-space: nowrap; }
+  .tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  footer { margin-top: 64px; color: var(--muted); font-size: 14px; }
+
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: 16px 0; }
+  pre code { background: none; padding: 0; font-size: 13.5px; line-height: 1.55; }
+  a { color: var(--blue); }
+  th { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--muted); font-weight: 600; }
+  table.scores td:not(:first-child), table.scores th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+  table.scores tr.win td { background: var(--accent-soft); }
+  td.done { color: var(--green); font-weight: 600; } td.todo { color: var(--accent); font-weight: 600; }
+  .formula { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin: 16px 0; overflow-x: auto; text-align: center; }
+  ul { padding-left: 22px; } li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">ptcg-rl · walkthrough</div>
+  <h1>Teaching a machine to play the Destiny mirror</h1>
+  <p class="lede">A guided tour of the project: run a game, drive the engine from Python, write an agent, follow the heuristic agent through one decision, and measure whether a change helps. Each step has something you can run.</p>
+  <nav class="toc">
+    <a href="#goal">1 · The goal</a>
+    <a href="#play">2 · Play a game</a>
+    <a href="#engine">3 · Drive the engine</a>
+    <a href="#agent">4 · Write an agent</a>
+    <a href="#greedy">5 · How greedy decides</a>
+    <a href="#phi">6 · The evaluation Φ</a>
+    <a href="#measure">7 · Measure a change</a>
+    <a href="#story">8 · From observation to default</a>
+    <a href="#speed">9 · Speed and reproducibility</a>
+    <a href="#next">10 · Next steps</a>
+  </nav>
+</header>
+
+<section id="goal">
+  <h2><span class="n">01</span>The goal</h2>
+  <p>The project trains an agent to play the Pokémon Trading Card Game with reinforcement learning. It starts small: one deck against itself, the <b>Destiny mirror</b> (Tom Roos, World Championships 2007), under the 2007 rules. A mirror keeps the decklists public on both sides, so the only hidden information is the order of the cards.</p>
+  <p>The work is split into phases. Each one gives the next a solid footing.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><td><b>1 · Engine</b></td><td>The rules and every card effect of the deck, as a program that asks questions and takes answers.</td><td class="done">done</td></tr>
+      <tr><td><b>2 · Random agent</b></td><td>The interface every player implements, matches between agents, statistics.</td><td class="done">done</td></tr>
+      <tr><td><b>3 · Browser</b></td><td>Play against an agent, undo, export a game to a test.</td><td class="done">done</td></tr>
+      <tr><td><b>4 · Heuristic</b></td><td>A hand-written agent designed with the owner: the benchmark, the fixed opponent and the first teacher of the next phase.</td><td class="done">done</td></tr>
+      <tr><td><b>5 · Reinforcement learning</b></td><td>An agent trained in self-play, to beat the heuristic over 60 % of 10,000 games.</td><td class="todo">next</td></tr>
+    </table>
+  </div>
+  <p class="muted">After that: other decks (each with its own variations of the heuristic), then other years' rules.</p>
+</section>
+
+<section id="play">
+  <h2><span class="n">02</span>Play a game</h2>
+  <p>The quickest way in is to lose a game to the agent. Install the dependencies with <a href="https://docs.astral.sh/uv/">uv</a>, then start the local server:</p>
+<pre><code>uv sync
+uv run python scripts/play.py --agent greedy</code></pre>
+  <p>Open <code>http://127.0.0.1:8000</code>. You sit in seat 0, the agent in seat 1; a coin flip decides who starts.</p>
+  <div class="grid g3">
+    <div class="card"><span class="icon">🖱️</span><h4>Play</h4><p>Click an option, or a highlighted card in your hand and then its target. Keys 1 to 9 pick an option.</p></div>
+    <div class="card"><span class="icon">↩️</span><h4>Undo</h4><p>U takes back your last decision. "Show hidden cards" reveals both hands, the decks and the prizes.</p></div>
+    <div class="card"><span class="icon">📤</span><h4>Export</h4><p>The game as JSON, and a unit-test skeleton that replays it: a rules bug becomes a test in a minute.</p></div>
+  </div>
+  <div class="callout"><p>Most improvements of the heuristic started here: the owner played a game, noted what looked wrong, and each note became an experiment (section 8).</p></div>
+</section>
+
+<section id="engine">
+  <h2><span class="n">03</span>Drive the engine</h2>
+  <p>The engine never calls a player. It stops on a <b>decision</b> and waits for the index of an option. That single loop serves a random agent, the heuristic, a human in the browser and, soon, a neural network.</p>
+<pre><code>import random
+from ptcg_rl.engine import Game, observe
+
+game = Game(seed=42)                       # Destiny mirror by default
+while not game.done:
+    decision = game.pending                # who decides, what kind, the options
+    view = observe(game, decision.player)  # what that player is allowed to see
+    game.step(random.randrange(len(decision.options)))
+print(game.winner, game.end_reason)</code></pre>
+  <div class="decision">
+    <div class="head"><span>Player 0: main action</span><span>turn 5</span></div>
+    <ol>
+      <li class="picked">Attach Darkness Energy to Absol ex<span class="tag">chosen</span></li>
+      <li>Evolve Eevee into Jolteon ex</li>
+      <li>Play Holon Mentor</li>
+      <li>Attach Lightning Energy to Eevee</li>
+      <li>End turn</li>
+    </ol>
+  </div>
+  <h3>What a player sees</h3>
+  <p><code>observe(game, player)</code> is a plain dictionary: your hand, both boards, discard piles, and what a careful player knows without seeing it:</p>
+  <ul class="checks">
+    <li>the flags of the opponent's last turn: energy attached, Supporter played, retreated;</li>
+    <li>the cards they were seen to put in their hand (<code>known_hand</code>), from searches and cards returned from play;</li>
+    <li>the cards each side has that you cannot locate (<code>unseen_cards</code>, as <code>{name: count}</code>, never a list, which would leak the deck order);</li>
+    <li>your prizes, once you have looked through your deck (<code>prize_cards</code>).</li>
+  </ul>
+  <h3>Seeds and replays</h3>
+  <p>A game depends only on its seed and its answers. <code>game.history</code> is the list of answers, <code>Game.clone()</code> replays it, and the logs come back on demand:</p>
+<pre><code>uv run python scripts/simulate.py --show 42                 # the log of the game on seed 42
+uv run python scripts/simulate.py --agents greedy random --games 400</code></pre>
+  <h3>Trusting the rules</h3>
+  <p>The rulings applied are listed in <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rulings.md">rulings.md</a>, with their sources. Unit tests cover the cards one by one, and a fuzzer plays random games, checking invariants (60 cards, Bench size, damage…) before every decision:</p>
+<pre><code>uv run pytest
+uv run python scripts/fuzz.py --games 100000 --workers 8</code></pre>
+  <p class="muted">The engine itself is explained step by step, in French, in <a href="engine.html">engine.html</a>.</p>
+</section>
+
+<section id="agent">
+  <h2><span class="n">04</span>Write an agent</h2>
+  <p>An agent receives the observation only, never the game, and returns an option index. Here is a complete one that always attacks when it can:</p>
+<pre><code>from ptcg_rl.agents import Agent
+
+class AlwaysAttack(Agent):
+    name = "always_attack"
+
+    def choose(self, observation: dict) -> int:
+        options = observation["decision"]["options"]   # each has kind, label, card, target
+        for index, option in enumerate(options):
+            if option["kind"] == "attack":
+                return index
+        return 0</code></pre>
+  <p>Matches go through <code>ptcg_rl.arena</code>. The two agents swap seats every other game, and games run in parallel:</p>
+<pre><code>from ptcg_rl.arena import play_match, summarize
+
+records = play_match(["greedy", "random"], games=400, workers=8)
+print(summarize(records, ["greedy", "random"]))</code></pre>
+  <p>Agents are built by name, with optional settings: <code>"greedy"</code>, <code>"greedy:plan_depth=0"</code>, <code>"greedy_v2"</code>. To make yours available by name, add it to <code>AGENTS</code> in <code>ptcg_rl/agents/__init__.py</code>.</p>
+</section>
+
+<section id="greedy">
+  <h2><span class="n">05</span>How greedy decides</h2>
+  <p>The heuristic agent, <code>greedy</code>, scores every option and plays the best one. Follow it through one real decision. It is turn 5, our turn. We have Absol ex active and an Eevee on the Bench; in hand, Jolteon ex, a Lightning Energy, a Darkness Energy and Holon Mentor. The opponent has an Eevee active and Rayquaza ex δ on the Bench.</p>
+
+  <figure>
+    <svg viewBox="0 0 760 190" role="img" aria-label="Observation, position, options, plan, ending value, score">
+      <g fill="none" stroke="var(--border)" stroke-width="1.5">
+        <rect x="4" y="50" width="120" height="70" rx="10" fill="var(--surface)"/>
+        <rect x="160" y="50" width="120" height="70" rx="10" fill="var(--surface)"/>
+        <rect x="316" y="50" width="120" height="70" rx="10" fill="var(--surface)"/>
+        <rect x="472" y="50" width="120" height="70" rx="10" fill="var(--surface)"/>
+        <rect x="628" y="50" width="128" height="70" rx="10" fill="var(--accent-soft)"/>
+      </g>
+      <g stroke="var(--muted)" stroke-width="1.5" marker-end="url(#arrow)">
+        <line x1="126" y1="85" x2="156" y2="85"/><line x1="282" y1="85" x2="312" y2="85"/>
+        <line x1="438" y1="85" x2="468" y2="85"/><line x1="594" y1="85" x2="624" y2="85"/>
+      </g>
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+      <text x="64" y="82" text-anchor="middle" class="svg-text">Observation</text>
+      <text x="64" y="102" text-anchor="middle" class="svg-small">observe()</text>
+      <text x="220" y="82" text-anchor="middle" class="svg-text">Position</text>
+      <text x="220" y="102" text-anchor="middle" class="svg-small">position.py</text>
+      <text x="376" y="82" text-anchor="middle" class="svg-text">Each option</text>
+      <text x="376" y="102" text-anchor="middle" class="svg-small">forward.py</text>
+      <text x="532" y="82" text-anchor="middle" class="svg-text">Plan the turn</text>
+      <text x="532" y="102" text-anchor="middle" class="svg-small">planner.py</text>
+      <text x="692" y="82" text-anchor="middle" class="svg-text">Φ at the end</text>
+      <text x="692" y="102" text-anchor="middle" class="svg-small">evaluation.py</text>
+      <text x="380" y="160" text-anchor="middle" class="svg-small">score = best end-of-turn Φ + 10⁻⁶ × Φ right after the option, then the owner's rules</text>
+    </svg>
+  </figure>
+
+  <ol class="story">
+    <li><b>Build a Position.</b> <code>position_from_observation</code> turns the dictionary into light objects (sides, Pokémon, known and unseen cards) that are cheap to copy. Unknown cards in the opponent's hand stay unknown: they are valued at the average of the cards we cannot locate, and inferred from their last turn (no energy attached: they probably hold none).</li>
+    <li><b>Apply each option.</b> The forward model (<code>forward.py</code>) plays the option on a copy: attach, evolve, bench, retreat, search, attack damage. A coin flip gives two weighted outcomes; a search gives one outcome per card that could be fetched, and the best one counts.</li>
+    <li><b>Plan the rest of the turn.</b> A card played now often pays off only later in the same turn. From each outcome, the planner (<code>plan_depth=1</code>) tries one more action, then compares <i>ending the turn</i> with <i>attacking now</i>. Draws and coin flips are only planned as the first action: once their result is known, the next decision plans again.</li>
+    <li><b>Evaluate the end of the turn</b> with Φ (next section), and add a tiny share of Φ right after the option, so that among options leading to the same ending, the gain comes now.</li>
+    <li><b>Apply the owner's rules.</b> A few rules written with the project owner adjust the scores: attach an energy before ending the turn, keep Absol ex and Jolteon ★ in hand until their Poké-Power is useful, and others.</li>
+  </ol>
+
+  <p>The scores the agent computed for this position:</p>
+  <div class="tablewrap">
+    <table class="scores">
+      <tr><th>Option</th><th>Without the plan</th><th>With the plan</th></tr>
+      <tr class="win"><td>Attach Darkness Energy to Absol ex</td><td>0.265</td><td><b>0.265</b></td></tr>
+      <tr><td>Evolve Eevee into Jolteon ex</td><td>0.136</td><td>0.261</td></tr>
+      <tr><td>Play Holon Mentor</td><td>0.113</td><td>0.245</td></tr>
+      <tr><td>Attach Lightning Energy to Absol ex</td><td>0.237</td><td>0.237</td></tr>
+      <tr><td>Attach Lightning Energy to Eevee</td><td>0.098</td><td>0.141</td></tr>
+      <tr><td>Attach Darkness Energy to Eevee</td><td>0.094</td><td>0.136</td></tr>
+      <tr><td>End turn</td><td>−0.735</td><td>−0.735</td></tr>
+    </table>
+  </div>
+  <p>Three things to notice:</p>
+  <ul>
+    <li><b>The plan sees what a card prepares.</b> Without it, evolving into Jolteon ex scores half of the attachment. With one more action, the evolution can be followed by the attachment, and the two are almost tied: the agent will do both.</li>
+    <li><b>Darkness beats Lightning on Absol ex,</b> because Darkness Energy adds damage to a Darkness Pokémon's attacks, so it makes Absol ex a bigger threat.</li>
+    <li><b>"End turn" sits exactly 1 below the best attachment.</b> That is the owner's rule "attach before ending the turn" at work; the scores still decide which energy and where.</li>
+  </ul>
+  <p>Get these scores yourself with <code>make_agent("greedy").option_scores(observe(game, 0))</code>. The same scores are meant for behaviour cloning in the next phase.</p>
+</section>
+
+<section id="phi">
+  <h2><span class="n">06</span>The evaluation Φ</h2>
+  <p>Φ says how good a position is for the player who sees it. It compares three things between the two sides, as log ratios:</p>
+  <div class="formula">Φ = 1 · log(prizes ratio) + 0.1 · log(hand ratio) + 1 · log(board ratio)</div>
+  <div class="grid g3">
+    <div class="card"><span class="icon">🏆</span><h4>Prizes, with progress</h4><p>Prizes still to take, minus the progress already made: damage on an opposing Pokémon counts as a share of its prizes, so a Knock Out never lowers the score. Unit: 1 prize = 20 points = 5 damage counters.</p></div>
+    <div class="card"><span class="icon">🃏</span><h4>Hand</h4><p>Each card has a value that depends on the board (an Evolution is worth more next to its Basic), minus penalties when no Supporter or energy is in reach, and when the deck runs low.</p></div>
+    <div class="card"><span class="icon">⚔️</span><h4>Board: threats</h4><p>What each Pokémon can do in its next attacks, discounted by how many energies it still misses (γ per energy) and how long it survives.</p></div>
+  </div>
+  <p>In the position above, both sides need 6 prizes (ratio 1, log 0); our hand is worth far more than theirs (+0.34 after its weight of 0.1); our board slightly more (+0.07). Φ = 0.40.</p>
+  <div class="callout">
+    <p><b>Why ratios and logs?</b> Φ is symmetric (my Φ is minus yours), a component near zero drags the whole score down, and the scale fits the log-odds of winning, which is how the weights can be fitted on game outcomes (<code>scripts/fit_weights.py</code>).</p>
+  </div>
+  <p>Every value and the reasoning behind it are in <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md">heuristic.md</a>, the design document written with the owner. <code>features(observation)</code> returns Φ, its components and the raw values behind them.</p>
+</section>
+
+<section id="measure">
+  <h2><span class="n">07</span>Measure a change</h2>
+  <p>A change that looks right can still lose games. Every idea is a <b>setting</b> first, measured against a frozen copy of an earlier agent on the same seeds, and becomes the default only if it holds up.</p>
+<pre><code># one setting changed, against the frozen greedy_v2; "" is the control
+GAMES=1000 uv run python scripts/sweep_mirror.py "" gamma=0.7</code></pre>
+  <div class="grid g2">
+    <div class="card"><h4>Frozen opponents</h4><p><code>greedy_v1</code> and <code>greedy_v2</code> are copies of earlier agents (<code>ptcg_rl/heuristic_v1</code>, <code>heuristic_v2</code>). Against a copy of itself, an agent wins about 50 %, where a gain of a few points shows best.</p></div>
+    <div class="card"><h4>Two steps</h4><p>First 2000 games with the plan off on both sides (fast, ±2.2 points), then 1000 games with the plan (±3.1). A change must not lose at either depth.</p></div>
+  </div>
+  <h3>Where the agent stands</h3>
+  <div class="grid g4">
+    <div class="stat"><div class="v">86 %</div><div class="k">greedy against random, once tuned (78 % at first)</div></div>
+    <div class="stat"><div class="v">91.2 %</div><div class="k">against the first heuristic, greedy_v1</div></div>
+    <div class="stat"><div class="v">55.5 %</div><div class="k">against greedy_v2, with the plan (52 % before the third game's changes)</div></div>
+    <div class="stat"><div class="v">±3.1</div><div class="k">margin at 95 %, 1000 games</div></div>
+  </div>
+</section>
+
+<section id="story">
+  <h2><span class="n">08</span>From an observation to a default</h2>
+  <p>A worked example of the loop, from the owner's third game against the agent.</p>
+  <ol class="story">
+    <li><b>The observation.</b> "Super Scoop Up on Jolteon ★ to replay Yellow Ray, and Cursed Eyes moving one or two counters, waste the card or the power when they set up no Knock Out."</li>
+    <li><b>The cause.</b> Prize progress counts every damage counter, so 10 damage anywhere is worth a little, whatever Knock Out it leads to.</li>
+    <li><b>First try, rejected.</b> Count damage only when it saves an attack, everywhere (<code>progress=attacks</code>): 40 % and 33 %. It also stopped valuing the chip damage of attacks, which the plan relies on.</li>
+    <li><b>Second try.</b> Apply the test to the Poké-Powers only (<code>power_progress=attacks</code>): a use of Cursed Eyes or Yellow Ray counts only if it raises the end-of-turn value with progress counted by attacks saved. Yellow Ray uses fall from 137 to 96 over 400 games, and those followed by a Knock Out rise from 56 % to 70 %.</li>
+    <li><b>Measured.</b> 53.8 % without the plan, 54.8 % with it, above both controls: on by default. Together with the game's other changes, 55.2 % and 55.5 %.</li>
+  </ol>
+  <p>Every such row, accepted or rejected, is in the tables of <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md">heuristic.md</a>, so a rejected idea isn't tried twice.</p>
+</section>
+
+<section id="speed">
+  <h2><span class="n">09</span>Speed and reproducibility</h2>
+  <div class="grid g3">
+    <div class="stat"><div class="v">~250</div><div class="k">games per second and core with random answers and an observation at every decision</div></div>
+    <div class="stat"><div class="v">2.5×</div><div class="k">faster heuristic after caching pure computations and a transposition table, same decisions</div></div>
+    <div class="stat"><div class="v">~6 s</div><div class="k">CPU per game with the plan on both sides; about 1.3 s without it</div></div>
+  </div>
+  <p>Two habits keep measurements honest:</p>
+  <ul>
+    <li><b>Same seeds for every variant,</b> so the control and the variant face the same draws.</li>
+    <li><b>Same decisions after a speed-up:</b> replay seeded games before and after and compare the full histories, not just the winners. Run them with a fixed <code>PYTHONHASHSEED</code>: the heuristic iterates over sets of card names in a few places, and Python randomizes string hashing per process, so ties can break differently from one process to the next.</li>
+  </ul>
+<pre><code>uv run python scripts/bench.py --games 2000          # engine throughput
+uv run python scripts/bench.py --mode training --profile</code></pre>
+</section>
+
+<section id="next">
+  <h2><span class="n">10</span>Next steps</h2>
+  <p>The heuristic is good enough for now. Next comes reinforcement learning: an agent trained in self-play, with the heuristic as opponent, benchmark and teacher. What it can reuse, from the decision loop to the option scores, is listed in <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md">rl-memo.md</a>.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><td><code>ptcg_rl/engine/</code></td><td>Rules, card effects, decisions, observations, invariants.</td></tr>
+      <tr><td><code>ptcg_rl/agents/</code></td><td>The <code>Agent</code> interface, random, greedy and the frozen greedy_v1 and greedy_v2.</td></tr>
+      <tr><td><code>ptcg_rl/heuristic/</code></td><td>Position, forward model, turn planner, evaluation Φ, opponent's reply, settings.</td></tr>
+      <tr><td><code>ptcg_rl/arena.py</code></td><td>Matches between agents, in parallel, reproducible by seed.</td></tr>
+      <tr><td><code>ptcg_rl/web/</code></td><td>The browser game.</td></tr>
+      <tr><td><code>scripts/</code></td><td>play, simulate, sweep_mirror, fit_weights, fuzz, bench.</td></tr>
+      <tr><td><code>docs/</code></td><td>This page, the engine explainer, the heuristic's design and results, the rulings, the RL memo.</td></tr>
+      <tr><td><code>PLAN.md</code></td><td>The roadmap and the log of what was done, in French.</td></tr>
+    </table>
+  </div>
+</section>
+
+<footer>ptcg-rl · walkthrough · December 2026</footer>
+</main>
+</body>
+</html>

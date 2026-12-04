@@ -2,6 +2,8 @@
 
 Teaching an agent to play the Pokémon TCG with reinforcement learning, starting with the Destiny mirror (Tom Roos, Worlds 2007). The plan is in [PLAN.md](PLAN.md), the rulings applied in [docs/rulings.md](docs/rulings.md).
 
+Start with the walkthrough, [docs/index.html](docs/index.html): play a game, drive the engine, write an agent, and follow the heuristic agent through one decision. The memo for the reinforcement learning phase is [docs/rl-memo.md](docs/rl-memo.md).
+
 ## Installation
 
 ```bash
