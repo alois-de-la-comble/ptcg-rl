@@ -187,4 +187,5 @@ L'heuristique sert de référence d'évaluation, d'adversaire fixe et de profess
   - Absol ex sur le Banc comme cibles : 0,19 Récompense concédée par partie, rien à corriger.
   - Swirl : l'hypothèse « pas de Supporter » ne couvre plus les 4 cartes piochées (correctif par défaut) ; la règle 4 (`swirl_rule=1`) n'aide pas (52,1 % / 51,4 %), désactivée.
   - Tout ensemble (nouveau défaut) : 55,2 % sans plan (contrôle 52,5), 55,5 % avec (contrôle 52,0) ; 91,2 % contre greedy_v1 (était 90,5). Les gains s'additionnent.
-  - Prochaine étape : Lickitung δ (en attente de la position).
+  - Swirl remet désormais les cartes connues de la main adverse parmi les cartes non localisées (correctif) : 55,4 % sans plan, 55,0 % avec, inchangé.
+  - Lickitung δ (n'attaque pas sans menace adverse) : mis de côté, faute de position pour le reproduire.

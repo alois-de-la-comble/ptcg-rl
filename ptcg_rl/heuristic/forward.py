@@ -167,6 +167,8 @@ def power_outcomes(position: Position, side: Side, power: str) -> list[Position]
         outcome = position.copy()
         opponent = outcome.side(opponent_index)
         opponent.deck_count += opponent.hand_count
+        # The cards we had seen in their hand are shuffled back: we can no longer locate them.
+        opponent.unseen.update(opponent.known_hand)
         opponent.known_hand.clear()
         opponent.hand_count = 0
         draw_unknown(opponent, 4)

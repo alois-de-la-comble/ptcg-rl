@@ -349,3 +349,26 @@ def test_a_benched_attacker_costs_the_retreat_of_the_active_in_front_of_it():
 
     assert threats(eevee_active=True, switch_cost="1") > threats(eevee_active=False, switch_cost="1")
     assert threats(eevee_active=True, switch_cost="0") == threats(eevee_active=False, switch_cost="0")  # the old blind spot
+
+
+def test_evolutionary_swirl_shuffles_the_cards_seen_in_their_hand_back_among_the_unseen():
+    from ptcg_rl.heuristic import forward
+
+    game = new_game()
+    active(game, 0, "Absol ex")
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    hand(game, 0, "Vaporeon ex")
+    hand(game, 1, "Jolteon ex", "Lightning Energy", "Lightning Energy")
+    game.players[1].hand[0].shown = True  # found by a search: we know they hold Jolteon ex
+    start(game, turn=5, current=0)
+    position = _position(game)
+    assert position.opponent.known_hand == ["Jolteon ex"]
+    jolteons_unseen = position.opponent.unseen["Jolteon ex"]
+
+    [swirled] = forward.power_outcomes(position, position.me, "Evolutionary Swirl")
+    opponent = swirled.opponent
+    assert opponent.known_hand == []
+    assert opponent.unseen["Jolteon ex"] == jolteons_unseen + 1
+    # Every card they hold, or hold in their deck and prizes, is now one we can't locate.
+    assert sum(opponent.unseen.values()) == opponent.hand_count + opponent.deck_count + opponent.prizes_left
