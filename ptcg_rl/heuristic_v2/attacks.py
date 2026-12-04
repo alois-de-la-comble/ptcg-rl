@@ -9,6 +9,7 @@ discarded by Thunder Blast, the Poké-Power lock of Shield Beam, the draws and s
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import cache
 
 from ..engine.carddb import ALL_TYPES, AttackDef, CardDef
 from ..engine.energy import can_pay, darkness_energy_bonus
@@ -55,8 +56,13 @@ def attack_cost(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking
 
 def missing_energy(units: list[frozenset[str]], cost: list[str]) -> int:
     """Fewest energy units to add (each of the right type) before `units` can pay `cost`."""
+    return _missing_energy(tuple(units), tuple(cost))
+
+
+@cache  # a pure function of a few small tuples, asked millions of times by the evaluation
+def _missing_energy(units: tuple[frozenset[str], ...], cost: tuple[str, ...]) -> int:
     for extra in range(len(cost) + 1):
-        if can_pay(units + [ALL_TYPES] * extra, cost):
+        if can_pay([*units, *[ALL_TYPES] * extra], list(cost)):
             return extra
     return len(cost)
 
@@ -120,6 +126,17 @@ def damage_to_active(attacker: Pokemon, source: CardDef, attack: AttackDef, atta
     key = (source.name, attack.name)
     if key not in TARGET_ANY and key not in SPECIAL_ACTIVE_DAMAGE:  # fast path: printed damage
         return _damage_to_active(attacker, target, attack.damage)
+    # The special attacks read only these: the same inputs give the same damage.
+    memo_key = (attacker.name, tuple(attacker.energies), key, target.name, target.damage, target.protected, stadium_owner == 1 - attacking.index)
+    if memo_key not in _SPECIAL_DAMAGE_MEMO:
+        _SPECIAL_DAMAGE_MEMO[memo_key] = _special_damage_to_active(attacker, source, attack, attacking, target, stadium_owner)
+    return _SPECIAL_DAMAGE_MEMO[memo_key]
+
+
+_SPECIAL_DAMAGE_MEMO: dict[tuple, int] = {}
+
+
+def _special_damage_to_active(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking: Side, target: Pokemon, stadium_owner: int | None) -> int:
     as_active = replace(target, is_active=True)
     defending = Side(
         index=1 - attacking.index, is_viewer=False, pokemon=[as_active], known_hand=[], hand_count=0, unseen=None,

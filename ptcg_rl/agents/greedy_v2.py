@@ -39,6 +39,10 @@ class GreedyAgentV2(Agent):
         self.settings = dict(settings or {})  # evaluation variants, e.g. {"attack_value": "marginal"}
         self.cursed_eyes_source: tuple[int, int] | None = None  # remembered between the two Cursed Eyes questions
         self.unhandled: Counter = Counter()  # decisions the forward model doesn't know (scored as "no change")
+        # Transposition table: ending values by position content, for the turn being played. Different
+        # orders of the same actions (attach then bench, bench then attach) reach the same position.
+        self.ending_values: dict[tuple, float] = {}
+        self.ending_values_turn: tuple[int, int] | None = None
 
     @classmethod
     def with_parameters(cls, parameters: dict[str, str]) -> "GreedyAgentV2":
@@ -49,6 +53,7 @@ class GreedyAgentV2(Agent):
 
     def start_game(self, player: int, seed: int) -> None:
         self.cursed_eyes_source = None
+        self.ending_values, self.ending_values_turn = {}, None
 
     def choose(self, observation: dict) -> int:
         decision = observation["decision"]
@@ -64,13 +69,17 @@ class GreedyAgentV2(Agent):
     # ------------------------------------------------------------ scores
 
     def evaluate(self, position: Position) -> float:
-        return evaluate_position(position, self.weights).phi
+        if "phi" not in position.cache:
+            position.cache["phi"] = evaluate_position(position, self.weights).phi
+        return position.cache["phi"]
 
     def option_scores(self, observation: dict) -> list[float]:
         decision = observation["decision"]
         kind, options = decision["kind"], decision["options"]
         position = position_from_observation(observation)
         position.settings = self.settings
+        if self.ending_values_turn != (position.turn, position.viewer):  # the table only serves one turn
+            self.ending_values, self.ending_values_turn = {}, (position.turn, position.viewer)
         if kind == "setup_active":
             return [_setup_active_score(option["card"]) for option in options]
         if kind == "setup_bench":
@@ -123,7 +132,14 @@ class GreedyAgentV2(Agent):
         ending, either ending the turn now or attacking now. Otherwise an attack, which ends the turn,
         would always be compared with positions where the turn hasn't ended yet (and win against
         attaching an energy first). `reply_value`, if given, scores each ending instead of Φ."""
-        score = reply_value or self.evaluate
+        if reply_value is None:
+            key = position.content_key()
+            if key not in self.ending_values:
+                self.ending_values[key] = self._ending_value(position, self.evaluate)
+            return self.ending_values[key]
+        return self._ending_value(position, reply_value)
+
+    def _ending_value(self, position: Position, score) -> float:
         if self.settings.get("end_of_turn", "1") == "0" or position.phase != "play" or position.current != position.viewer:
             return score(position)
         endings = forward.end_turn_now(position) + forward.attack_continuations(position)

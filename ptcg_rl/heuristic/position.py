@@ -7,8 +7,8 @@ names and definitions, not engine objects.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field, replace
-from functools import cached_property
+from dataclasses import dataclass, field, fields, replace
+from functools import cache, cached_property
 
 from ..engine.carddb import CardDef, card_db
 from ..engine.energy import POKEMON_AS_ENERGY, energy_units_from_names
@@ -16,6 +16,7 @@ from ..engine.energy import POKEMON_AS_ENERGY, energy_units_from_names
 FIRST_TURNS = 2  # nobody evolves during their own first turn: game turns 1 and 2
 
 
+@cache  # asked tens of millions of times, about a few dozen names
 def is_attachable_energy(name: str) -> bool:
     return card_db()[name].is_energy or name in POKEMON_AS_ENERGY
 
@@ -48,8 +49,13 @@ class Pokemon:
         """The same Pokémon after evolving: damage and energy stay."""
         return replace(self, definition=evolution, stack=[*self.stack, evolution.name], energies=list(self.energies))
 
+    # The copies call the constructor rather than dataclasses.replace, about twice as fast (the
+    # planner copies millions of times). Like replace, they start without the cached properties.
     def copy(self) -> Pokemon:
-        return replace(self, energies=list(self.energies), stack=list(self.stack))
+        return Pokemon(
+            self.definition, self.damage, list(self.energies), self.is_active, self.turn_played,
+            self.turn_evolved, self.protected, list(self.stack), self.condition,
+        )
 
 
 @dataclass
@@ -99,14 +105,12 @@ class Side:
         return self.unseen - self.prize_cards
 
     def copy(self) -> Side:
-        return replace(
-            self,
-            pokemon=[pokemon.copy() for pokemon in self.pokemon],
-            known_hand=list(self.known_hand),
-            unseen=Counter(self.unseen),
-            prize_cards=None if self.prize_cards is None else Counter(self.prize_cards),
-            discard=list(self.discard),
-            supporter_zone=list(self.supporter_zone),
+        return Side(
+            self.index, self.is_viewer, [pokemon.copy() for pokemon in self.pokemon], list(self.known_hand),
+            self.hand_count, Counter(self.unseen), None if self.prize_cards is None else Counter(self.prize_cards),
+            self.deck_count, self.prizes_left, list(self.discard), list(self.supporter_zone), self.energy_attached,
+            self.supporter_played, self.stadium_played, self.retreated, self.powers_locked,
+            self.unknown_cards_drawn_since_their_turn,
         )
 
 
@@ -137,7 +141,15 @@ class Position:
 
     def copy(self) -> Position:
         """An independent copy to modify (the cache is not copied: it describes this position only)."""
-        return replace(self, me=self.me.copy(), opponent=self.opponent.copy(), cache={})
+        return Position(
+            self.viewer, self.turn, self.current, self.phase, self.winner, self.stadium, self.stadium_owner,
+            self.bench_limit, self.me.copy(), self.opponent.copy(), {}, self.settings,
+        )
+
+    def content_key(self) -> tuple:
+        """Everything the position holds (not its cache) as a hashable value: two positions with the
+        same key get the same evaluation, down to the last bit of the float."""
+        return _content(self)
 
 
 def _pokemon(view: dict, is_active: bool) -> Pokemon:
@@ -192,3 +204,22 @@ def position_from_observation(observation: dict) -> Position:
         me=_side(observation["me"], viewer, True),
         opponent=_side(observation["opponent"], 1 - viewer, False),
     )
+
+
+# ---------------------------------------------------------------- content keys
+
+def _content(value):
+    """A hashable copy of a position's content. Lists and counters keep their order."""
+    if isinstance(value, (Position, Side, Pokemon)):
+        return tuple(_content(getattr(value, name)) for name in _CONTENT_FIELDS[type(value)])
+    if isinstance(value, list):
+        return tuple(_content(item) for item in value)
+    if isinstance(value, dict):
+        return tuple((key, _content(item)) for key, item in value.items())
+    if isinstance(value, CardDef):
+        return value.name
+    return value
+
+
+# Every field but the cache: a field added later is part of the key without further change.
+_CONTENT_FIELDS = {kind: tuple(each.name for each in fields(kind) if each.name != "cache") for kind in (Position, Side, Pokemon)}

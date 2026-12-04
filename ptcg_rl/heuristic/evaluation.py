@@ -281,9 +281,13 @@ def _raw_attacks(side: Side, position: Position) -> list[tuple[Pokemon, CardDef,
 def energy_budget_next_turn(side: Side, position: Position) -> int:
     """Energy `side` can add before its next attack: one attachment if it still has one this turn
     (or next turn) and probably holds an energy card."""
-    if position.is_current(side) and side.energy_attached:
-        return 0
-    return 1 if expected_energy_in_hand(side, position) >= 0.5 else 0
+    key = ("energy_budget_next_turn", side.index)
+    if key not in position.cache:
+        if position.is_current(side) and side.energy_attached:
+            position.cache[key] = 0
+        else:
+            position.cache[key] = 1 if expected_energy_in_hand(side, position) >= 0.5 else 0
+    return position.cache[key]
 
 
 def incoming_damage(target: Pokemon, side: Side, position: Position, energy_budget: int | None = None) -> int:
