@@ -1,15 +1,13 @@
 """The opponent's reply: their next turn played on the model (docs/heuristic.md, "The opponent's reply")."""
 
-from helpers import active, bench, hand, new_game, start
+from helpers import active, bench, hand, heuristic_position, new_game, start
 
-from ptcg_rl.engine import observe
 from ptcg_rl.heuristic import forward, reply
-from ptcg_rl.heuristic.position import position_from_observation
 
 
 def _their_turn(game):
     """The position seen by player 0 once they end their turn."""
-    return forward.end_turn_now(position_from_observation(observe(game, 0)))[0]
+    return forward.end_turn_now(heuristic_position(game))[0]
 
 
 def _our_pokemon_knocked_out(outcome) -> bool:

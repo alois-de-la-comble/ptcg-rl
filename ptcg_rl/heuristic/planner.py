@@ -22,15 +22,11 @@ from typing import Callable
 from ..engine.carddb import card_db
 from ..engine.energy import POKEMON_AS_ENERGY
 from . import forward
-from .position import FIRST_TURNS, Position, is_attachable_energy
+from .position import FIRST_TURNS, Position, can_attach_to, is_attachable_energy
+from .settings import text_setting
 
 SEARCH_TRAINERS = {"Professor Elm's Training Method", "Holon Mentor", "Scott", "Holon Transceiver", "Windstorm", "Giant Stump"}
 STRICTLY_BETTER = 1e-9
-
-
-def _board_position(side, index: int) -> int:
-    """Engine position (0 = Active, i+1 = Bench i) of `side.pokemon[index]`."""
-    return index if side.active is not None else index + 1
 
 
 def planned_actions(position: Position, evaluate: Callable[[Position], float], ending_value: Callable[[Position], float]) -> list[list[Position]]:
@@ -41,28 +37,20 @@ def planned_actions(position: Position, evaluate: Callable[[Position], float], e
     names = set(side.known_hand)
     for name in names:
         definition = card_db()[name]
-        if definition.is_basic_pokemon and len(side.bench) < forward.bench_limit(position):
+        if definition.is_basic_pokemon and len(side.bench) < position.bench_limit:
             actions.append(play_basic(position, name, ending_value))
         if definition.is_evolution and turn > FIRST_TURNS:
             for index, pokemon in enumerate(side.pokemon):
                 if pokemon.name == definition.evolves_from and pokemon.turn_played < turn and pokemon.turn_evolved < turn:
-                    actions.append(forward.evolve(position, name, _board_position(side, index)))
+                    actions.append(forward.evolve(position, name, forward.board_position_of(side, index)))
         if is_attachable_energy(name) and not side.energy_attached:
             for index, pokemon in enumerate(side.pokemon):
-                if name == "Holon's Castform" and not pokemon.energies:
-                    continue
-                actions.append(forward.attach(position, name, _board_position(side, index)))
+                if can_attach_to(name, pokemon):
+                    actions.append(forward.attach(position, name, forward.board_position_of(side, index)))
         if name in SEARCH_TRAINERS and _can_play_trainer(position, side, name):
             for probability, alternatives in forward.play_trainer(position, name, evaluate):
                 actions.append(alternatives)
-    active = side.active
-    if (
-        active is not None
-        and side.bench
-        and not side.retreated
-        and active.condition not in ("asleep", "paralyzed")
-        and len(active.energy_units) >= active.definition.retreat
-    ):
+    if not side.retreated and side.can_retreat:
         for index in range(1, len(side.pokemon)):
             actions.append(forward.retreat(position, index))
     return actions
@@ -132,7 +120,7 @@ def power_uses_worth_it(without_power: Position, with_power: list[Position], end
 
     One exception, the owner's too: counters taken off a Pokémon that the turn Knocks Out anyway
     cost nothing, and moving them elsewhere is brilliant. Such a use is kept and judged as usual."""
-    if without_power.settings.get("power_progress", "attacks") != "attacks" or not with_power:
+    if text_setting(without_power.settings, "power_progress") != "attacks" or not with_power:
         return with_power
     value_without = ending_value(with_attack_progress(without_power))
     return [

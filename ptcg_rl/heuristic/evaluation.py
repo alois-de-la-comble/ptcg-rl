@@ -14,7 +14,8 @@ from functools import cache
 from ..engine.carddb import CardDef, card_db
 from ..engine.energy import POKEMON_AS_ENERGY, can_pay, energy_units_from_names
 from .attacks import attack_cost, attack_hits, available_attacks, damage_to_active, missing_energy
-from .position import FIRST_TURNS, Pokemon, Position, Side, is_attachable_energy, position_from_observation
+from .position import FIRST_TURNS, Pokemon, Position, Side, can_attach_to, is_attachable_energy, position_from_observation
+from .settings import text_setting
 
 # ---------------------------------------------------------------- parameters
 
@@ -76,7 +77,7 @@ def damage_per_attack(pokemon: Pokemon, owner: Side, position: Position) -> int:
     """With "progress=attacks", the most damage an attack of the opponent of `owner` can do to
     `pokemon` (the Pokémon in play, energy not counted: the threat schedule counts the timing);
     0 (every counter counts) otherwise, or when they have no attack at all."""
-    if position.settings.get("progress", "damage") != "attacks":
+    if text_setting(position.settings, "progress") != "attacks":
         return 0
     return incoming_damage(pokemon, owner, position, energy_budget=PROGRESS_ENERGY_BUDGET)
 
@@ -245,7 +246,7 @@ def attack_options(side: Side, position: Position) -> list[AttackOption]:
                 cost = attack_cost(form, source, attack, side, defending)
                 missing = missing_energy(form.energy_units, cost)
                 outcomes = attack_hits(form, source, attack, side, defending, position.stadium_owner)
-                mode = position.settings.get("attack_value", "marginal")
+                mode = text_setting(position.settings, "attack_value")
                 value = factor * max((attack_value(hits, side, defending, mode, position) for hits in outcomes), default=0.0)
                 if value > 0 and (missing not in best_by_missing or value > best_by_missing[missing].value):
                     best_by_missing[missing] = AttackOption(pokemon_index, form, attack.name, missing, value, tuple(cost))
@@ -426,7 +427,7 @@ def planned_attacker(side: Side, position: Position) -> Pokemon | None:
 def hand_completes(side: Side, option: AttackOption) -> bool:
     """Whether one energy card of the (known) hand, attached now, pays the attack's cost."""
     for name in set(side.known_hand):
-        if not is_attachable_energy(name) or (name == "Holon's Castform" and not option.form.energies):
+        if not is_attachable_energy(name) or not can_attach_to(name, option.form):
             continue
         if can_pay(option.form.energy_units + energy_units_from_names([name]), option.cost):
             return True
@@ -441,7 +442,7 @@ def last_pokemon_risk(side: Side, position: Position) -> float:
     Knocks Out. A Basic in hand only helps if `side` can still bench it, i.e. during its own turn."""
     if len(side.pokemon) != 1:
         return 0.0
-    if position.is_current(side) and len(side.bench) < bench_limit(position):
+    if position.is_current(side) and len(side.bench) < position.bench_limit:
         no_basic = 0.0 if has_basic(side.known_hand) else _probability_none(
             side.unseen, lambda name: card_db()[name].is_basic_pokemon, side.unknown_hand_count
         )
@@ -467,7 +468,7 @@ ENERGY_LEFT_POINTS = 8.0  # per energy card not yet discarded (sweep against ran
 def energy_left(side: Side) -> int:
     """Energy cards `side` hasn't lost: attached, in hand, in the deck or prizes. Attaching keeps the
     count, discarding (to retreat, for Thunder Blast) lowers it."""
-    attached = sum(1 for pokemon in side.pokemon for name in pokemon.energies if is_attachable_energy(name))
+    attached = energy_attached_count(side)
     in_hand = sum(1 for name in side.known_hand if is_attachable_energy(name))
     unseen = sum(count for name, count in side.unseen.items() if is_attachable_energy(name))
     return attached + in_hand + unseen
@@ -588,16 +589,12 @@ REDUNDANT_BASIC_VALUE = 1
 REDUNDANT_IN_PLAY = 2  # copies of a Basic already in play beyond which another one in hand is redundant
 
 
-def bench_limit(position: Position) -> int:
-    return 3 if position.stadium == "Giant Stump" else 5
-
-
 def is_redundant_basic(name: str, side: Side, position: Position) -> bool:
     """A Basic in hand that can't be benched (full Bench) or that we already have twice in play."""
     if not card_db()[name].is_basic_pokemon or name in POKEMON_AS_ENERGY:
         return False
     in_play = sum(1 for pokemon in side.pokemon if pokemon.stack and pokemon.stack[0] == name)
-    return len(side.bench) >= bench_limit(position) or in_play >= REDUNDANT_IN_PLAY
+    return len(side.bench) >= position.bench_limit or in_play >= REDUNDANT_IN_PLAY
 
 
 def card_value(name: str, side: Side, position: Position) -> float:

@@ -16,6 +16,7 @@ from typing import Sequence
 
 from .agents import Agent, make_agent
 from .engine import Game, observe
+from .engine.game import PRIZES
 
 LABELS = ("A", "B")
 
@@ -52,7 +53,7 @@ def record_game(agent_names: Sequence[str], seed: int, seats: tuple[str, str]) -
     by_label = dict(zip(LABELS, agent_names))
     agents = [make_agent(by_label[label]) for label in seats]
     game = play_game(agents, seed)
-    prizes_taken = {label: 6 - len(game.players[seat].prizes) for seat, label in enumerate(seats)}
+    prizes_taken = {label: PRIZES - len(game.players[seat].prizes) for seat, label in enumerate(seats)}
     return GameRecord(
         seed=seed,
         seats=seats,

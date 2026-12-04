@@ -1,6 +1,6 @@
 """The greedy heuristic agent: plays the option with the best Φ after it."""
 
-from helpers import active, bench, hand, new_game, prizes, start
+from helpers import active, bench, hand, heuristic_position, new_game, prizes, start
 
 from ptcg_rl.agents import GreedyAgent, RandomAgent
 from ptcg_rl.arena import play_game
@@ -46,7 +46,6 @@ def test_attaches_energy_where_it_readies_an_attack():
 
 def test_plan_sees_an_attack_readied_by_an_attachment():
     from ptcg_rl.heuristic import planner
-    from ptcg_rl.heuristic.position import position_from_observation
 
     game = new_game()
     active(game, 0, "Absol ex", energies=["D"])
@@ -55,8 +54,7 @@ def test_plan_sees_an_attack_readied_by_an_attachment():
     hand(game, 0, "Psychic Energy")
     start(game)
     agent = GreedyAgent()
-    position = position_from_observation(observe(game, 0))
-    position.settings = agent.settings
+    position = heuristic_position(game, settings=agent.settings)
     now = agent.ending_value(position)  # end the turn or attack with one energy
     planned = planner.plan_value(position, 1, agent.ending_value, agent.evaluate)  # attach, then Psychic Pulse
     assert planned > now
@@ -81,6 +79,8 @@ def test_agents_take_parameters_after_a_colon():
     assert agent.settings == {"attack_value": "marginal"}
     with pytest.raises(ValueError):
         make_agent("random:hand=0.5")
+    with pytest.raises(ValueError, match="plan_depth"):
+        make_agent("greedy:plan_detph=0")  # a misspelt setting is not silently ignored
 
 
 def test_giant_stump_is_kept_unless_it_strictly_improves_the_end_of_turn():
@@ -155,7 +155,6 @@ def test_plays_a_supporter_before_ending_the_turn_with_always_supporter():
 
 def test_a_single_energy_that_readies_two_attackers_may_wait_for_next_turn():
     from ptcg_rl.agents.greedy import _delays_the_choice_of_attacker
-    from ptcg_rl.heuristic.position import position_from_observation
 
     def delays(eevee_energies, hand_energies):
         game = new_game()
@@ -164,7 +163,7 @@ def test_a_single_energy_that_readies_two_attackers_may_wait_for_next_turn():
         active(game, 1, "Eevee")
         hand(game, 0, *hand_energies)
         start(game)
-        return _delays_the_choice_of_attacker(position_from_observation(observe(game, 0)), pokemon_as_energy=False)
+        return _delays_the_choice_of_attacker(heuristic_position(game), pokemon_as_energy=False)
 
     assert delays(["L"], ["P"])  # one energy, two Pokémon it would ready
     assert not delays(["L"], ["P", "L"])  # enough energy for both
@@ -175,7 +174,6 @@ def test_holon_mentor_keeps_the_evolution_of_the_basic_it_fetches_with_mentor_di
     """The owner's game: Mentor discarded Jolteon ex to go and fetch Eevee. Judged after the
     search (Eevee joins the hand), the discard is the weak card instead."""
     from ptcg_rl.heuristic import forward
-    from ptcg_rl.heuristic.position import position_from_observation
 
     game = new_game()
     active(game, 0, "Absol ex", energies=["D"])
@@ -184,8 +182,7 @@ def test_holon_mentor_keeps_the_evolution_of_the_basic_it_fetches_with_mentor_di
     start(game)
     agent = GreedyAgent(settings={"mentor_discard": "after_search"})
 
-    position = position_from_observation(observe(game, 0))
-    position.settings = agent.settings
+    position = heuristic_position(game, settings=agent.settings)
     [(_, [after_mentor])] = forward.play_trainer(position, "Holon Mentor", agent.evaluate)
     assert "Jolteon ex" in after_mentor.me.known_hand and "Eevee" in after_mentor.me.known_hand
     assert "Windstorm" in after_mentor.me.discard
@@ -220,7 +217,6 @@ def test_holon_mentor_keeps_the_evolution_of_the_eevee_it_fetches_with_evolution
 
 def test_evolution_pair_counts_one_bonus_per_evolution_card():
     from ptcg_rl.heuristic.evaluation import hand_value
-    from ptcg_rl.heuristic.position import position_from_observation
 
     def value(cards, settings):
         game = new_game()
@@ -228,8 +224,7 @@ def test_evolution_pair_counts_one_bonus_per_evolution_card():
         active(game, 1, "Absol ex")
         hand(game, 0, *cards)
         start(game)
-        position = position_from_observation(observe(game, 0))
-        position.settings = settings
+        position = heuristic_position(game, settings=settings)
         return hand_value(position.me, position)
 
     def pair_bonus(cards):
@@ -252,14 +247,12 @@ def test_frozen_agents_play_whole_games():
 def _hold_powers_choice(build):
     """The agent's choice with `hold_powers=1` in the position `build` sets up, and its reason to
     bench Absol ex there."""
-    from ptcg_rl.heuristic.position import position_from_observation
 
     game = new_game()
     build(game)
     start(game)
     agent = GreedyAgent(settings={"hold_powers": "1"})
-    position = position_from_observation(observe(game, 0))
-    position.settings = agent.settings
+    position = heuristic_position(game, settings=agent.settings)
     return _choice(game, agent)["label"], agent.reason_to_bench_a_power(position, "Absol ex")
 
 
@@ -356,7 +349,6 @@ def test_cursed_eyes_moving_counters_off_a_pokemon_knocked_out_anyway_is_used_wi
     counters, so Cursed Eyes moves them to Vaporeon ex first. On 120 HP facing attacks of 60 they
     save no attack: only the exception for counters taken off a Pokémon Knocked Out anyway keeps it."""
     from ptcg_rl.heuristic import forward, planner
-    from ptcg_rl.heuristic.position import position_from_observation
 
     def knocked_out_anyway(game):
         active(game, 0, "Eevee", evolutions=["Espeon ex"], energies=["P", "P", "D"])  # Psyloop: 60 damage
@@ -373,8 +365,7 @@ def test_cursed_eyes_moving_counters_off_a_pokemon_knocked_out_anyway_is_used_wi
     start(game)
     _bench_absol_ex(game)
     agent = GreedyAgent(settings=POWER_PROGRESS)
-    position = position_from_observation(observe(game, 0))
-    position.settings = agent.settings
+    position = heuristic_position(game, settings=agent.settings)
     moved = forward.move_counters(position, 1, 0, 1)
     saved = agent.ending_value(planner.with_attack_progress(moved)) - agent.ending_value(planner.with_attack_progress(position))
     assert saved <= 0  # no attack saved on Vaporeon ex
@@ -420,7 +411,6 @@ def test_evolutionary_swirl_is_declined_against_an_opponent_who_played_no_suppor
 
 def test_the_plan_does_not_count_on_a_declined_evolutionary_swirl():
     from ptcg_rl.heuristic import forward
-    from ptcg_rl.heuristic.position import position_from_observation
 
     game = new_game()
     active(game, 0, "Absol ex", energies=["D"])
@@ -429,7 +419,7 @@ def test_the_plan_does_not_count_on_a_declined_evolutionary_swirl():
     hand(game, 0, "Vaporeon ex")
     hand(game, 1, "Eevee", "Eevee", "Lightning Energy")
     start(game)
-    position = position_from_observation(observe(game, 0))
+    position = heuristic_position(game)
     assert len(forward.evolve(position, "Vaporeon ex", 1)) == 2  # without the power, and with it
     position.settings = {"swirl_rule": "1"}
     assert len(forward.evolve(position, "Vaporeon ex", 1)) == 1  # only without it

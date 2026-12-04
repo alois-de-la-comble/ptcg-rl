@@ -8,12 +8,13 @@ average of the unseen cards), a coin flip is resolved by the caller with its pro
 from __future__ import annotations
 
 from ..engine.carddb import card_db
-from ..engine.energy import energy_units_from_names
-from .attacks import attack_hits
-from .position import Pokemon, Position, Side
+from ..engine.energy import can_pay, energy_units_from_names
+from .attacks import attack_cost, attack_hits, available_attacks
+from .evaluation import BASE_CARD_VALUES, HOLON_SUPPORTERS, opponent_hand_holds_no_supporter
+from .position import GIANT_STUMP_BENCH, Pokemon, Position, Side
+from .settings import text_setting
 
-BENCH_SIZE = 5
-GIANT_STUMP_BENCH = 3
+KEEP_IN_DECK = 6  # draw effects stop short of leaving fewer cards than this in the deck
 
 
 # ---------------------------------------------------------------- zones
@@ -22,6 +23,11 @@ GIANT_STUMP_BENCH = 3
 def index_of(side: Side, board_position: int) -> int:
     """Index in `side.pokemon` of an engine position (0 = Active, i+1 = Bench i)."""
     return board_position if side.active is not None else board_position - 1
+
+
+def board_position_of(side: Side, index: int) -> int:
+    """Engine position (0 = Active, i+1 = Bench i) of `side.pokemon[index]`: the inverse of `index_of`."""
+    return index if side.active is not None else index + 1
 
 
 def remove_from_hand(side: Side, name: str) -> None:
@@ -75,10 +81,6 @@ def promote_strongest(side: Side) -> None:
     """When a model has to promote for a player: the Pokémon with the most HP left."""
     if side.active is None and side.pokemon:
         promote(side, max(range(len(side.pokemon)), key=lambda index: side.pokemon[index].hp_left))
-
-
-def bench_limit(position: Position) -> int:
-    return GIANT_STUMP_BENCH if position.stadium == "Giant Stump" else BENCH_SIZE
 
 
 # ---------------------------------------------------------------- turns, Knock Outs, winning
@@ -186,9 +188,7 @@ def swirl_declined(position: Position, side: Side) -> bool:
     section 4), and a new hand of 4 cards would give them a fresh chance at one. The end-of-turn
     evaluation can't see this (after our turn the inference no longer applies), so the rule is
     applied here, to the plan and to the live decision alike."""
-    from .evaluation import opponent_hand_holds_no_supporter
-
-    if position.settings.get("swirl_rule", "0") != "1" or not side.is_viewer:
+    if text_setting(position.settings, "swirl_rule") != "1" or not side.is_viewer:
         return False
     return opponent_hand_holds_no_supporter(position.other(side), position)
 
@@ -231,7 +231,7 @@ def play_basic(position: Position, name: str) -> list[Position]:
     outcome = position.copy()
     side = outcome.side(outcome.current)
     remove_from_hand(side, name)
-    side.pokemon.append(Pokemon(card_db()[name], 0, [], False, outcome.turn, -1, False, [name]))
+    side.pokemon.append(Pokemon.new_in_play(name, outcome.turn))
     return with_power_choices(outcome, side, POWERS_ON_BENCH.get(name))
 
 
@@ -270,8 +270,6 @@ def attach(position: Position, name: str, board_position: int) -> list[Position]
 
 def retreat(position: Position, board_position: int) -> list[Position]:
     """Retreat, discarding the cheapest energy cards that pay the cost."""
-    from .evaluation import BASE_CARD_VALUES
-
     outcome = position.copy()
     side = outcome.side(outcome.current)
     active = side.active
@@ -329,15 +327,13 @@ def _attack_side_effects(position: Position, attacking: Side, defending: Side, s
         draw_unknown(attacking, 2)
     elif attack_name == "Delta Draw":
         delta_count = sum(pokemon.definition.is_delta for pokemon in attacking.pokemon)
-        draw_unknown(attacking, min(delta_count, attacking.deck_count - 6))
-    elif attack_name == "Call for Family" and len(attacking.pokemon) - 1 < bench_limit(position):
+        draw_unknown(attacking, min(delta_count, attacking.deck_count - KEEP_IN_DECK))
+    elif attack_name == "Call for Family" and len(attacking.pokemon) - 1 < position.bench_limit:
         basics = [name for name, count in attacking.deck_pool.items() if count and card_db()[name].is_basic_pokemon]
         if basics:
-            from .evaluation import BASE_CARD_VALUES
-
             name = max(basics, key=lambda basic: BASE_CARD_VALUES[basic])
             take_from_deck(attacking, name)
-            attacking.pokemon.append(Pokemon(card_db()[name], 0, [], False, position.turn, -1, False, [name]))
+            attacking.pokemon.append(Pokemon.new_in_play(name, position.turn))
     elif attack_name == "Power Move":
         for name in ("Multi Energy", "Psychic Energy", "Darkness Energy", "Lightning Energy"):
             if attacking.deck_pool[name]:
@@ -348,9 +344,6 @@ def _attack_side_effects(position: Position, attacking: Side, defending: Side, s
 
 def attack_continuations(position: Position) -> list[Position]:
     """Every way the current player's Active can attack now (each target choice), the turn ended."""
-    from ..engine.energy import can_pay
-    from .attacks import attack_cost, available_attacks
-
     attacking = position.side(position.current)
     active = attacking.active
     if active is None or active.condition in ("asleep", "paralyzed"):
@@ -455,7 +448,7 @@ def play_trainer(position: Position, name: str, evaluate) -> list[tuple[float, l
         return [(1.0, [outcome])]
     if name == "Holon Mentor":
         basics = mentor_basics(side)
-        if outcome.settings.get("mentor_discard", "after_search") == "after_search":
+        if text_setting(outcome.settings, "mentor_discard") == "after_search":
             return [(1.0, [discard_then_search(outcome, index, basics, 3, evaluate)])]
         _discard_worst(outcome, outcome.side(index), evaluate)
         return [(1.0, [search_best(outcome, index, basics, 3, evaluate)])]
@@ -474,7 +467,7 @@ def play_trainer(position: Position, name: str, evaluate) -> list[tuple[float, l
         return [(1.0, [search_best(outcome, index, wanted, 3, evaluate)])]
     if name == "Holon Transceiver":
         alternatives = [outcome]
-        for supporter in ("Holon Mentor", "Holon Scientist", "Holon Adventurer"):
+        for supporter in HOLON_SUPPORTERS:
             if side.deck_pool[supporter] > 0:
                 from_deck = outcome.copy()
                 take_from_deck(from_deck.side(index), supporter)

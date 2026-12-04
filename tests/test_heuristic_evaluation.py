@@ -3,10 +3,10 @@
 import random
 
 import pytest
-from helpers import active, bench, hand, new_game, prizes, start
+from helpers import active, bench, hand, heuristic_position, new_game, prizes, start
 
 from ptcg_rl.engine import Game, card_db, observe
-from ptcg_rl.heuristic import evaluate, features, position_from_observation
+from ptcg_rl.heuristic import evaluate, features
 from ptcg_rl.heuristic.evaluation import (
     attack_options,
     damage_per_attack,
@@ -17,10 +17,6 @@ from ptcg_rl.heuristic.evaluation import (
     prize_progress,
     threat_value,
 )
-
-
-def _position(game, viewer=0):
-    return position_from_observation(observe(game, viewer))
 
 
 # ---------------------------------------------------------------- prizes and progress
@@ -46,7 +42,7 @@ def test_damage_counts_as_prize_progress():
     active(game, 0, "Absol ex")
     active(game, 1, "Absol ex", damage=50)
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     assert prize_progress(position.opponent.active) == pytest.approx(2 * 20 / 48)
     assert evaluate(observe(game, 0)).components["prizes"] > 0
 
@@ -57,14 +53,14 @@ def test_with_progress_by_attacks_damage_counts_only_when_it_saves_an_attack():
     active(game, 0, "Absol ex")
     active(game, 1, "Absol ex", damage=30)
     start(game)
-    pokemon = _position(game).opponent.active
+    pokemon = heuristic_position(game).opponent.active
     assert prize_progress(pokemon, damage_per_attack=60) == 0  # 70 HP left: still two attacks of 60
     pokemon.damage = 50
     assert prize_progress(pokemon, damage_per_attack=60) == 1  # 50 HP left: one attack instead of two
     pokemon.damage = absol.hp
     assert prize_progress(pokemon, damage_per_attack=60) == 2
 
-    position = _position(game)
+    position = heuristic_position(game)
     assert damage_per_attack(position.opponent.active, position.opponent, position) == 0  # the default: every counter counts
     position.settings = {**position.settings, "progress": "attacks"}
     assert damage_per_attack(position.opponent.active, position.opponent, position) > 0
@@ -82,14 +78,14 @@ def test_knock_out_is_worth_20_per_prize_and_the_last_prizes_are_lethal():
     active(game, 0, "Eevee", evolutions=["Jolteon ex"], energies=["L", "L", "L"])
     active(game, 1, "Eevee")
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     assert _option_values(position.me, position)[0] == 20  # Thunder Blast KOs Eevee: 1 prize
     game = new_game()
     active(game, 0, "Eevee", evolutions=["Jolteon ex"], energies=["L", "L", "L"])
     active(game, 1, "Eevee")
     prizes(game, 0, 1)
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     assert _option_values(position.me, position)[0] == 1000
 
 
@@ -98,7 +94,7 @@ def test_weakness_doubles_damage_to_the_active():
     active(game, 0, "Eevee", evolutions=["Jolteon ex"], energies=["L", "L", "L"])
     active(game, 1, "Eevee", evolutions=["Vaporeon ex"])  # 120 HP, weak to Lightning: Thunder Blast does 140
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     assert _option_values(position.me, position)[0] == 40  # a 2-prize Knock Out
 
 
@@ -107,7 +103,7 @@ def test_energy_still_missing_is_counted_per_attack():
     active(game, 0, "Absol ex", energies=["D"])
     active(game, 1, "Absol ex")
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     # Psychic Pulse needs D + C. 30 + 10 (Darkness Energy) = 4 counters on a 100-HP ex add 2 × 16/48 of a prize.
     assert _option_values(position.me, position) == pytest.approx({1: 20 * 2 * 16 / 48})
 
@@ -118,12 +114,12 @@ def test_evolution_factor_depends_on_when_we_can_evolve():
     active(game, 1, "Eevee")
     hand(game, 0, "Jolteon ex")
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     jolteon, espeon = card_db()["Jolteon ex"], card_db()["Espeon ex"]
     assert evolution_factor(position.me, position.me.active, jolteon, position) == 1.0
     assert evolution_factor(position.me, position.me.active, espeon, position) == 0.5  # still in the deck
     eevee.turn_played = 5  # played this turn: has to wait
-    position = _position(game)
+    position = heuristic_position(game)
     assert evolution_factor(position.me, position.me.active, jolteon, position) == 0.75
 
 
@@ -135,7 +131,7 @@ def _threats_with_spare_attacker(energy_in_hand: list[str], spare_is_ready: bool
     active(game, 1, "Eevee", evolutions=["Jolteon ex"], energies=["L", "L", "L"])
     hand(game, 0, *energy_in_hand)
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     return threat_value(position.me, position)
 
 
@@ -156,7 +152,7 @@ def test_copies_count_less_and_missing_supporter_or_energy_costs_10():
     active(game, 1, "Eevee")
     hand(game, 0, "Holon Transceiver", "Holon Transceiver")
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     # 7 + 3.5, the Transceiver reaches a Holon Supporter (no penalty), but no energy: -10.
     assert hand_value(position.me, position) == pytest.approx(7 + 3.5 - 10)
 
@@ -168,8 +164,7 @@ def test_an_opponent_who_attached_no_energy_is_assumed_to_have_none():
     hand(game, 0, "Lightning Energy")  # so that player 0 has a decision to take
     hand(game, 1, "Psychic Energy", "Eevee", "Eevee")
     start(game, turn=5, current=0)
-    observation = observe(game, 0)
-    position = position_from_observation(observation)
+    position = heuristic_position(game)
     assert not position.opponent.energy_attached
     assert expected_energy_in_hand(position.opponent, position) == 0
     position.opponent.energy_attached = True  # had they attached one, their hidden cards could hold more
@@ -187,7 +182,7 @@ def test_the_no_supporter_inference_does_not_cover_the_cards_drawn_from_evolutio
     hand(game, 0, "Vaporeon ex")
     hand(game, 1, "Eevee", "Eevee", "Lightning Energy", "Lightning Energy", "Darkness Energy", "Multi Energy")
     start(game, turn=5, current=0)
-    position = _position(game)
+    position = heuristic_position(game)
     opponent = position.opponent
     assert not opponent.supporter_played  # so none of the 6 cards they held is a Supporter
     assert unknown_cards_that_may_match(opponent, position, True, first_turn_counts=False) == 0
@@ -241,7 +236,7 @@ def test_super_scoop_up_values_a_damaged_ex_that_wont_attack_this_turn():
     bench(game, 0, "Absol ex", energies=["D", "P"], damage=50)
     active(game, 1, "Eevee")
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     assert card_value("Super Scoop Up", position.me, position) == pytest.approx(6 + 3 * 0.8)
 
 
@@ -253,7 +248,7 @@ def test_a_basic_in_hand_is_redundant_with_two_in_play_or_a_full_bench():
     bench(game, 0, "Eevee")
     active(game, 1, "Eevee")
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     assert card_value("Eevee", position.me, position) == 1  # two Eevee in play already
     assert card_value("Absol ex", position.me, position) == 7
     game = new_game()
@@ -262,7 +257,7 @@ def test_a_basic_in_hand_is_redundant_with_two_in_play_or_a_full_bench():
         bench(game, 0, name)
     active(game, 1, "Eevee")
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     assert card_value("Absol ex", position.me, position) == 1  # no room on the Bench
 
 
@@ -275,7 +270,7 @@ def test_energy_of_the_wrong_type_does_not_ready_an_attack_this_turn():
         active(game, 1, "Eevee", damage=20)
         hand(game, 0, energy)
         start(game)
-        position = _position(game)
+        position = heuristic_position(game)
         return threat_value(position.me, position), planned_attacker(position.me, position)
 
     wrong_value, wrong_attacker = lickitung_with("Darkness Energy")
@@ -292,7 +287,7 @@ def test_marginal_attack_value_counts_only_the_progress_added():
     active(game, 0, "Absol ex")
     active(game, 1, "Eevee", evolutions=["Jolteon ex"], damage=80)  # 20 HP left: most of its 2 prizes already counted
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     knock_out = [Hit(0, 30)]
     assert attack_value(knock_out, position.me, position.opponent, "printed") == 40
     progress_left = 2 - prize_progress(position.opponent.active)
@@ -308,12 +303,12 @@ def test_retreating_loses_the_energy_discarded():
     active(game, 1, "Eevee")
     hand(game, 0, "Lightning Energy")
     start(game)
-    before = energy_left(_position(game).me)
+    before = energy_left(heuristic_position(game).me)
     game.step(game.pending.find(kind="attach", target=(0, 1)))
-    assert energy_left(_position(game).me) == before  # attaching keeps the energy
+    assert energy_left(heuristic_position(game).me) == before  # attaching keeps the energy
     game.step(game.pending.find(kind="retreat"))
     game.step(game.pending.find(card="Psychic Energy"))
-    assert energy_left(_position(game).me) == before - 1  # retreating discards one
+    assert energy_left(heuristic_position(game).me) == before - 1  # retreating discards one
 
 
 def test_an_eevee_in_play_is_an_evolution_base():
@@ -324,7 +319,7 @@ def test_an_eevee_in_play_is_an_evolution_base():
     bench(game, 0, "Eevee")
     active(game, 1, "Eevee")
     start(game)
-    position = _position(game)
+    position = heuristic_position(game)
     assert evolution_bases(position.me) == 1  # Eevee, with its evolutions in the deck; Absol ex doesn't evolve
 
 
@@ -343,7 +338,7 @@ def test_a_benched_attacker_costs_the_retreat_of_the_active_in_front_of_it():
         active(game, 1, "Eevee")
         hand(game, 0, "Jolteon ex", "Lightning Energy")
         start(game, current=1)  # promoted during the opponent's turn
-        position = _position(game)
+        position = heuristic_position(game)
         position.settings = {"switch_cost": switch_cost}
         return threat_value(position.me, position)
 
@@ -362,7 +357,7 @@ def test_evolutionary_swirl_shuffles_the_cards_seen_in_their_hand_back_among_the
     hand(game, 1, "Jolteon ex", "Lightning Energy", "Lightning Energy")
     game.players[1].hand[0].shown = True  # found by a search: we know they hold Jolteon ex
     start(game, turn=5, current=0)
-    position = _position(game)
+    position = heuristic_position(game)
     assert position.opponent.known_hand == ["Jolteon ex"]
     jolteons_unseen = position.opponent.unseen["Jolteon ex"]
 

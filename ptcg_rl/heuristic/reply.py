@@ -72,9 +72,8 @@ def _attach_unknown(position: Position, side_index: int, name: str, pokemon_inde
 def _attacker_positions(position: Position) -> list[Position]:
     """The current player with each possible attacker in the Active spot: as is, or after a retreat."""
     side = position.side(position.current)
-    active = side.active
     positions = [position]
-    if active is None or active.condition in ("asleep", "paralyzed") or len(active.energy_units) < active.definition.retreat:
+    if not side.can_retreat:
         return positions
     for index in range(1, len(side.pokemon)):
         positions.extend(forward.retreat(position, index))

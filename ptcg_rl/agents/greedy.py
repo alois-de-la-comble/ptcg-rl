@@ -12,6 +12,7 @@ from collections import Counter
 from ..engine.carddb import card_db
 from ..engine.energy import POKEMON_AS_ENERGY
 from ..heuristic import forward, planner, reply
+from ..heuristic.attacks import TARGET_ANY
 from ..heuristic.evaluation import (
     BASE_CARD_VALUES,
     DEFAULT_WEIGHTS,
@@ -21,19 +22,15 @@ from ..heuristic.evaluation import (
     hand_completes,
     planned_attacker,
 )
-from ..heuristic.position import Pokemon, Position, is_attachable_energy, position_from_observation
+from ..heuristic.planner import STRICTLY_BETTER
+from ..heuristic.position import Pokemon, Position, can_attach_to, is_attachable_energy, position_from_observation
+from ..heuristic.settings import NUMERIC_SETTINGS, TEXT_SETTINGS, text_setting
 from .base import Agent
 
 # Attacks that ask for a target, by the prompt's first words: (card the attack is printed on, attack).
-TARGETED_ATTACKS = {
-    "Snap Tail": ("Espeon ex", "Snap Tail"),
-    "Special Circuit": ("Rayquaza ex δ", "Special Circuit"),
-    "Delta Mind": ("Lickitung δ", "Delta Mind"),
-}
+TARGETED_ATTACKS = {attack: (card, attack) for card, attack in TARGET_ANY}
 TIE_BREAK = 1e-6  # weight of the immediate Φ, so that it only separates options with the same end of turn
-LOW_DECK_SIZE = 6  # draw effects stop short of leaving fewer cards than this in the deck
 PLAY_ONLY_IF_STRICTLY_BETTER = {"Giant Stump"}  # it changes both Benches: kept unless it improves the end of turn
-STRICTLY_BETTER = 1e-9
 
 
 class GreedyAgent(Agent):
@@ -52,6 +49,10 @@ class GreedyAgent(Agent):
     @classmethod
     def with_parameters(cls, parameters: dict[str, str]) -> "GreedyAgent":
         """Component weights (prizes, hand, board) are numbers; anything else is an evaluation setting."""
+        for key in parameters:
+            if key not in DEFAULT_WEIGHTS and key not in TEXT_SETTINGS and key not in NUMERIC_SETTINGS:
+                known = sorted([*DEFAULT_WEIGHTS, *TEXT_SETTINGS, *NUMERIC_SETTINGS])
+                raise ValueError(f"unknown parameter {key!r} for {cls.name}; known parameters: {', '.join(known)}")
         weights = {key: float(value) for key, value in parameters.items() if key in DEFAULT_WEIGHTS}
         settings = {key: value for key, value in parameters.items() if key not in DEFAULT_WEIGHTS}
         return cls(weights, settings)
@@ -88,12 +89,12 @@ class GreedyAgent(Agent):
         if kind == "setup_active":
             return [_setup_active_score(option["card"]) for option in options]
         if kind == "setup_bench":
-            hold_absol = self.settings.get("setup_absol", "0") == "0"
+            hold_absol = text_setting(self.settings, "setup_absol") == "0"
             return [_setup_bench_score(option, options, observation["me"], hold_absol) for option in options]
         if kind == "choose_count":
             target = _draw_count(position, max(int(option["label"]) for option in options))
             return [-abs(int(option["label"]) - target) for option in options]
-        if kind == "promote" and self.settings.get("free_retreat_promote", "1") == "1":
+        if kind == "promote" and text_setting(self.settings, "free_retreat_promote") == "1":
             free = [index for index, option in enumerate(options) if _retreat_cost(position, option["target"]) == 0]
             if free:  # docs/heuristic.md 3.1: it can retreat for free into the planned attacker
                 bonus = [100.0 if index in free else 0.0 for index in range(len(options))]
@@ -115,22 +116,22 @@ class GreedyAgent(Agent):
             immediate = sum(probability * max(self.evaluate(outcome) for outcome in alternatives) for probability, alternatives in cases)
             ends.append(end_of_turn)
             scores.append(end_of_turn + TIE_BREAK * immediate)  # on equal endings, take the gain now
-            if kind == "use_power" and option["kind"] != "skip" and self.settings.get("power_progress", "attacks") == "attacks":
+            if kind == "use_power" and option["kind"] != "skip" and text_setting(self.settings, "power_progress") == "attacks":
                 [(_, alternatives)] = cases
                 if len(alternatives) == 1 and alternatives[0] is position:
                     # A use not worth the power is scored like not using it (the position
                     # unchanged), and loses the tie against "Don't use".
                     scores[-1] -= TIE_BREAK
-        if kind == "main" and self.settings.get("stump_rule", "1") == "1":
+        if kind == "main" and text_setting(self.settings, "stump_rule") == "1":
             _keep_unless_strictly_better(options, ends, scores)
-        always_attach = self.settings.get("always_attach", "all")
+        always_attach = text_setting(self.settings, "always_attach")
         if kind == "main" and always_attach != "0":
             pokemon_as_energy = always_attach == "all"
             if not _delays_the_choice_of_attacker(position, pokemon_as_energy):
                 _attach_before_ending_the_turn(options, scores, pokemon_as_energy)
-        if kind == "main" and self.settings.get("always_supporter", "0") == "1":
+        if kind == "main" and text_setting(self.settings, "always_supporter") == "1":
             _play_a_supporter_before_ending_the_turn(options, scores, position.me.supporter_played)
-        if kind == "main" and self.settings.get("hold_powers", "1") == "1":
+        if kind == "main" and text_setting(self.settings, "hold_powers") == "1":
             self._hold_bench_powers_until_useful(position, options, scores)
         if kind == "use_power" and decision["prompt"] == "Use Evolutionary Swirl?" and forward.swirl_declined(position, position.me):
             _skip_the_power(options, scores)
@@ -174,11 +175,6 @@ class GreedyAgent(Agent):
             return "would attack"
         return None
 
-    def _power_uses_worth_it(self, without_power: Position, with_power: list[Position]) -> list[Position]:
-        """With `power_progress=attacks`, the uses of Cursed Eyes or Yellow Ray worth the power
-        (planner.power_uses_worth_it); all of them otherwise."""
-        return planner.power_uses_worth_it(without_power, with_power, self.ending_value)
-
     def _best_attachment_target(self, position: Position) -> Pokemon | None:
         """The Pokémon this turn's energy attachment would go on (the best ending value over the
         energy cards in hand and the targets), or None when no energy can be attached this turn."""
@@ -190,10 +186,9 @@ class GreedyAgent(Agent):
             if not is_attachable_energy(name):
                 continue
             for index, pokemon in enumerate(side.pokemon):
-                if name == "Holon's Castform" and not pokemon.energies:
+                if not can_attach_to(name, pokemon):
                     continue
-                board_position = index if side.active is not None else index + 1
-                value = max(self.ending_value(outcome) for outcome in forward.attach(position, name, board_position))
+                value = max(self.ending_value(outcome) for outcome in forward.attach(position, name, forward.board_position_of(side, index)))
                 if value > best_value:
                     best_target, best_value = pokemon, value
         return best_target
@@ -201,8 +196,8 @@ class GreedyAgent(Agent):
     def end_of_turn_value(self, position: Position) -> float:
         """The value of a position reached by an option: the best end of turn the plan can reach
         from it (docs/heuristic.md, section 3), with `plan_depth` more actions."""
-        depth = int(self.settings.get("plan_depth", "1"))
-        if self.settings.get("reply", "0") == "1":
+        depth = int(text_setting(self.settings, "plan_depth"))
+        if text_setting(self.settings, "reply") == "1":
             # The plan picks its path with the plain ending value; the reply only scores where it leads.
             if depth > 0:
                 position = planner.best_plan(position, depth, self.ending_value, self.evaluate)[1]
@@ -224,7 +219,7 @@ class GreedyAgent(Agent):
         return self._ending_value(position, reply_value)
 
     def _ending_value(self, position: Position, score) -> float:
-        if self.settings.get("end_of_turn", "1") == "0" or position.phase != "play" or position.current != position.viewer:
+        if text_setting(self.settings, "end_of_turn") == "0" or position.phase != "play" or position.current != position.viewer:
             return score(position)
         endings = forward.end_turn_now(position) + forward.attack_continuations(position)
         return max(score(ending) for ending in endings)
@@ -250,7 +245,7 @@ class GreedyAgent(Agent):
             side.discard.append(card)
             if prompt.startswith("Holon Adventurer") and card_db()[card].is_pokemon and card_db()[card].is_delta:
                 forward.draw_unknown(side, 1)
-            if prompt.startswith("Holon Mentor") and self.settings.get("mentor_discard", "after_search") == "after_search":
+            if prompt.startswith("Holon Mentor") and text_setting(self.settings, "mentor_discard") == "after_search":
                 # Judge the discard by the hand after Mentor's best search (Jolteon ex is kept when Eevee comes).
                 return [(1.0, [forward.search_best(outcome, side.index, forward.mentor_basics(side), 3, self.evaluate)])]
             return [(1.0, [outcome])]
@@ -316,7 +311,7 @@ class GreedyAgent(Agent):
             source_index = forward.index_of(position.side(source_owner), source_position)
             moved = forward.move_counters(position, owner, source_index, index)
             # A move not worth the power is scored like not moving anything (power_progress=attacks).
-            return [(1.0, self._power_uses_worth_it(position, [moved]) or [position])]
+            return [(1.0, planner.power_uses_worth_it(position, [moved], self.ending_value) or [position])]
         return None
 
     def _power(self, position: Position, prompt: str, option: dict) -> list[tuple[float, list[Position]]] | None:
@@ -324,7 +319,7 @@ class GreedyAgent(Agent):
             power = prompt.removeprefix("Use ").removesuffix("?")
             outcomes = forward.power_outcomes(position, position.me, power)
             if power in forward.POWERS_ON_BENCH.values():  # Yellow Ray: scored like "don't use" unless worth it
-                outcomes = self._power_uses_worth_it(position, outcomes)
+                outcomes = planner.power_uses_worth_it(position, outcomes, self.ending_value)
             return [(1.0, outcomes or [position])]
         owner, board_position = option["target"]
         side = position.side(owner)
@@ -336,7 +331,7 @@ class GreedyAgent(Agent):
                 if destination != index
             ]
             # Only the moves worth the power count; with none, this source is scored like "don't use".
-            return [(1.0, self._power_uses_worth_it(position, destinations) or [position])]
+            return [(1.0, planner.power_uses_worth_it(position, destinations, self.ending_value) or [position])]
         if prompt.startswith("Devo Flash"):
             return [(1.0, [forward.devolve(position, owner, index)])]
         return None
@@ -420,7 +415,7 @@ def _found(position: Position, card: str, prompt: str) -> Position:
     side = outcome.me
     forward.take_from_deck(side, card)
     if prompt.startswith("Call for Family"):
-        side.pokemon.append(Pokemon(card_db()[card], 0, [], False, outcome.turn, -1, False, [card]))
+        side.pokemon.append(Pokemon.new_in_play(card, outcome.turn))
     elif prompt.startswith("Power Move") and side.active is not None:
         side.active.energies.append(card)
     else:
@@ -479,5 +474,5 @@ def _setup_active_score(name: str) -> float:
 
 
 def _draw_count(position: Position, maximum: int) -> int:
-    """Draw as many as allowed, but keep LOW_DECK_SIZE cards in the deck."""
-    return max(0, min(maximum, position.me.deck_count - LOW_DECK_SIZE))
+    """Draw as many as allowed, but keep forward.KEEP_IN_DECK cards in the deck."""
+    return max(0, min(maximum, position.me.deck_count - forward.KEEP_IN_DECK))

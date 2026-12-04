@@ -1,8 +1,9 @@
 """Build positions by hand. Cards are always taken from the player's own deck, so the
 60-card invariant holds. Set up every zone *before* calling start()."""
 
-from ptcg_rl.engine import Game, check_invariants
+from ptcg_rl.engine import Game, check_invariants, observe
 from ptcg_rl.engine.state import Card, PokemonSlot
+from ptcg_rl.heuristic.position import Position, position_from_observation
 
 # Short names accepted wherever a card name is expected.
 ENERGY = {"L": "Lightning Energy", "P": "Psychic Energy", "D": "Darkness Energy", "M": "Multi Energy"}
@@ -70,3 +71,11 @@ def act(game: Game, **filters) -> None:
 
 def names(cards) -> list[str]:
     return sorted(card.name for card in cards)
+
+
+def heuristic_position(game: Game, viewer: int = 0, settings: dict | None = None) -> Position:
+    """The heuristic's Position as `viewer` sees the game, with an agent's `settings` if given."""
+    position = position_from_observation(observe(game, viewer))
+    if settings is not None:
+        position.settings = settings
+    return position

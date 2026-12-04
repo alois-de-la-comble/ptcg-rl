@@ -14,11 +14,18 @@ from ..engine.carddb import CardDef, card_db
 from ..engine.energy import POKEMON_AS_ENERGY, energy_units_from_names
 
 FIRST_TURNS = 2  # nobody evolves during their own first turn: game turns 1 and 2
+BENCH_SIZE = 5
+GIANT_STUMP_BENCH = 3
 
 
 @cache  # asked tens of millions of times, about a few dozen names
 def is_attachable_energy(name: str) -> bool:
     return card_db()[name].is_energy or name in POKEMON_AS_ENERGY
+
+
+def can_attach_to(name: str, pokemon: Pokemon) -> bool:
+    """Whether the energy card `name` can go on `pokemon`: Holon's Castform only on a Pokémon with energy."""
+    return name != "Holon's Castform" or bool(pokemon.energies)
 
 
 @dataclass
@@ -32,6 +39,11 @@ class Pokemon:
     protected: bool  # Agility: attacks can't affect it until the end of the opponent's next turn
     stack: list[str] = field(default_factory=list)  # [Basic, evolution]: the cards it returns to a hand
     condition: str | None = None  # "asleep", "paralyzed" or "confused" (the rotation of the card)
+
+    @classmethod
+    def new_in_play(cls, name: str, turn: int) -> Pokemon:
+        """A Basic put into play on `turn` (from the hand or the deck): no damage, no energy."""
+        return cls(card_db()[name], 0, [], False, turn, -1, False, [name])
 
     @property
     def name(self) -> str:
@@ -93,6 +105,18 @@ class Side:
         return self.pokemon[1:] if self.active is not None else self.pokemon
 
     @property
+    def can_retreat(self) -> bool:
+        """Whether the Active can pay its retreat into a Benched Pokémon. The one retreat per turn
+        (`retreated`) is left to the caller: the opponent's reply plays a turn of theirs still to come."""
+        active = self.active
+        return (
+            active is not None
+            and bool(self.bench)
+            and active.condition not in ("asleep", "paralyzed")
+            and len(active.energy_units) >= active.definition.retreat
+        )
+
+    @property
     def unknown_hand_count(self) -> int:
         return self.hand_count - len(self.known_hand)
 
@@ -123,7 +147,6 @@ class Position:
     winner: int | None
     stadium: str | None
     stadium_owner: int | None
-    bench_limit: int
     me: Side
     opponent: Side
     cache: dict = field(default_factory=dict)  # values computed once per position (threats, …)
@@ -139,11 +162,15 @@ class Position:
     def side(self, player: int) -> Side:
         return self.me if player == self.viewer else self.opponent
 
+    @property
+    def bench_limit(self) -> int:
+        return GIANT_STUMP_BENCH if self.stadium == "Giant Stump" else BENCH_SIZE
+
     def copy(self) -> Position:
         """An independent copy to modify (the cache is not copied: it describes this position only)."""
         return Position(
             self.viewer, self.turn, self.current, self.phase, self.winner, self.stadium, self.stadium_owner,
-            self.bench_limit, self.me.copy(), self.opponent.copy(), {}, self.settings,
+            self.me.copy(), self.opponent.copy(), {}, self.settings,
         )
 
     def content_key(self) -> tuple:
@@ -200,7 +227,6 @@ def position_from_observation(observation: dict) -> Position:
         winner=observation["winner"],
         stadium=None if stadium is None else stadium["name"],
         stadium_owner=None if stadium is None else stadium["owner"],
-        bench_limit=observation["bench_limit"],
         me=_side(observation["me"], viewer, True),
         opponent=_side(observation["opponent"], 1 - viewer, False),
     )
