@@ -13,9 +13,10 @@ from ..registry import attack, on_bench_from_hand, on_evolve_from_hand
 # ---------------------------------------------------------------- attacks
 
 
-def _choose_opponent_pokemon(attack_context, prompt: str):
-    """The attacking player chooses 1 of the opponent's Pokémon (Active or Benched)."""
-    return attack_context.game.choose_slot(attack_context.player.index, attack_context.opponent.in_play(), prompt)
+def _choose_opponent_pokemon(attack_context, attack_name: str):
+    """The attacking player chooses 1 of the opponent's Pokémon (Active or Benched) for `attack_name`."""
+    prompt = f"{attack_name}: choose 1 of your opponent's Pokémon"
+    return attack_context.game.choose_slot(attack_context.player.index, attack_context.opponent.in_play(), prompt, source=attack_name)
 
 
 @attack("Eevee", "Call for Family")
@@ -23,14 +24,14 @@ def call_for_family(attack_context):
     game, player = attack_context.game, attack_context.player
     if len(player.bench) >= game.bench_limit():
         return
-    found = yield from game.search_deck(player, lambda card: card.definition.is_basic_pokemon, 1, "Call for Family: choose a Basic Pokémon")
+    found = yield from game.search_deck(player, lambda card: card.definition.is_basic_pokemon, 1, "Call for Family: choose a Basic Pokémon", source="Call for Family")
     for card in found:
         yield from game.put_on_bench(player, card, from_hand=False)
 
 
 @attack("Espeon ex", "Snap Tail")
 def snap_tail(attack_context):
-    target = yield from _choose_opponent_pokemon(attack_context, "Snap Tail: choose 1 of your opponent's Pokémon")
+    target = yield from _choose_opponent_pokemon(attack_context, "Snap Tail")
     attack_context.damage(target, 30)
 
 
@@ -57,7 +58,7 @@ def thunder_blast(attack_context):
     lightning = [energy for energy in attacker.energies if provides_type(energy, attacker, "L")]
     if lightning:
         yield from attack_context.game.discard_attached_energy(
-            attack_context.player, attacker, lightning, "Thunder Blast: discard a Lightning Energy"
+            attack_context.player, attacker, lightning, "Thunder Blast: discard a Lightning Energy", source="Thunder Blast"
         )
 
 
@@ -69,13 +70,13 @@ def fastwave(attack_context):
 @attack("Mew ex", "Power Move")
 def power_move(attack_context):
     game, player, attacker = attack_context.game, attack_context.player, attack_context.attacker
-    found = yield from game.search_deck(player, lambda card: card.definition.is_energy, 1, "Power Move: choose an Energy card to attach")
+    found = yield from game.search_deck(player, lambda card: card.definition.is_energy, 1, "Power Move: choose an Energy card to attach", source="Power Move")
     for energy in found:
         attacker.energies.append(energy)
         game.log_message(f"  {energy.name} attached to {attacker.name}")
     if player.bench and attacker is player.active:
         new_active = yield from game.choose_slot(
-            player.index, list(player.bench), "Power Move: switch with a Benched Pokémon?", allow_none=True, none_label="Don't switch"
+            player.index, list(player.bench), "Power Move: switch with a Benched Pokémon?", allow_none=True, none_label="Don't switch", source="Power Move"
         )
         if new_active is not None:
             game.switch(player, new_active)
@@ -89,7 +90,7 @@ def shield_beam(attack_context):
 
 @attack("Rayquaza ex δ", "Special Circuit")
 def special_circuit(attack_context):
-    target = yield from _choose_opponent_pokemon(attack_context, "Special Circuit: choose 1 of your opponent's Pokémon")
+    target = yield from _choose_opponent_pokemon(attack_context, "Special Circuit")
     attack_context.damage(target, 50 if target.definition.has_power_or_body else 30)
 
 
@@ -115,7 +116,7 @@ def lap_up(attack_context):
 
 @attack("Lickitung δ", "Delta Mind")
 def delta_mind(attack_context):
-    target = yield from _choose_opponent_pokemon(attack_context, "Delta Mind: choose 1 of your opponent's Pokémon")
+    target = yield from _choose_opponent_pokemon(attack_context, "Delta Mind")
     attack_context.place_counters(target, 3 if target.definition.is_delta else 1)
 
 
@@ -132,7 +133,7 @@ def thundershock(attack_context):
 def delta_draw(attack_context):
     game, player = attack_context.game, attack_context.player
     maximum = min(sum(pokemon.definition.is_delta for pokemon in player.in_play()), len(player.deck))
-    count = yield from game.choose_count(player.index, maximum, "Delta Draw: draw how many cards?")
+    count = yield from game.choose_count(player.index, maximum, "Delta Draw: draw how many cards?", source="Delta Draw")
     game.draw(player, count)
 
 
@@ -146,12 +147,15 @@ def cursed_eyes(game, player, slot):
     if not damaged or len(opponent.in_play()) < 2:
         return
     source = yield from game.choose_slot(
-        player.index, damaged, "Cursed Eyes: move damage counters from", allow_none=True, none_label="Don't use Cursed Eyes", kind="use_power"
+        player.index, damaged, "Cursed Eyes: move damage counters from", allow_none=True, none_label="Don't use Cursed Eyes", kind="use_power", source="Cursed Eyes"
     )
     if source is None:
         return
     destination = yield from game.choose_slot(
-        player.index, [pokemon for pokemon in opponent.in_play() if pokemon is not source], "Cursed Eyes: move them to"
+        player.index, [pokemon for pokemon in opponent.in_play() if pokemon is not source],
+        "Cursed Eyes: move them to",
+        source="Cursed Eyes",
+        subject=game.position(source),
     )
     moved = min(3, source.counters)  # fewer than 3 counters: move all of them (compendium, Feb 2007)
     source.damage -= 10 * moved
@@ -191,6 +195,7 @@ def devo_flash(game, player, slot):
         allow_none=True,
         none_label="Don't use Devo Flash",
         kind="use_power",
+        source="Devo Flash",
     )
     if target is None:
         return
@@ -207,5 +212,5 @@ def evolutionary_swirl(game, player, slot):
     opponent.deck.extend(opponent.hand)
     opponent.hand.clear()
     game.shuffle(opponent)
-    count = yield from game.choose_count(opponent.index, min(4, len(opponent.deck)), "Evolutionary Swirl: draw up to 4 cards")
+    count = yield from game.choose_count(opponent.index, min(4, len(opponent.deck)), "Evolutionary Swirl: draw up to 4 cards", source="Evolutionary Swirl")
     game.draw(opponent, count)

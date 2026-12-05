@@ -24,6 +24,12 @@ class Decision:
     kind: str  # "main", "setup_active", "setup_bench", "promote", "choose_card", ...
     prompt: str
     options: tuple[Option, ...]
+    # The card effect asking: a Trainer, attack or Poké-Power name. None for the game's own questions
+    # (main action, setup, promotion, mulligan draws, paying a retreat cost).
+    source: str | None = None
+    # The Pokémon the question is about, (owner, position), when the options alone don't say it: the
+    # Pokémon Cursed Eyes takes counters from, the one losing an Energy card.
+    subject: tuple[int, int] | None = None
 
     def find(self, kind: str | None = None, card: str | None = None, target=None, label: str | None = None) -> int:
         """Index of the single option matching every given filter. Convenient for tests and scripts."""

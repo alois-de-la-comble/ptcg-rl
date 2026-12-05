@@ -277,22 +277,26 @@ class Game:
 
     # ------------------------------------------------------------------ choices (generators: use with `yield from`)
 
-    def ask(self, player: int, kind: str, options: list[Option], prompt: str = ""):
+    def ask(self, player: int, kind: str, options: list[Option], prompt: str = "", *, source: str | None = None, subject=None):
         """Yield a Decision and return the chosen Option."""
         if not options:
             raise RuntimeError(f"decision {kind} without options")
-        choice = yield Decision(player, kind, prompt, tuple(options))
+        choice = yield Decision(player, kind, prompt, tuple(options), source, subject)
         return choice
 
-    def choose_card(self, player: int, cards: list[Card], prompt: str, *, allow_none=False, none_label="None", kind="choose_card"):
+    def choose_card(
+        self, player: int, cards: list[Card], prompt: str, *, allow_none=False, none_label="None", kind="choose_card", source=None, subject=None
+    ):
         """Pick one card among `cards`; identical cards are one option. Returns the Card or None."""
         options = [Option("card", card.name, card.name, value=card) for card in first_of_each_name(cards)]
         if allow_none or not options:
             options.append(Option("skip", none_label))
-        choice = yield from self.ask(player, kind, options, prompt)
+        choice = yield from self.ask(player, kind, options, prompt, source=source, subject=subject)
         return choice.value
 
-    def choose_slot(self, player: int, slots: list[PokemonSlot], prompt: str, *, allow_none=False, none_label="Skip", kind="choose_target"):
+    def choose_slot(
+        self, player: int, slots: list[PokemonSlot], prompt: str, *, allow_none=False, none_label="Skip", kind="choose_target", source=None, subject=None
+    ):
         """Pick one Pokémon in play among `slots`. Returns the PokemonSlot or None."""
         options = []
         for slot in slots:
@@ -301,27 +305,27 @@ class Game:
             options.append(Option("target", f"{slot.name} (P{owner} {where})", slot.name, (owner, position), slot))
         if allow_none:
             options.append(Option("skip", none_label))
-        choice = yield from self.ask(player, kind, options, prompt)
+        choice = yield from self.ask(player, kind, options, prompt, source=source, subject=subject)
         return choice.value
 
-    def choose_count(self, player: int, maximum: int, prompt: str, minimum: int = 0):
+    def choose_count(self, player: int, maximum: int, prompt: str, minimum: int = 0, *, source: str | None = None):
         options = [Option("count", str(count), value=count) for count in range(minimum, maximum + 1)]
-        choice = yield from self.ask(player, "choose_count", options, prompt)
+        choice = yield from self.ask(player, "choose_count", options, prompt, source=source)
         return choice.value
 
     def ask_use_power(self, player: int, power_name: str):
         """Ask whether to use an optional Poké-Power. Returns True to use it."""
         options = [Option("use", f"Use {power_name}"), Option("skip", f"Don't use {power_name}")]
-        choice = yield from self.ask(player, "use_power", options, f"Use {power_name}?")
+        choice = yield from self.ask(player, "use_power", options, f"Use {power_name}?", source=power_name)
         return choice.kind == "use"
 
-    def search_deck(self, player: PlayerState, matches: Callable[[Card], bool], up_to: int, prompt: str):
+    def search_deck(self, player: PlayerState, matches: Callable[[Card], bool], up_to: int, prompt: str, *, source: str | None = None):
         """Search the deck for up to `up_to` cards matching `matches` (may fail to find), then shuffle."""
         player.has_searched_deck = True
         found: list[Card] = []
         for _ in range(up_to):
             candidates = [card for card in player.deck if matches(card)]
-            card = yield from self.choose_card(player.index, candidates, prompt, allow_none=True, none_label="Stop searching", kind="search")
+            card = yield from self.choose_card(player.index, candidates, prompt, allow_none=True, none_label="Stop searching", kind="search", source=source)
             if card is None:
                 break
             player.deck.remove(card)
@@ -334,16 +338,16 @@ class Game:
             self.log_message(f"  P{player.index} finds {', '.join(card.name for card in found)}")
         return found
 
-    def discard_from_hand(self, player: PlayerState, prompt: str = "Discard a card from your hand"):
-        card = yield from self.choose_card(player.index, list(player.hand), prompt, kind="discard")
+    def discard_from_hand(self, player: PlayerState, prompt: str = "Discard a card from your hand", *, source: str | None = None):
+        card = yield from self.choose_card(player.index, list(player.hand), prompt, kind="discard", source=source)
         player.hand.remove(card)
         player.discard.append(card)
         self.log_message(f"  P{player.index} discards {card.name}")
         return card
 
-    def discard_attached_energy(self, player: PlayerState, slot: PokemonSlot, candidates: list[Card], prompt: str):
+    def discard_attached_energy(self, player: PlayerState, slot: PokemonSlot, candidates: list[Card], prompt: str, *, source: str | None = None):
         """The player discards one of the `candidates` attached to `slot`. Returns the discarded card."""
-        energy = yield from self.choose_card(player.index, candidates, prompt, kind="discard_energy")
+        energy = yield from self.choose_card(player.index, candidates, prompt, kind="discard_energy", source=source, subject=self.position(slot))
         slot.energies.remove(energy)
         player.discard.append(energy)
         return energy
@@ -376,7 +380,13 @@ class Game:
     def attach_energy(self, player: PlayerState, card: Card, slot: PokemonSlot):
         if card.name == "Holon's Castform":  # attaching it returns an Energy card from that Pokémon to the hand
             self.limbo.append(card)
-            returned = yield from self.choose_card(player.index, list(slot.energies), "Holon's Castform: return an Energy card to your hand", kind="choose_card")
+            returned = yield from self.choose_card(
+                player.index,
+                list(slot.energies),
+                "Holon's Castform: return an Energy card to your hand",
+                source="Holon's Castform",
+                subject=self.position(slot),
+            )
             self.limbo.remove(card)
             slot.energies.remove(returned)
             self.add_to_hand(player, [returned])

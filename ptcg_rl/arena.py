@@ -12,10 +12,10 @@ import math
 import multiprocessing
 import statistics
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Callable, Sequence
 
 from .agents import Agent, make_agent
-from .engine import Game, observe
+from .engine import Decision, Game, observe
 from .engine.game import PRIZES
 
 LABELS = ("A", "B")
@@ -33,14 +33,25 @@ class GameRecord:
     prizes_taken: tuple[int, int]  # by A, by B
 
 
-def play_game(agents: Sequence[Agent], seed: int, *, keep_log: bool = False) -> Game:
-    """Play one game; `agents[i]` sits in seat i. Returns the finished game."""
+# Called before each answer is applied: (game, decision, observation of the deciding player, chosen index).
+DecisionHook = Callable[[Game, Decision, dict, int], None]
+
+
+def play_game(agents: Sequence[Agent], seed: int, *, keep_log: bool = False, on_decision: DecisionHook | None = None) -> Game:
+    """Play one game; `agents[i]` sits in seat i. Returns the finished game.
+
+    `on_decision` sees every decision with the observation the agent got and the agent's answer, before
+    the answer is applied: it is the place to record samples or trajectories."""
     game = Game(seed=seed, keep_log=keep_log)
     for seat, agent in enumerate(agents):
         agent.start_game(seat, seed)
     while not game.done:
         decision = game.pending
-        game.step(agents[decision.player].choose(observe(game, decision.player)))
+        observation = observe(game, decision.player)
+        choice = agents[decision.player].choose(observation)
+        if on_decision is not None:
+            on_decision(game, decision, observation, choice)
+        game.step(choice)
     return game
 
 

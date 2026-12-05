@@ -89,12 +89,26 @@ def observe(game, player: int) -> dict:
 
 
 def _decision_view(decision) -> dict:
-    """The pending question, without the engine-internal payload of its options."""
+    """The pending question, without the engine-internal payload of its options.
+
+    Besides the human-readable prompt and labels, the structured fields say what a label would: which
+    effect asks (`source`), which Pokémon it is about (`subject`), and per option the attack's name, the
+    zone a card comes from when there is a choice of zones, and the number of a count."""
     return {
         "kind": decision.kind,
         "prompt": decision.prompt,
-        "options": [
-            {"kind": option.kind, "label": option.label, "card": option.card, "target": option.target}
-            for option in decision.options
-        ],
+        "source": decision.source,
+        "subject": decision.subject,
+        "options": [_option_view(option) for option in decision.options],
     }
+
+
+def _option_view(option) -> dict:
+    view = {"kind": option.kind, "label": option.label, "card": option.card, "target": option.target}
+    if option.kind == "attack":
+        view["attack"] = option.value[1].name  # option.card is the card the attack is printed on
+    elif option.kind == "count":
+        view["count"] = option.value
+    elif isinstance(option.value, tuple) and option.value and isinstance(option.value[0], str):
+        view["zone"] = option.value[0]  # Holon Transceiver: ("deck" | "discard", name)
+    return view

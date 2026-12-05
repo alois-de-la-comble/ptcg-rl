@@ -14,7 +14,8 @@ def _has_another_card(game, player, card) -> bool:
 @trainer("Professor Elm's Training Method")
 def elms_training_method(game, player, card):
     found = yield from game.search_deck(
-        player, lambda candidate: candidate.definition.is_evolution, 1, "Elm's Training Method: choose an Evolution card"
+        player, lambda candidate: candidate.definition.is_evolution, 1, "Elm's Training Method: choose an Evolution card",
+        source="Professor Elm's Training Method",
     )
     game.add_to_hand(player, found)
 
@@ -28,12 +29,13 @@ def marys_request(game, player, card):
 
 @trainer("Holon Mentor", playable=_has_another_card)
 def holon_mentor(game, player, card):
-    yield from game.discard_from_hand(player, "Holon Mentor: discard a card")
+    yield from game.discard_from_hand(player, "Holon Mentor: discard a card", source="Holon Mentor")
     found = yield from game.search_deck(
         player,
         lambda candidate: candidate.definition.is_basic_pokemon and candidate.definition.hp <= 100,
         3,
         "Holon Mentor: choose a Basic Pokémon (100 HP or less)",
+        source="Holon Mentor",
     )
     game.add_to_hand(player, found)
 
@@ -45,13 +47,13 @@ def _holon_scientist_playable(game, player, card) -> bool:
 
 @trainer("Holon Scientist", playable=_holon_scientist_playable)
 def holon_scientist(game, player, card):
-    yield from game.discard_from_hand(player, "Holon Scientist: discard a card")
+    yield from game.discard_from_hand(player, "Holon Scientist: discard a card", source="Holon Scientist")
     game.draw(player, max(0, len(game.opponent(player).hand) - len(player.hand)))
 
 
 @trainer("Holon Adventurer", playable=_has_another_card)
 def holon_adventurer(game, player, card):
-    discarded = yield from game.discard_from_hand(player, "Holon Adventurer: discard a card")
+    discarded = yield from game.discard_from_hand(player, "Holon Adventurer: discard a card", source="Holon Adventurer")
     game.draw(player, 4 if discarded.definition.is_pokemon and discarded.definition.is_delta else 3)
 
 
@@ -62,6 +64,7 @@ def scott(game, player, card):
         lambda candidate: candidate.definition.is_supporter or candidate.definition.is_stadium,
         3,
         "Scott: choose a Supporter or Stadium card",
+        source="Scott",
     )
     game.add_to_hand(player, found)
 
@@ -79,7 +82,7 @@ def holon_transceiver(game, player, card):
                 seen.add((zone_name, candidate.name))
                 options.append(Option("card", f"{candidate.name} from {zone_name}", candidate.name, value=(zone_name, candidate.name)))
     options.append(Option("skip", "Search the deck and find nothing", value=("deck", None)))
-    choice = yield from game.ask(player.index, "choose_card", options, "Holon Transceiver: choose a Holon Supporter")
+    choice = yield from game.ask(player.index, "choose_card", options, "Holon Transceiver: choose a Holon Supporter", source="Holon Transceiver")
     zone_name, name = choice.value
     if name is not None:
         game.add_to_hand(player, [game.take_card(player.deck if zone_name == "deck" else player.discard, name)])
@@ -97,7 +100,7 @@ def super_scoop_up(game, player, card):
     choices = list(player.bench) + ([player.active] if player.bench else [])
     if not choices:
         return
-    returned = yield from game.choose_slot(player.index, choices, "Super Scoop Up: return 1 of your Pokémon to your hand")
+    returned = yield from game.choose_slot(player.index, choices, "Super Scoop Up: return 1 of your Pokémon to your hand", source="Super Scoop Up")
     was_active = returned is player.active
     game.remove_slot(returned)
     game.add_to_hand(player, returned.all_cards())
@@ -120,7 +123,7 @@ def giant_stump(game, player, card):
     for each_player in (player, game.opponent(player)):  # the player who played it discards first
         while len(each_player.bench) > 3:
             discarded = yield from game.choose_slot(
-                each_player.index, list(each_player.bench), "Giant Stump: discard a Benched Pokémon", kind="discard_bench"
+                each_player.index, list(each_player.bench), "Giant Stump: discard a Benched Pokémon", kind="discard_bench", source="Giant Stump"
             )
             game.discard_slot(discarded)
             game.log_message(f"  P{each_player.index} discards {discarded.name} (Giant Stump)")

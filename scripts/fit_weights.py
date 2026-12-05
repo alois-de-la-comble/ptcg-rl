@@ -13,7 +13,7 @@ import os
 import sys
 
 from ptcg_rl.agents import make_agent
-from ptcg_rl.engine import Game, observe
+from ptcg_rl.arena import play_game
 from ptcg_rl.heuristic.evaluation import evaluate_position
 from ptcg_rl.heuristic.position import position_from_observation
 
@@ -32,19 +32,15 @@ def component_vector(observation: dict) -> list[float]:
 
 def play_and_record(seed: int) -> list[tuple[list[float], int]]:
     """(components, 1 if the player to move won) at the first main decision of each turn."""
-    agents = [make_agent(AGENT), make_agent(AGENT)]
-    game = Game(seed=seed)
-    for seat, agent in enumerate(agents):
-        agent.start_game(seat, seed)
     samples: list[tuple[list[float], int]] = []
     recorded_turns = set()
-    while not game.done:
-        decision = game.pending
-        observation = observe(game, decision.player)
+
+    def record(game, decision, observation, choice) -> None:
         if decision.kind == "main" and game.turn not in recorded_turns:
             recorded_turns.add(game.turn)
             samples.append((component_vector(observation), decision.player))
-        game.step(agents[decision.player].choose(observation))
+
+    game = play_game([make_agent(AGENT), make_agent(AGENT)], seed, on_decision=record)
     if game.winner is None:
         return []
     return [(vector, int(player == game.winner)) for vector, player in samples]
