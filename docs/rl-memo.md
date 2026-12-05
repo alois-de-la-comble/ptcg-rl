@@ -199,13 +199,13 @@ uv run python scripts/train.py --run runs/first --workers 8
 How many decisions it needs is the real unknown. Guesses, to check against the evaluations:
 - **Within the first hour:** it stops losing to deck outs and beats random easily.
 - **About 10⁸ decisions, 3 to 7 hours:** a reasonable point to compare with `greedy:plan_depth=0`.
-- **10⁹ decisions, 1.5 to 3 days:** the order of magnitude PLAN.md expected for beating the heuristic. It isn't guaranteed. If progress against greedy stalls, the next levers are the warm start (section 3) and a larger network.
+- **10⁹ decisions, 1.5 to 3 days:** the order of magnitude PLAN.md expected for beating the heuristic. It isn't guaranteed. If progress against greedy stalls, the next levers are a better warm start (section 9) and a larger network.
 
 **First learning check, on the M5 (05/12/2026).** Settings: 40 iterations of 16,384 decisions, 6 workers × 96 games, the update on MPS. Opponents: 70 % self-play, 10 % snapshots, 20 % random. It took 8 minutes for 690,000 decisions.
 - **The mechanics work.** The value went from useless to predictive: explained variance 0.07 at iteration 5, 0.80 at iteration 30. Entropy fell slowly (1.52 → 1.24). KL stayed around 0.007 and the clip fraction around 0.1, both healthy. In training games, its win rate against random rose from about 50 % to nearly 100 %.
 - **It found a shortcut.** 90 to 99 % of its games still end in a deck out. Playing its most likely option, it beats random 78 to 98 %, and greedy (`plan_depth=0`) 0 times out of 120 at every evaluation. It learned to win the race to the last card, not to take prizes. That was to be expected: games between near-random players never end on prizes, so the reward never shows what attacking is worth.
 - **Staleness.** 96 games per worker for 16,384 decisions per iteration gave a lag of about 2.6 updates. That's why the default is now 64 games per worker for 65,536 decisions.
-- **Consequence for long runs.** Start from the warm start (section 3), so that games end on prizes from the first iteration. More greedy in the mix, or a temporary bonus per prize taken (PLAN.md, phase 5), are the other levers. A long run from scratch would probably need a lot of games before it discovers attacking on its own.
+- **Consequence for long runs.** Start from the warm start (section 9), so that games end on prizes from the first iteration. More greedy in the mix, or a temporary bonus per prize taken (PLAN.md, phase 5), are the other levers. A long run from scratch would probably need a lot of games before it discovers attacking on its own.
 
 Two speed-ups are not implemented yet. Collecting the next batch while the GPU updates would make iterations up to twice as fast. A larger model would also use the GPU better.
 
@@ -222,4 +222,27 @@ Two speed-ups are not implemented yet. Collecting the next batch while the GPU u
 - The teacher: full `greedy` takes about 5 s per game for both seats on the M5, `greedy:plan_depth=0` 0.9 s. A game gives about 110 decisions.
 - Memory: about 2 KB per decision once padded, so 10,000 games (1.1M decisions) need about 2.5 GB when cloning.
 
-**A bug found on the way.** The PPO update cut each epoch into minibatches of 4,096 plus a leftover. A leftover of one step normalizes its advantages with an undefined standard deviation, which gives NaN and ruins the weights. Minibatches are now of equal sizes (`np.array_split`).
+**Check on the M5 (05/12/2026), with the faster teacher `greedy:plan_depth=0`.**
+
+| Step | Settings | Time | Result |
+|---|---|---|---|
+| Record | 4,000 games, 9 workers | 12.5 min | 425,365 decisions, 808 MB on disk |
+| Clone | 8 epochs of 1,024, MPS | 7 min | agreement 69.2 % on held-out games (59.8 % after one epoch); value explained variance 0.25 |
+| PPO from the clone | 30 iterations of 16,384 decisions, 8 workers × 32 games, MPS | 10 min | no deck outs (0 to 2 % of games, against 90 to 99 % from random weights), games of 17 to 20 turns |
+
+Win rate against `greedy:plan_depth=0`, playing the most likely option, on the same 400 deals:
+- **From random weights (section 8):** 0 %.
+- **The clone:** 39.0 % ± 4.8 %.
+- **After 30 PPO iterations:** 43.0 % ± 4.9 % (42.0 % at iteration 10, 43.2 % at iteration 20). PPO kept the clone's level and may have added a few points; 30 short iterations can't tell.
+
+What the numbers say:
+- **Agreement by decision kind** (epoch 4): main actions are 60 % of decisions and the hardest, at 60 % agreement. Greedy chooses them by looking ahead to the end of the turn, which one forward pass must imitate. Powers, targets and promotions are at 75 to 86 %, setup at 97 to 98 %. No disagreement comes from duplicate options: the engine lists each distinct option once.
+- **More data would help.** Held-out agreement was still rising and stayed close to training agreement (69.2 % against 72.7 %), so the network is not memorizing yet.
+- **PPO stays healthy from the clone.** Entropy 0.72 to 0.77 (half of the run from random weights), KL around 0.014, clip fraction 0.14, value explained variance 0.6 to 0.7 from the first iteration. The anchor's KL rose slowly from 0.014 to 0.038 with its weight at 0.43 to 0.5.
+
+**For the Ubuntu run.** Record with the full `greedy` (the stronger teacher, and the owner's play) on 10,000 games: about 5 s × 10,000 / 8 workers, so close to 2 hours on the i7. Then clone, then a long PPO run from it, evaluating against `greedy:plan_depth=0` and now and then against `greedy`.
+
+**Bugs found on the way.**
+- **NaN from a leftover minibatch.** The PPO update cut each epoch into minibatches of 4,096 plus a leftover. A leftover of one step normalizes its advantages with an undefined standard deviation, which gives NaN and ruins the weights. Minibatches are now of equal sizes (`np.array_split`).
+- **`--resume` with snapshots on a GPU.** The checkpoint was loaded onto the GPU, so its snapshots went to the CPU workers as GPU tensors and failed. It is now loaded on the CPU; the network and the optimizer move their own state.
+- **MPS out of memory after 21 iterations** (the cache of every minibatch shape reached 8 GB). The cache is now emptied after each update on MPS. CUDA's allocator reuses blocks better; watch `nvidia-smi` in the first hour anyway.

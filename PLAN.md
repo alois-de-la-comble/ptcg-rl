@@ -194,3 +194,29 @@ L'heuristique sert de référence d'évaluation, d'adversaire fixe et de profess
   - Reproductibilité : l'heuristique itère sur des ensembles de noms de cartes ; le hachage des chaînes change d'un processus à l'autre, donc les égalités peuvent se départager différemment. Fixer `PYTHONHASHSEED` pour rejouer une partie à l'identique.
   - Refactorisation sans changement de comportement : réglages et défauts réunis dans `ptcg_rl/heuristic/settings.py` (un réglage inconnu est refusé), limite du Banc et petites règles répétées factorisées.
   - Documentation : visite guidée `docs/index.html` (pour GitHub Pages) et mémo pour la phase RL `docs/rl-memo.md`.
+- **Phase 5 — en cours (05/12/2026).** Détail dans [docs/rl-memo.md](docs/rl-memo.md), section 6.
+  - Étape 1 faite : environnement, encodeur et réseau (`ptcg_rl/rl/`).
+    - Chaque question d'un effet de carte porte sa `source`, et au besoin son `subject` (le Pokémon concerné). Les options d'attaque portent le nom de l'attaque. Greedy joue les mêmes parties.
+    - `arena.play_game` accepte un crochet par décision.
+    - Encodage : un jeton par Pokémon en jeu, un par zone (comptes de cartes) ; ~26 µs par observation. Un jeton par carte faisait ~90 jetons et rendait le réseau 7 fois plus lent.
+    - Réseau : transformer de 0,7 M de paramètres qui score chaque option légale, plus une tête de valeur.
+    - `GameBatch` fait jouer des centaines de parties à la fois, contre soi-même, un instantané ou un agent, et enregistre les trajectoires.
+    - Débit en self-play sur un processus : ~6 700 décisions/s sur CPU. MPS est plus lent à cette taille : la collecte se fera sur CPU.
+    - Un réseau entraîné se joue par `policy:checkpoint=…` partout où l'on nomme un agent.
+  - Tutoriel PPO : [docs/ppo.html](docs/ppo.html), avec la comparaison PPO, Deep Monte Carlo et AlphaZero.
+  - Machine d'entraînement : Ubuntu (RTX 3070, Core i7) plutôt que Windows (RTX 3060, Ryzen 7) : sous Linux, PyTorch depuis PyPI inclut déjà CUDA, et la 3070 est plus rapide. Collecte sur CPU, mise à jour sur le GPU.
+  - Étape 2 faite : l'entraîneur PPO (`ptcg_rl/rl/rollout.py`, `ppo.py`, `workers.py`, `train.py`, `scripts/train.py`).
+    - GAE par trajectoire de joueur, perte PPO tronquée sur les options légales, perte de valeur, bonus d'entropie, arrêt anticipé si le KL dépasse 0,05.
+    - Collecte dans des processus (« spawn » partout) ; chaque processus garde ses parties en cours d'une itération à l'autre, et chaque pas garde la log-probabilité de la politique qui l'a joué. Le retard moyen des pas est affiché.
+    - Adversaires tirés par partie : soi-même, un instantané passé, ou un agent. Greedy coûte cher : à 15 % des parties, la collecte est 3,6 fois plus lente ; 5 % par défaut.
+    - Évaluation régulière sur graines fixes, coup le plus probable ; points de contrôle jouables avec `policy:checkpoint=…`, reprise avec `--resume`.
+    - Mesures sur le M5 : collecte ~22 000 décisions/s avec 8 processus en self-play pur ; mise à jour ~8 000 échantillons/s sur MPS (une RTX 3070 devrait en faire plusieurs fois plus). Estimation du temps d'entraînement dans docs/rl-memo.md, section 8.
+    - Premier essai sur le M5 (40 itérations, 690 000 décisions, 8 minutes) : la mécanique fonctionne (variance expliquée 0,07 → 0,80, KL ~0,007), mais l'agent a trouvé un raccourci : gagner la course au deck vide (90 à 99 % des parties). 0 victoire sur 120 contre `greedy:plan_depth=0`. Des parties entre joueurs presque aléatoires ne finissent jamais aux Récompenses : il faut le démarrage par imitation de greedy avant un long entraînement.
+  - Étape 3 faite : le démarrage par imitation de greedy (`ptcg_rl/rl/clone.py`, `scripts/clone.py`, `scripts/train.py --init`).
+    - `record` : greedy joue contre lui-même ; chaque décision est gardée avec la réponse de greedy et le résultat du joueur. Par paquets de 100 parties, reprise possible.
+    - `fit` : entropie croisée sur la réponse de greedy, plus la perte de valeur. Une partie sur 20 est mise de côté pour mesurer l'accord.
+    - PPO part du réseau cloné et paie anchor × KL(clone ‖ courant) ; le poids part de 0,5 et tombe à 0 en 200 itérations.
+    - Essai sur le M5 avec `greedy:plan_depth=0` comme professeur : 4 000 parties (425 000 décisions) en 12,5 min ; accord 69,2 % sur les parties mises de côté ; 39,0 % de victoires contre ce même greedy sur 400 donnes, puis 43,0 % après 30 itérations de PPO. Plus aucune partie ne finit au deck vide (90 à 99 % sans imitation).
+    - Corrigés en route : NaN sur un dernier mini-lot d'un seul pas, `--resume` avec des instantanés sur GPU, mémoire MPS saturée après 21 itérations.
+    - Prochaine étape, sur Ubuntu : enregistrer 10 000 parties du `greedy` complet (~2 h), cloner, puis un long PPO à partir du clone.
+  - Suites, une fois de bons résultats obtenus (détail dans docs/rl-memo.md, section 7) : détecteur d'astuces, l'agent qui juge mes coups dans le navigateur, affichage animé des coups adverses (carte jouée, flèche et dégâts déplacés pour Cursed Eyes), évaluation dupliquée, valeur qui voit les cartes cachées.

@@ -2,7 +2,7 @@
 
 Teaching an agent to play the Pokémon TCG with reinforcement learning, starting with the Destiny mirror (Tom Roos, Worlds 2007). The plan is in [PLAN.md](PLAN.md), the rulings applied in [docs/rulings.md](docs/rulings.md).
 
-Start with the walkthrough, [docs/index.html](docs/index.html): play a game, drive the engine, write an agent, and follow the heuristic agent through one decision. The memo for the reinforcement learning phase is [docs/rl-memo.md](docs/rl-memo.md).
+Start with the walkthrough, [docs/index.html](docs/index.html): play a game, drive the engine, write an agent, and follow the heuristic agent through one decision. The memo for the reinforcement learning phase is [docs/rl-memo.md](docs/rl-memo.md), and [docs/ppo.html](docs/ppo.html) is a tutorial on how PPO learns, compared with Deep Monte Carlo and AlphaZero.
 
 ## Installation
 
@@ -29,7 +29,7 @@ The engine always waits on a decision (`game.pending`), and an agent answers wit
 
 ### Agents and matches
 
-An agent (`ptcg_rl.agents.Agent`) only receives `observe(game, player)`, where `observation["decision"]["options"]` describes each option (`kind`, `label`, `card`, `target`). It returns an index.
+An agent (`ptcg_rl.agents.Agent`) only receives `observe(game, player)`, where `observation["decision"]["options"]` describes each option (`kind`, `label`, `card`, `target`, plus `attack`, `count` or `zone` when they apply), and `source` and `subject` say which card effect asks and about which Pokémon. It returns an index.
 
 The observation also holds what a careful player knows without seeing it:
 - the opponent's flags for their last turn;
@@ -56,13 +56,27 @@ uv run python scripts/simulate.py --games 10000 --workers 8
 uv run python scripts/simulate.py --show 42
 ```
 
+### Reinforcement learning
+
+`ptcg_rl/rl/` turns observations into tensors (`encode`), scores options with a small transformer (`PolicyValueNet`), and plays many games at once against itself, a snapshot or an agent (`GameBatch`). See [docs/rl-memo.md](docs/rl-memo.md), section 6. A trained checkpoint is an agent like the others: `policy:checkpoint=path`.
+
+```bash
+uv run python scripts/clone.py record --data runs/greedy-games --games 10000   # warm start: greedy's games
+uv run python scripts/clone.py fit --data runs/greedy-games --run runs/clone   # a network that plays like greedy
+uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt     # PPO from it; GPU update if there is one
+uv run python scripts/train.py --run runs/warm --resume         # continue a run
+uv run python scripts/bench_rl.py --games 300 --batch 128      # self-play collection throughput
+```
+
+A run writes `metrics.jsonl` (one line per iteration), `evaluations.jsonl` (win rates on fixed seeds) and checkpoints to its directory; `runs/` is not committed. Training runs best on a Linux machine with an NVIDIA GPU: [docs/rl-memo.md](docs/rl-memo.md), sections 8 and 9.
+
 ### Playing in the browser
 
 ```bash
 uv run python scripts/play.py
 ```
 
-Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`, `--agent random|greedy`). You play one seat, the agent the other.
+Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`, `--agent random|greedy|policy:checkpoint=path`). You play one seat, the agent the other.
 - Click an option (or press 1 to 9), or click a highlighted card in your hand and then its target. U undoes your last decision.
 - "Show hidden cards" reveals both hands, the decks and the prizes.
 - "Export" gives the game as JSON (paste it into "Load" to come back) and a unit-test skeleton that replays the position, to turn a rules bug into a test.
@@ -104,7 +118,8 @@ ptcg_rl/agents/  Agent interface, RandomAgent, GreedyAgent (best end of turn aft
 ptcg_rl/heuristic/  position model from an observation, attack estimates, evaluation Φ, forward model, turn planner (docs/heuristic.md)
 ptcg_rl/heuristic_v1/  frozen copy of the first heuristic
 ptcg_rl/heuristic_v2/  frozen copy of the second heuristic, the reference for improvements
-ptcg_rl/arena.py play_game, play_match (parallel, reproducible), summarize
+ptcg_rl/arena.py play_game (with an optional per-decision hook), play_match (parallel, reproducible), summarize
+ptcg_rl/rl/      vocab.py, encode.py (observation -> arrays), network.py (policy/value transformer), env.py (batched games, trajectories), policy.py (sampling, PolicyAgent), rollout.py (GAE, training arrays), ppo.py (the update), workers.py (collection processes), train.py (the loop), clone.py (warm start: greedy's games, behaviour cloning)
 ptcg_rl/web/     play against an agent: session.py (game, undo, export), server.py (JSON API), static/ (page)
 tests/           one or more tests per card and per rule, plus agents, matches and the web session
 scripts/play.py  web interface to play against an agent
@@ -112,4 +127,7 @@ scripts/simulate.py  match between two agents (specs like greedy:plan_depth=0), 
 scripts/sweep_mirror.py  greedy variants against a frozen greedy (greedy_v2, or OPPONENT=greedy_v1) on the same seeds
 scripts/fuzz.py  random games in parallel
 scripts/bench.py single-process throughput (games/s, decisions/s), optional cProfile
+scripts/bench_rl.py  self-play collection throughput with the network
+scripts/train.py PPO training (docs/ppo.html)
+scripts/clone.py warm start: record greedy's games, then clone greedy (docs/ppo.html, section 9)
 ```
