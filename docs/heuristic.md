@@ -1,8 +1,8 @@
 # Heuristic agent (phase 4)
 
-Designed with the project owner (29/11/2026). Status: implemented as `greedy` (`ptcg_rl/agents/greedy.py`, `ptcg_rl/heuristic/`). Sections 1 to 6 are the design; the sections after them record how it was built and measured. Its settings and their defaults are listed in `ptcg_rl/heuristic/settings.py`. For a guided tour, see the walkthrough ([index.html](index.html)).
+Designed on 29/11/2026. Status: implemented as `greedy` (`ptcg_rl/agents/greedy.py`, `ptcg_rl/heuristic/`). Sections 1 to 6 are the design; the sections after them record how it was built and measured. Its settings and their defaults are listed in `ptcg_rl/heuristic/settings.py`. For a guided tour, see the walkthrough ([index.html](index.html)).
 
-Values marked *(proposal)* are suggestions still to confirm. Everything else comes from the owner.
+Values marked *(proposal)* are suggestions still to confirm. Everything else is settled.
 
 ## Why this shape
 
@@ -130,7 +130,7 @@ A **threat** is a Pokémon that can attack soon:
 
 The value of an attack:
 - 1000 if it takes the last prizes. That is a win: the planner plays it directly, and inside Φ it stays a large finite number.
-- Otherwise, 20 points per prize of progress it *adds* (section 2.1): a Knock Out adds what the damage already there didn't count, and damage adds its share of the prizes. This is the default (`attack_value=marginal`). The owner's first table counted 20 per prize taken plus 4 per damage counter (`attack_value=printed`). Since the prize component already counts damage on the board, a nearly-KO'd target then counted twice, and greedy kept the Knock Out pending instead of taking it.
+- Otherwise, 20 points per prize of progress it *adds* (section 2.1): a Knock Out adds what the damage already there didn't count, and damage adds its share of the prizes. This is the default (`attack_value=marginal`). The first table counted 20 per prize taken plus 4 per damage counter (`attack_value=printed`). Since the prize component already counts damage on the board, a nearly-KO'd target then counted twice, and greedy kept the Knock Out pending instead of taking it.
 
 A Basic that must evolve to attack is multiplied by an **evolution factor**:
 
@@ -153,7 +153,7 @@ The levels above are this schedule's simplest case.
 
 Risk of having no Pokémon left: −20 when only one Pokémon is in play and there is no Basic in hand. This moved from the hand to the board, where it belongs.
 
-**Energy left:** 8 points per energy card not yet discarded (attached, in hand, or unseen). Attaching keeps it; discarding energy to retreat or for Thunder Blast costs it. This was the owner's fix for the retreat loop, and it was the biggest single gain against random.
+**Energy left:** 8 points per energy card not yet discarded (attached, in hand, or unseen). Attaching keeps it; discarding energy to retreat or for Thunder Blast costs it. This was the fix for the retreat loop, and it was the biggest single gain against random.
 
 ## 3. Turn plan
 
@@ -181,7 +181,7 @@ Rather than playing cards one after the other, the heuristic sets an objective f
 
 The plan with the best Φ after our turn and the opponent's expected reply (section 4) wins.
 
-A deeper search, to the end of our next turn, is the next step. The owner doubts it adds much; the depth curve of section 6 will tell.
+A deeper search, to the end of our next turn, is the next step. It may not add much; the depth curve of section 6 will tell.
 
 ### 3.4 Execution
 
@@ -270,12 +270,12 @@ Against random (400 games): **78.0 % ± 4.1 %**, 4.4 prizes taken per game again
 Changes that followed:
 - Typed check of this turn's attachment (implementation notes).
 - Redundant Basics in hand worth 1 (section 2.2).
-- A setting `attack_value=marginal`: an attack is worth the prize progress it *adds* (20 points per prize), so damage already counted by the prize component isn't counted twice. The owner's table stays the default (`printed`).
+- A setting `attack_value=marginal`: an attack is worth the prize progress it *adds* (20 points per prize), so damage already counted by the prize component isn't counted twice. The first table stays the default (`printed`).
 - Energy not yet discarded scores with the board (below).
 
 ### Tuning against random (300 games per line, ± is the 95 % margin)
 
-The hand weight was cut, as the owner suggested, to see which value stops the drawing. All losses are still deck outs.
+The hand weight was cut to see which value stops the drawing. All losses are still deck outs.
 
 | Hand weight | Threat value | Win % | ± | Deck-out losses | Prizes per game |
 |---|---|---|---|---|---|
@@ -290,7 +290,7 @@ The hand weight was cut, as the owner suggested, to see which value stops the dr
 
 A hand weight of 0.25 or less is clearly better than 1. Between 0.25 and 0.1, and between the two threat values, the differences are within the margin.
 
-The owner then proposed scoring the energy left with the board: each energy card not yet discarded (attached, in hand, or unseen) adds points to the board value. Attaching keeps the count, and retreating lowers it.
+The next idea was to score the energy left with the board: each energy card not yet discarded (attached, in hand, or unseen) adds points to the board value. Attaching keeps the count, and retreating lowers it.
 
 | Points per energy | Hand weight | Threat value | Win % | ± | Deck-out losses | Prizes per game | Turns |
 |---|---|---|---|---|---|---|---|
@@ -342,16 +342,16 @@ The first heuristic is frozen as `greedy_v1` (`ptcg_rl/heuristic_v1/`, `ptcg_rl/
 
 ### Improving against the first heuristic
 
-Goal set by the owner: raise the win rate against `greedy_v1`, one idea at a time, each idea coming from observed games. Every line is 400 games against `greedy_v1` on the same seeds, ± the 95 % margin; each line keeps the changes above it.
+Goal: raise the win rate against `greedy_v1`, one idea at a time, each idea coming from observed games. Every line is 400 games against `greedy_v1` on the same seeds, ± the 95 % margin; each line keeps the changes above it.
 
 | Change | Observation that led to it | Win % against `greedy_v1` |
 |---|---|---|
 | none (control) | — | 52.8 ± 4.9 |
 | Compare options at the end of the turn | 62 % of attacks came before the turn's energy attachment: an attack ends the turn, and was compared with positions whose turn wasn't over | 62.7 ± 4.7 |
 | Attached energy scores with the board (8 points per card) | Still 43 % of attacks before attaching, and turns ended holding energy: Φ valued an energy the same in hand and in play, although only one can be attached per turn | 78.8 ± 4.0 (2: 74.5, 4: 76.8, 16: 79.5) |
-| Promote a Pokémon with no retreat cost after a KO (section 3.1) | the owner's design | 79.0 ± 4.0 (no measurable effect, kept) |
+| Promote a Pokémon with no retreat cost after a KO (section 3.1) | the design | 79.0 ± 4.0 (no measurable effect, kept) |
 | Last-Pokémon risk: 20 Φ × chance that our only Pokémon is Knocked Out next turn | 15 of 42 losses were "no Pokémon left"; a Basic in hand counted as safety even after our turn | 83.8 ± 3.6 (5: 83.5) |
-| Turn plan, one action ahead (`plan_depth=1`, section 3) | the owner's design: an option is worth the turn it opens, e.g. a retreat is worth the attack after the next attachment | 86.5 ± 3.3 (depth 2: 87.5 ± 3.2) |
+| Turn plan, one action ahead (`plan_depth=1`, section 3) | the design: an option is worth the turn it opens, e.g. a retreat is worth the attack after the next attachment | 86.5 ± 3.3 (depth 2: 87.5 ± 3.2) |
 
 **How "compare options at the end of the turn" works.** An option that doesn't end the turn is worth its best ending: end the turn now, or attack now. On equal endings, the option with the best immediate Φ wins, so that a winning attack isn't delayed by a Transceiver.
 
@@ -402,7 +402,7 @@ The threat schedule already counts the opponent's attacks, but only as a number:
 
 **Result.** Against `greedy_v1`, 2000 games at `plan_depth=0`: **84.4 ± 1.6** against 82.1 ± 1.7 for the control, 2.02 prizes conceded per game instead of 2.23. Deck outs rise from 24 to 44: a turn without attack looks safer once their reply is seen, so the agent draws more while it waits.
 
-**With evolution bases and the plan.** Measured again after the owner's observations (next section):
+**With evolution bases and the plan.** Measured again after the observations of the next section:
 
 | Variant | Games | Win % | Prizes conceded | Turns | Deck outs | Time |
 |---|---|---|---|---|---|---|
@@ -413,50 +413,50 @@ The threat schedule already counts the opponent's attacks, but only as a number:
 
 The reply still helps the agent that doesn't plan, but the plan already finds what it brought: at depth 1 it concedes slightly fewer prizes, wins no more, plays longer games and decks out more often, for 20 % more time. It stays an option, off by default.
 
-### The owner's observations after a game (29/11/2026)
+### Observations after a game against the agent (29/11/2026)
 
-The owner played the agent of 20:14 (plan depth 1, no reply). The patterns were counted over 200 games against `greedy_v1` (a throwaway script), then fixed one by one.
+A game was played against the agent of 20:14 (plan depth 1, no reply). The patterns were counted over 200 games against `greedy_v1` (a throwaway script), then fixed one by one.
 
 | Observation | What the 200 games showed | Change | Result (2000 games, `plan_depth=0`) |
 |---|---|---|---|
 | Darkness Energy doesn't add 10 damage | The card data had it as a basic Energy without text | Special Energy: +10 per card to the Active for a Darkness attacker, Multi Energy turns Colorless next to it (docs/rulings.md) | new control: 83.2 ± 1.6 |
-| Giant Stump played without strictly improving the game | 24 of its 65 plays tied with another option on the end of turn, and won on the immediate tie-break | Giant Stump is played only if its end of turn beats every other option's (`stump_rule`) | 83.3 ± 1.6 without the rule: no measurable effect, kept as the owner's rule; ties drop to 0 |
+| Giant Stump played without strictly improving the game | 24 of its 65 plays tied with another option on the end of turn, and won on the immediate tie-break | Giant Stump is played only if its end of turn beats every other option's (`stump_rule`) | 83.3 ± 1.6 without the rule: no measurable effect, kept as a hand-written rule; ties drop to 0 |
 | Eevee kept in hand the whole game | Held with room on the Bench 5.6 turns per game; ≥ 5 turns in 126 games of 200 | **Evolution bases**: 4 points of board per Pokémon in play that an evolution left (in hand or unseen) could evolve. A Benched Eevee can evolve next turn, one in hand only the turn after; the attack schedule didn't see it while energy was the bottleneck | **86.9 ± 1.5** (8: 86.5, 16: 87.2); Eevee held 2.5 turns per game, ≥ 5 turns in 29 games; deck outs 13 → 6 |
 | Lickitung δ didn't attack while the opponent had no threat | Only 11 turns in 200 games ended with a payable attack, none by Lickitung δ | set aside for now: no position to reproduce it | — |
 | Two Absol ex benched without using Cursed Eyes | Benched 435 times, only 34 with nothing to move; 300 as a 2nd or later Absol ex | to do: the hand value of Absol ex should keep the power's value until it sets up a Knock Out | — |
 | Cursed Eyes moved damage onto a threat it can't Knock Out | — | to do: damage counts as progress by the attacks it saves before the Knock Out | — |
 
-### The owner's observations after a second game (30/11/2026)
+### Observations after a second game (30/11/2026)
 
-The owner played the server on port 1234, which runs `greedy_v1`, not the current agent. The patterns were counted over 200 games for both (a throwaway script), and fixed in the current agent only (`greedy_v1` stays the frozen opponent).
+The game was played on the server on port 1234, which runs `greedy_v1`, not the current agent. The patterns were counted over 200 games for both (a throwaway script), and fixed in the current agent only (`greedy_v1` stays the frozen opponent).
 
 | Observation | `greedy_v1` (200 games) | Current agent (200 games) | Change | Result (2000 games, `plan_depth=0`) |
 |---|---|---|---|---|
 | Considers a Benched Pokémon the main threat without the cost of promoting it | — | The threat schedule let a Benched attacker take over for free after the first turn, even with the Active still in front: the user's position (Absol ex Active without energy, Eevee with a Lightning on the Bench, Jolteon ex and an energy in hand) was worth exactly the same as Eevee Active | **Switch cost** (setting `switch_cost`): while the Active stands in front, a Benched attacker costs the energy its retreat lacks, taken from the energy supply. It is free once the Active has been Knocked Out, after attacking or by the opponent's expected attacks | **90.3 ± 1.3** against 86.9 ± 1.5 |
 | After a Knock Out, promoted Absol ex without energy instead of an Eevee with a Lightning Energy | 85 of 245 promotions chose a Pokémon without energy while another had some | 52 of 157 | the same switch cost | (same line) |
-| Benches every Absol ex at the start of the game | 56 Absol ex benched at setup | 56: the setup benched every Basic | Absol ex stays in hand at setup, unless the Active would be alone (`setup_absol`): Cursed Eyes has nothing to move then | 90.5 ± 1.3: no measurable effect, kept as the owner's rule |
+| Benches every Absol ex at the start of the game | 56 Absol ex benched at setup | 56: the setup benched every Basic | Absol ex stays in hand at setup, unless the Active would be alone (`setup_absol`): Cursed Eyes has nothing to move then | 90.5 ± 1.3: no measurable effect, kept as a hand-written rule |
 | (Second game's Absol ex, first game's proposal) | — | 243 of 368 Absol ex benched next to another one | **Cursed Eyes reserve**: board points for each Absol ex in hand, whose power is unused (`cursed_eyes_reserve`) | 6: 87.5 ± 1.4, 12: 87.3 ± 1.5: worse, rejected |
-| Doesn't attach an energy during its turn (major) | 1320 of 2384 turns where an attachment was possible ended without one | 331 of 1749; in 60 games, 88 of 533 not counting winning attacks, mostly late (turn ≥ 9). Attaching the only energy in hand costs ~18 hand points (the card and the "no energy in hand" penalty), and the schedule counts that energy as next turn's supply anyway: Φ sees no tempo in attaching now | **Attach every turn** (the owner's rule, `always_attach`): the turn doesn't end, by passing or attacking, while an energy card can be attached; the scores still choose which one and where. Exception from the owner: a single energy card in hand that would ready an attack on two different Pokémon may wait, to choose the attacker next turn. An attack that wins the game is never delayed | Against `greedy_v2`, both without the plan: control 48.8 ± 2.2; energy cards only 52.0 ± 2.2; **Castform and Voltorb included 53.2 ± 2.2** (the default). With the plan on both sides (1000 games): 50.8 ± 3.1 against 50.0 ± 3.1 without the rule, within the margin: the plan already attaches most of the time. Against `greedy_v1` without the plan: 90.5 ± 1.3, unchanged. Kept as the owner's rule |
-| (After the attach rule, 02/12/2026) Ends turns holding a playable Supporter | — | with the plan, 420 of 2382 turns end with a Supporter that could be played, not on a winning attack; mostly Professor Elm's Training Method (127 of 137 with an Evolution left in the deck) and Holon Mentor (54 of 55 with a Basic left), two thirds from turn 9. Φ sees a Supporter swapped for the card it fetches, about no gain, and nothing for the turn's Supporter play going unused | **Play a Supporter every turn** (the owner's rule, `always_supporter=1`): the turn doesn't end while a Supporter can be played; with none to play and none played this turn, Holon Transceiver is played first to fetch one. The scores choose which. An attack that wins the game is kept | Without the plan on both sides (2000 games): 54.2 ± 2.2 against 53.2; with the plan (1000 games): 49.7 ± 3.1 against 50.8. No measurable effect, and 10 deck-outs in 2000 games without the plan: kept as an option, off by default |
+| Doesn't attach an energy during its turn (major) | 1320 of 2384 turns where an attachment was possible ended without one | 331 of 1749; in 60 games, 88 of 533 not counting winning attacks, mostly late (turn ≥ 9). Attaching the only energy in hand costs ~18 hand points (the card and the "no energy in hand" penalty), and the schedule counts that energy as next turn's supply anyway: Φ sees no tempo in attaching now | **Attach every turn** (a hand-written rule, `always_attach`): the turn doesn't end, by passing or attacking, while an energy card can be attached; the scores still choose which one and where. Exception: a single energy card in hand that would ready an attack on two different Pokémon may wait, to choose the attacker next turn. An attack that wins the game is never delayed | Against `greedy_v2`, both without the plan: control 48.8 ± 2.2; energy cards only 52.0 ± 2.2; **Castform and Voltorb included 53.2 ± 2.2** (the default). With the plan on both sides (1000 games): 50.8 ± 3.1 against 50.0 ± 3.1 without the rule, within the margin: the plan already attaches most of the time. Against `greedy_v1` without the plan: 90.5 ± 1.3, unchanged. Kept as a hand-written rule |
+| (After the attach rule, 02/12/2026) Ends turns holding a playable Supporter | — | with the plan, 420 of 2382 turns end with a Supporter that could be played, not on a winning attack; mostly Professor Elm's Training Method (127 of 137 with an Evolution left in the deck) and Holon Mentor (54 of 55 with a Basic left), two thirds from turn 9. Φ sees a Supporter swapped for the card it fetches, about no gain, and nothing for the turn's Supporter play going unused | **Play a Supporter every turn** (a hand-written rule, `always_supporter=1`): the turn doesn't end while a Supporter can be played; with none to play and none played this turn, Holon Transceiver is played first to fetch one. The scores choose which. An attack that wins the game is kept | Without the plan on both sides (2000 games): 54.2 ± 2.2 against 53.2; with the plan (1000 games): 49.7 ± 3.1 against 50.8. No measurable effect, and 10 deck-outs in 2000 games without the plan: kept as an option, off by default |
 | Benches Holon's Castform when the Bench is full, without Giant Stump in hand | 20 Castform benched, 11 filling the Bench, 10 of them without Giant Stump | never benched as a Pokémon | none needed | — |
 
 ### A second reference opponent: `greedy_v2` (30/11/2026)
 
-At 90 % against `greedy_v1`, most of the games left are probably decided by the cards drawn: a real improvement moves the win rate by a point or two, within the margin. The owner chose to freeze the current default as `greedy_v2` (`ptcg_rl/heuristic_v2/`, `ptcg_rl/agents/greedy_v2.py`, the agent of commit 915929e, plan depth 1) and to measure the next changes against it. Close to 50 %, the same improvement moves the win rate more, and the opponent no longer makes the mistakes fixed above. `greedy_v1` stays as a second check (`OPPONENT=greedy_v1`), so that a change that only helps against `greedy_v2` shows. A copy check scores 289 decisions of six games identically with both agents.
+At 90 % against `greedy_v1`, most of the games left are probably decided by the cards drawn: a real improvement moves the win rate by a point or two, within the margin. We chose to freeze the current default as `greedy_v2` (`ptcg_rl/heuristic_v2/`, `ptcg_rl/agents/greedy_v2.py`, the agent of commit 915929e, plan depth 1) and to measure the next changes against it. Close to 50 %, the same improvement moves the win rate more, and the opponent no longer makes the mistakes fixed above. `greedy_v1` stays as a second check (`OPPONENT=greedy_v1`), so that a change that only helps against `greedy_v2` shows. A copy check scores 289 decisions of six games identically with both agents.
 
 Ideas are still compared without the plan, on both sides (`OPPONENT=greedy_v2:plan_depth=0`, our variant at `plan_depth=0`), then confirmed with it.
 
-### The owner's observations after a third game (02/12/2026)
+### Observations after a third game (02/12/2026)
 
-The owner played `greedy:always_supporter=1` with the plan. Measured as above: against `greedy_v2`, both sides without the plan (2000 games, control 53.2 ± 2.2), then with the plan (1000 games, control 50.8 ± 3.1).
+The third game was played against `greedy:always_supporter=1` with the plan. Measured as above: against `greedy_v2`, both sides without the plan (2000 games, control 53.2 ± 2.2), then with the plan (1000 games, control 50.8 ± 3.1).
 
 | Observation | Cause | Change | Result |
 |---|---|---|---|
 | Super Scoop Up on Jolteon ★ to replay Yellow Ray, and Cursed Eyes moving 1 or 2 counters, without setting up a Knock Out, waste the card or the power. Cursed Eyes moving counters off a Pokémon Knocked Out this turn anyway is brilliant | Prize progress counts every damage counter (section 2.1): 10 damage on each Active is worth a little, whatever the Knock Out it leads to | **Progress by attacks saved** (`progress=attacks`): damage counts only when it saves an attack before the Knock Out, attacks sized on the opposing Pokémon in play (`incoming_damage` with 3 energy). 30 damage on a 100-HP Pokémon facing attacks of 60 is no progress, 50 damage saves one attack | Without the plan: **40.1 ± 2.1**; with the plan: **33.0 ± 2.9**; prizes taken fall (3.66 and 3.35 against about 4). Much worse, rejected: applied to the whole evaluation, it also stops valuing the chip damage of attacks and of the opponent's attacks, which the plan relies on. Kept as an option, off by default |
-| Absol ex and Jolteon ★ benched early, their power wasted, when they should wait until the power is useful, an energy goes on them to attack, we risk running out of Pokémon, or to sacrifice or flee | Counted over 400 games without the plan: 102 of 786 Absol ex and 14 of 160 Jolteon ★ benched from the hand with their power doing nothing. Nothing values a power kept for later | **Hold Poké-Powers** (the owner's rule, `hold_powers`): benching Absol ex or Jolteon ★ scores below ending the turn unless the power raises the end-of-turn value, it becomes the planned attacker or this turn's energy goes on it, or our Active is alone in play (the last also covers sacrifice and retreat). Only the bench option is pushed down; the plan behind other options may still bench them | Wasted benches: 44 of 752 Absol ex, 4 of 141 Jolteon ★. Without the plan: 52.5 ± 2.2; with the plan: **52.0 ± 3.1** against 50.8. Within the margin both ways; kept as the owner's rule, on by default (more logical, a little better with the plan) |
+| Absol ex and Jolteon ★ benched early, their power wasted, when they should wait until the power is useful, an energy goes on them to attack, we risk running out of Pokémon, or to sacrifice or flee | Counted over 400 games without the plan: 102 of 786 Absol ex and 14 of 160 Jolteon ★ benched from the hand with their power doing nothing. Nothing values a power kept for later | **Hold Poké-Powers** (a hand-written rule, `hold_powers`): benching Absol ex or Jolteon ★ scores below ending the turn unless the power raises the end-of-turn value, it becomes the planned attacker or this turn's energy goes on it, or our Active is alone in play (the last also covers sacrifice and retreat). Only the bench option is pushed down; the plan behind other options may still bench them | Wasted benches: 44 of 752 Absol ex, 4 of 141 Jolteon ★. Without the plan: 52.5 ± 2.2; with the plan: **52.0 ± 3.1** against 50.8. Within the margin both ways; kept as a hand-written rule, on by default (more logical, a little better with the plan) |
 | Discards Jolteon ex to Holon Mentor, then fetches Eevee | 400 games without the plan: 48 of 514 Mentor discards threw away the Evolution of the Basic fetched next. The discard was chosen before the search, and after Mentor the hand is so small that every discard scored the same (below `points_floor`): the first card listed won | **Judge the discard after the search** (`mentor_discard=after_search`): each card in hand is discarded, the best search run, and the result evaluated, in the forward model and in the live discard choice | 38 of 518: the tie is gone, but Jolteon ex is still worth a flat 5 in hand next to Eevee, so it goes before Super Scoop Up (6) or the last Supporter access. Without the plan: 53.3 ± 2.2; with the plan: 50.5 ± 3.1. No measurable effect: kept as an option, off by default. The real fix would value an Evolution more with its Basic in hand or in play |
 | Eevees prepared for Jolteon ex, not for Vaporeon ex, whose Swirl wrecks the opponent's hand; Espeon ex mostly bad in the mirror. Is the opponent's hand valued? | 200 games with the plan: Swirl used 67 times of 70 Vaporeon ex played (opponent at 6.9 cards on average, skipped only at 4 or 5). Vaporeon ex evolved on 41 of 84 possible turns, against 138 of 161 for Jolteon ex: in 24 of the 43 held, that Eevee became another Eeveelution, mostly Jolteon ex, the deck's attacker, and Vaporeon ex only gets Water from Multi Energy and Holon's Castform. Eevees left unprepared: 18 % of the turns for Vaporeon ex, 14 % for Jolteon ex. Espeon ex evolved 19 of 109 times, Devo Flash always skipped. The opponent's hand is in Φ, with the same 0.1 weight as ours | **A heavier hand weight**: `hand` (both hands), or a separate weight on the opponent's hand (`opponent_hand`, branch `worktree-agent-a53b4bb410c781abe`, commit fbbd697, not merged) | Without the plan: `hand=0.2` 46.9, `hand=0.3` 45.9 (clearly worse: our own drawing counts more too); `opponent_hand=0.2` 52.8, `opponent_hand=0.3` 52.6; with the plan, `opponent_hand=0.3` 48.2 ± 3.1. At 0.3, Vaporeon ex evolves 97 times instead of 70 and Swirl is used 95 times instead of 67, but it wins no more. Rejected: the hand weight stays 0.1 |
-| (Follow-up of the Super Scoop Up and Cursed Eyes row) | — | **The attacks-saved test on powers only** (`power_progress=attacks`): a use of Cursed Eyes or Yellow Ray is kept only if it raises the end-of-turn value computed with progress by attacks saved; otherwise it scores like not using the power. Counters taken off a Pokémon our attack Knocks Out this turn anyway are free (the attack must still take the same prizes). The plan uses the same filter, so Super Scoop Up is no longer valued for a replay that doesn't pass. Attacks keep counting every counter | 400 games without the plan: Yellow Ray 137 → 96, followed by a Knock Out 56 % → 70 %; Cursed Eyes 707 → 579, 67 % → 74 %; Absol ex replayed the turn it was scooped up 53 → 29. Without the plan: 53.8 ± 2.2 against 52.5; with the plan: **54.8 ± 3.1** against 52.0. Within the margin, above both controls: **on by default** (the owner's logic) |
+| (Follow-up of the Super Scoop Up and Cursed Eyes row) | — | **The attacks-saved test on powers only** (`power_progress=attacks`): a use of Cursed Eyes or Yellow Ray is kept only if it raises the end-of-turn value computed with progress by attacks saved; otherwise it scores like not using the power. Counters taken off a Pokémon our attack Knocks Out this turn anyway are free (the attack must still take the same prizes). The plan uses the same filter, so Super Scoop Up is no longer valued for a replay that doesn't pass. Attacks keep counting every counter | 400 games without the plan: Yellow Ray 137 → 96, followed by a Knock Out 56 % → 70 %; Cursed Eyes 707 → 579, 67 % → 74 %; Absol ex replayed the turn it was scooped up 53 → 29. Without the plan: 53.8 ± 2.2 against 52.5; with the plan: **54.8 ± 3.1** against 52.0. Within the margin, above both controls: **on by default** |
 | (Follow-up of the Holon Mentor row) | Jolteon ex is worth a flat 5 in hand even next to Eevee | **Evolution next to its Basic** (`evolution_pair`, points): an Evolution in hand is worth 6 more when a Pokémon it evolves from is in hand or in play; one bonus per Evolution card, copy discount applied | Evolution discarded, then its Basic fetched, in 400 games: control 48, `after_search` 37, pair 6 alone 43, **both 12**. Without the plan: pair 3 alone 53.6, both with 3 52.8, **both with 6 53.9** against 52.5; with the plan, both with 6: **55.0 ± 3.1** against 52.0. **On by default, with `mentor_discard=after_search`**. Eevees left unbenched next to an Eeveelution in hand stay at 14–15 % of turns: the bonus is the same with Eevee in hand or in play |
 | Too many Absol ex on the Bench are targets for Rayquaza ex and Psychic Pulse | Special Circuit (Rayquaza ex δ) does 50 to a Pokémon with a Poké-Power, anywhere; Psychic Pulse (Absol ex) 10 to each damaged Benched Pokémon. 400 games without the plan: 39 Absol ex Knocked Out on our Bench, 74 prizes (0.19 per game, under 5 % of the prizes conceded), 16 of them with 2+ Absol ex benched; the same for `greedy_v2`, and with the plan. Φ counts the first benched Absol ex as a target, not a second one: the threat keeps the best target | None: a rule against a second benched Absol ex would save at most ~0.08 prizes per game, below what a sweep detects | — |
 | (Follow-up of the hand row) The opponent who played no Supporter last turn: rule 4 of section 2 | During our turn, their unknown cards were assumed not to be Supporters (or energy) after a turn without one, including the 4 cards drawn from Swirl. The rule itself wasn't implemented | **Fix:** the inference covers only the cards held at the end of their turn (`unknown_cards_drawn_since_their_turn`), on by default: 7 of 200 games change, through the tie-break only; controls unchanged (52.5, 52.0). **Rule 4** (`swirl_rule=1`): Swirl declined when they played no Supporter last turn, none is known in their hand, and they drew nothing since | 52.1 ± 2.2 without the plan, 51.4 ± 3.1 with it. Of the opponents swirled after a turn without a Supporter, 14 of 23 held one anyway. Off by default. Not fixed yet: Swirl drops their known hand cards from the unseen pool instead of shuffling them back |
@@ -472,7 +472,7 @@ The values still marked *(proposal)* above:
 
 They will be settled by the curves of section 6 rather than by hand.
 
-Settled with the owner (29/11/2026):
+Settled on 29/11/2026:
 - **Deck out.** A penalty under 6 cards rather than a component, since games of this matchup end on prizes.
 - **Rayquaza.** The condition above.
 - **Super Scoop Up.** Continuous in the damage, since a damaged ex can matter late in the game too.

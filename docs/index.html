@@ -158,6 +158,32 @@
   td.done { color: var(--green); font-weight: 600; } td.todo { color: var(--accent); font-weight: 600; }
   .formula { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin: 16px 0; overflow-x: auto; text-align: center; }
   ul { padding-left: 22px; } li { margin: 4px 0; }
+
+  /* engineer dropdowns */
+  :not(pre) > code { overflow-wrap: anywhere; }
+  details.deep { margin: 18px 0; background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--blue); border-radius: 10px; }
+  details.deep > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 15px; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+  details.deep > summary::-webkit-details-marker { display: none; }
+  details.deep > summary::before { content: "▸"; color: var(--blue); display: inline-block; transition: transform .15s; }
+  details.deep[open] > summary::before { transform: rotate(90deg); }
+  details.deep > summary .kind { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--blue); background: var(--blue-soft); border-radius: 999px; padding: 1px 8px; }
+  details.deep > .body { padding: 2px 16px 14px; border-top: 1px solid var(--border); font-size: 15px; }
+  details.deep pre { background: var(--bg); }
+  details.deep h4 { margin: 18px 0 4px; font-size: 15px; }
+  .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 12px 0; }
+  .way { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--bg); font-size: 14.5px; }
+  .way b { display: block; margin-bottom: 4px; }
+  .way.chosen { border-color: var(--green); background: var(--green-soft); }
+  .way.chosen b::after { content: " · chosen"; color: var(--green); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+  .uml-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 14px 0; }
+  .uml { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .uml h5 { margin: 0; padding: 6px 10px; background: var(--blue-soft); color: var(--blue); font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace; display: flex; justify-content: space-between; gap: 8px; }
+  .uml h5 small { font-weight: 400; color: var(--muted); }
+  .uml ul { list-style: none; margin: 0; padding: 6px 10px 8px; }
+  .uml li { margin: 0; }
+  .uml .cm { color: var(--muted); }
+  .rels { font-size: 14px; color: var(--muted); margin: 6px 0 12px; }
+  .rels code { font-size: 13px; }
 </style>
 </head>
 <body>
@@ -190,7 +216,7 @@
       <tr><td><b>1 · Engine</b></td><td>The rules and every card effect of the deck, as a program that asks questions and takes answers.</td><td class="done">done</td></tr>
       <tr><td><b>2 · Random agent</b></td><td>The interface every player implements, matches between agents, statistics.</td><td class="done">done</td></tr>
       <tr><td><b>3 · Browser</b></td><td>Play against an agent, undo, export a game to a test.</td><td class="done">done</td></tr>
-      <tr><td><b>4 · Heuristic</b></td><td>A hand-written agent designed with the owner: the benchmark, the fixed opponent and the first teacher of the next phase.</td><td class="done">done</td></tr>
+      <tr><td><b>4 · Heuristic</b></td><td>A hand-written agent: the benchmark, the fixed opponent and the first teacher of the next phase.</td><td class="done">done</td></tr>
       <tr><td><b>5 · Reinforcement learning</b></td><td>An agent trained in self-play, to beat the heuristic over 60 % of 10,000 games.</td><td class="todo">next</td></tr>
     </table>
   </div>
@@ -208,7 +234,7 @@ uv run python scripts/play.py --agent greedy</code></pre>
     <div class="card"><span class="icon">↩️</span><h4>Undo</h4><p>U takes back your last decision. "Show hidden cards" reveals both hands, the decks and the prizes.</p></div>
     <div class="card"><span class="icon">📤</span><h4>Export</h4><p>The game as JSON, and a unit-test skeleton that replays it: a rules bug becomes a test in a minute.</p></div>
   </div>
-  <div class="callout"><p>Most improvements of the heuristic started here: the owner played a game, noted what looked wrong, and each note became an experiment (section 8).</p></div>
+  <div class="callout"><p>Most improvements of the heuristic started here: a person played a game against it, noted what looked wrong, and each note became an experiment (section 8).</p></div>
 </section>
 
 <section id="engine">
@@ -233,6 +259,212 @@ print(game.winner, game.end_reason)</code></pre>
       <li>End turn</li>
     </ol>
   </div>
+
+  <details class="deep">
+    <summary><span class="kind">Objects</span>What the key Python objects look like</summary>
+    <div class="body">
+      <p>Four layers, from the printed card to the question being asked. Every class is a dataclass, and there is no inheritance anywhere in the engine: cards differ by data and by registered functions (next dropdowns), not by subclass.</p>
+      <div class="uml-grid">
+        <div class="uml"><h5>CardDef <small>frozen · data/cards.json</small></h5><ul>
+          <li>name, supertype, subtypes: frozenset</li>
+          <li>hp, type, evolves_from</li>
+          <li>attacks: tuple[AttackDef]</li>
+          <li>power, body <span class="cm"># Poké-Power / Body name</span></li>
+          <li>weakness, resistance, retreat</li>
+          <li class="cm"># cached_property:</li>
+          <li>is_basic_pokemon, stage, is_ex…</li></ul></div>
+        <div class="uml"><h5>Card <small>eq=False</small></h5><ul>
+          <li>uid: int <span class="cm"># unique in the game</span></li>
+          <li>definition: CardDef</li>
+          <li>owner: int</li>
+          <li>name: str <span class="cm"># copy, read the most</span></li>
+          <li>shown: bool <span class="cm"># opponent saw it enter the hand</span></li></ul></div>
+        <div class="uml"><h5>PokemonSlot <small>a Pokémon in play</small></h5><ul>
+          <li>stack: list[Card] <span class="cm"># [Basic, Stage 1…]; top = current</span></li>
+          <li>energies: list[Card]</li>
+          <li>damage: int <span class="cm"># HP, multiple of 10</span></li>
+          <li>turn_played, turn_evolved</li>
+          <li>rotation: "asleep" | "confused" | "paralyzed" | None</li>
+          <li>poisoned, burned: bool</li>
+          <li>protected_turn <span class="cm"># Agility</span></li></ul></div>
+        <div class="uml"><h5>PlayerState</h5><ul>
+          <li>deck, hand, prizes, discard: list[Card] <span class="cm"># deck[-1] = top</span></li>
+          <li>active: PokemonSlot | None</li>
+          <li>bench: list[PokemonSlot]</li>
+          <li>supporter_zone: list[Card]</li>
+          <li>energy_attached, supporter_played, retreated… <span class="cm"># once per turn</span></li>
+          <li>has_searched_deck: bool</li></ul></div>
+        <div class="uml"><h5>Game</h5><ul>
+          <li>players: [PlayerState, PlayerState]</li>
+          <li>rng: random.Random(seed) <span class="cm"># the only randomness</span></li>
+          <li>turn, current, phase, stadium</li>
+          <li>limbo: list[Card] <span class="cm"># cards resolving</span></li>
+          <li>history: list[int] <span class="cm"># every answer</span></li>
+          <li>pending: Decision | None</li>
+          <li>step(index), clone()</li></ul></div>
+        <div class="uml"><h5>Decision → Option</h5><ul>
+          <li>player, kind, prompt</li>
+          <li>options: tuple[Option]</li>
+          <li>source <span class="cm"># the effect asking</span></li>
+          <li>subject <span class="cm"># (owner, position) it is about</span></li>
+          <li class="cm"># Option:</li>
+          <li>kind, label, card, target</li>
+          <li>value <span class="cm"># engine-only payload</span></li></ul></div>
+      </div>
+      <p class="rels"><code>Game</code> has 2 <code>PlayerState</code>s; each has up to 6 <code>PokemonSlot</code>s (Active + Bench); a slot holds <code>Card</code>s in its stack and energies; every <code>Card</code> points to one shared <code>CardDef</code> per name. <code>Game.pending</code> is the one <code>Decision</code> waiting.</p>
+      <h4>Choices worth noticing</h4>
+      <ul>
+        <li><b><code>Card</code> compares by identity</b> (<code>eq=False</code>). Two Eevee in a hand are two objects, and <code>hand.remove(card)</code> removes that very card, never its twin. The invariant checks count cards by <code>uid</code>.</li>
+        <li><b>One field for three conditions.</b> Asleep, Confused and Paralyzed exclude each other because each one turns the physical card. A single <code>rotation</code> field makes "asleep and paralyzed" impossible to represent. Poison and Burn are markers placed next to the card, so they are booleans that combine freely.</li>
+        <li><b><code>Option</code> is read-only but not frozen.</b> A frozen dataclass sets each field through <code>object.__setattr__</code> in its <code>__init__</code>, about three times slower, and the engine builds several options per decision. <code>unsafe_hash=True</code> gives it the same equality and hashing as if it were frozen.</li>
+        <li><b><code>Option.value</code> carries the engine's own object</b> (the target <code>PokemonSlot</code>, or the <code>(CardDef, AttackDef)</code> pair of an attack), so <code>step</code> never searches again. <code>observe</code> drops it: an agent only gets names and positions.</li>
+        <li><b><code>slots=True</code> everywhere,</b> and <code>CardDef</code> flags as <code>cached_property</code> on a frozen class: computed once per card definition, then read in the innermost loops.</li>
+      </ul>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Design choice</span>The engine is one generator: who calls whom</summary>
+    <div class="body">
+      <p>There are two usual ways to connect a game engine to its players.</p>
+      <div class="ways">
+        <div class="way"><b>Callbacks</b>The engine calls <code>agent.choose(observation)</code> whenever it needs an answer. Simple, but the engine owns the call stack. A browser waiting for a click, or a network that wants to answer 64 games in one batch, can't fit: each would have to block the engine.</div>
+        <div class="way chosen"><b>Inverted control</b>The engine stops and hands back the question. The caller answers whenever it likes, with <code>game.step(index)</code>. Nobody waits inside the engine.</div>
+      </div>
+      <p>Writing rules as an explicit state machine ("we are in Holon Mentor, step 2 of 3") would give inverted control, at the price of unreadable rules. A Python <b>generator</b> gives it for free: the rules read top to bottom as ordinary code, and each <code>yield</code> is a question. The answer comes back as the value of the <code>yield</code>:</p>
+<pre><code>def ask(self, player, kind, options, prompt="", *, source=None, subject=None):
+    choice = yield Decision(player, kind, prompt, tuple(options), source, subject)
+    return choice                         # the Option the player picked
+
+def _advance(self, answer):
+    try:
+        while True:
+            decision = self._generator.send(answer)
+            if self.auto_resolve and len(decision.options) == 1:
+                answer = decision.options[0]  # a question with one answer isn't asked
+                continue
+            self.pending = decision
+            return
+    except StopIteration:
+        self.pending = None</code></pre>
+      <p>Questions nest. A card effect asks with <code>yield from game.choose_slot(...)</code>, and the question travels up through <code>_take_turn</code>, <code>_turn_loop</code> and <code>_until_game_over</code> without any of them knowing about it. The game can end anywhere (a deck out inside a draw, a Knock Out inside an attack) by raising <code>GameOver</code>, caught in one place.</p>
+      <p>The main action dispatches on the option's kind: <code>yield from getattr(self, f"_do_{option.kind}")(player, option)</code> runs <code>_do_attach</code>, <code>_do_evolve</code>, <code>_do_retreat</code>… A new kind of main action is one option builder and one handler.</p>
+      <h4>What it buys, what it costs</h4>
+      <ul>
+        <li><b>Every controller fits the same loop:</b> random, greedy, the browser (the web session keeps a <code>Game</code> between two HTTP requests), and <code>GameBatch</code> in the RL code, which keeps 64 games paused at their decisions and answers them all with one pass of the network.</li>
+        <li><b><code>history</code> is the full record.</b> Undo replays all answers but the last; "export as a test" writes the seed and the history.</li>
+        <li><b>The cost: a running generator can't be copied</b> (or pickled). So <code>clone()</code> rebuilds the game from its seed and replays every answer. Always correct and three lines long, but its cost grows with the length of the game. That is the main obstacle to tree search (see <a href="ppo.html#compare">AlphaZero</a> in the RL page), and why the heuristic has its own light model of a position (section 5).</li>
+      </ul>
+<pre><code>def clone(self) -> "Game":
+    copy = Game(self.decks, self.seed, auto_resolve=self.auto_resolve, keep_log=False, max_turns=self.max_turns)
+    for index in self.history:
+        copy.step(index)
+    return copy</code></pre>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Pattern</span>Card effects: a registry of small functions, with examples</summary>
+    <div class="body">
+      <div class="ways">
+        <div class="way"><b>A class per card</b><code>class JolteonEx(Pokemon)</code> overriding <code>on_evolve</code>, <code>attack</code>… Familiar, but most of the 60 cards would be empty classes, and every rule would go through method calls on card objects.</div>
+        <div class="way chosen"><b>A registry keyed by name</b>The common rules live in <code>Game</code>. Each exception is a function registered under the card's name by a decorator, and the core looks it up at four fixed moments. No entry means printed behaviour.</div>
+      </div>
+<pre><code># engine/registry.py
+ATTACKS: dict[tuple[str, str], Callable] = {}   # (pokemon, attack) -> fn(ctx)
+ON_BENCH_FROM_HAND: dict[str, Callable] = {}    # pokemon -> fn(game, player, slot)
+ON_EVOLVE_FROM_HAND: dict[str, Callable] = {}   # pokemon -> fn(game, player, slot)
+TRAINERS: dict[str, TrainerEffect] = {}         # name -> (playable, play)
+
+def attack(pokemon, attack_name):
+    def register(effect):
+        ATTACKS[(pokemon, attack_name)] = effect
+        return effect
+    return register</code></pre>
+      <p>Importing <code>ptcg_rl.engine</code> imports <code>engine/cards/</code>, whose decorators fill the tables. Rear Kick or Hydrosplash need no entry: <code>_do_attack</code> just deals the printed damage. Four effects of increasing complexity:</p>
+
+      <h4>1 · Damage that depends on the board: a plain function</h4>
+<pre><code>@attack("Jolteon ex", "Second Bite")
+def second_bite(ctx):
+    ctx.damage(ctx.defender, 20 + 10 * ctx.defender.counters)</code></pre>
+      <p>The effect only says the amount. <code>ctx.damage</code> (an <code>AttackContext</code> method) applies the Darkness Energy bonus, Weakness and Resistance (Active only), and Agility's protection.</p>
+
+      <h4>2 · An attack that asks a question: a generator</h4>
+<pre><code>@attack("Jolteon ex", "Thunder Blast")
+def thunder_blast(ctx):
+    ctx.damage(ctx.defender, 70)
+    attacker = ctx.attacker
+    lightning = [e for e in attacker.energies if provides_type(e, attacker, "L")]
+    if lightning:
+        yield from ctx.game.discard_attached_energy(
+            ctx.player, attacker, lightning,
+            "Thunder Blast: discard a Lightning Energy", source="Thunder Blast")</code></pre>
+      <p>Effects may be either kind of function. The core calls them through <code>_run_effect</code>, which delegates with <code>yield from</code> when the call returned a generator and simply returns otherwise. Note <code>provides_type</code>: Multi Energy and Holon's Castform also count as Lightning.</p>
+
+      <h4>3 · A Poké-Power with two questions: Cursed Eyes</h4>
+<pre><code>@on_bench_from_hand("Absol ex")
+def cursed_eyes(game, player, slot):
+    opponent = game.opponent(player)
+    damaged = [p for p in opponent.in_play() if p.damage > 0]
+    if not damaged or len(opponent.in_play()) &lt; 2:
+        return                                   # nothing to move: not even asked
+    source = yield from game.choose_slot(
+        player.index, damaged, "Cursed Eyes: move damage counters from",
+        allow_none=True, none_label="Don't use Cursed Eyes", kind="use_power", source="Cursed Eyes")
+    if source is None:
+        return
+    destination = yield from game.choose_slot(
+        player.index, [p for p in opponent.in_play() if p is not source],
+        "Cursed Eyes: move them to", source="Cursed Eyes", subject=game.position(source))
+    moved = min(3, source.counters)              # fewer than 3: move them all (compendium)
+    source.damage -= 10 * moved
+    destination.damage += 10 * moved</code></pre>
+      <p>The second question carries <code>subject</code>: without it, an agent that sees only "move them to" can't tell where the counters come from. Greedy remembered its first answer, but a network has no memory between decisions, so the question itself must say it.</p>
+
+      <h4>4 · A Trainer with a precondition: Holon Mentor</h4>
+<pre><code>@trainer("Holon Mentor", playable=_has_another_card)    # needs a card to discard
+def holon_mentor(game, player, card):
+    yield from game.discard_from_hand(player, "Holon Mentor: discard a card", source="Holon Mentor")
+    found = yield from game.search_deck(
+        player, lambda c: c.definition.is_basic_pokemon and c.definition.hp &lt;= 100, 3,
+        "Holon Mentor: choose a Basic Pokémon (100 HP or less)", source="Holon Mentor")
+    game.add_to_hand(player, found)                     # shown=True: the opponent saw them</code></pre>
+      <p><code>playable</code> is checked while the card is still in hand, so "Play Holon Mentor" is never offered when it couldn't resolve. <code>search_deck</code> asks one card at a time with a "Stop searching" option, sets <code>has_searched_deck</code> and shuffles.</p>
+
+      <h4>Where the pattern stops</h4>
+      <p>A hook fires at a moment; a Poké-Body is always on. The Bodies that change the rules continuously (Rage Aura and Star Light lower attack costs, Versatile lets Mew ex use every attack in play) are not events, so they live in the core, in <code>Game.attack_cost</code> and <code>Game.available_attacks</code>.</p>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Code</span>Paying an energy cost is a small matching problem</summary>
+    <div class="body">
+      <p>"Can this Pokémon pay <code>[L, C, C]</code>?" is not a count by type. Each attached card provides <b>units</b>, and a unit is the set of types it can pay for:</p>
+      <ul>
+        <li>basic Lightning Energy: one unit <code>{L}</code>;</li>
+        <li>Multi Energy: one unit of every type, but only <code>{C}</code> when another Special Energy is attached (two Multi cancel each other);</li>
+        <li>Holon's Castform attached as energy: two units of every type; Holon's Voltorb: one <code>{C}</code>.</li>
+      </ul>
+      <p>Paying a cost means giving each typed symbol its own unit, then checking that enough units remain for the Colorless ones. Assigning greedily can fail: with Multi and Lightning attached and a cost of <code>[L, P]</code>, spending Multi on <code>L</code> leaves nothing for <code>P</code>. It is a bipartite matching; costs have at most four symbols, so backtracking is instant:</p>
+<pre><code>def can_pay(available: list[frozenset[str]], cost) -> bool:
+    if len(available) &lt; len(cost):      # the usual reason: check it first
+        return False
+    typed_cost = sorted(code for code in cost if code != "C")
+    colorless_count = len(cost) - len(typed_cost)
+
+    def assign(cost_index, used: frozenset[int]) -> bool:
+        if cost_index == len(typed_cost):
+            return len(available) - len(used) >= colorless_count
+        for unit_index, unit in enumerate(available):
+            if unit_index not in used and typed_cost[cost_index] in unit:
+                if assign(cost_index + 1, used | {unit_index}):
+                    return True
+        return False
+
+    return assign(0, frozenset())</code></pre>
+    </div>
+  </details>
+
   <h3>What a player sees</h3>
   <p><code>observe(game, player)</code> is a plain dictionary: your hand, both boards, discard piles, and what a careful player knows without seeing it:</p>
   <ul class="checks">
@@ -241,6 +473,24 @@ print(game.winner, game.end_reason)</code></pre>
     <li>the cards each side has that you cannot locate (<code>unseen_cards</code>, as <code>{name: count}</code>, never a list, which would leak the deck order);</li>
     <li>your prizes, once you have looked through your deck (<code>prize_cards</code>).</li>
   </ul>
+  <details class="deep">
+    <summary><span class="kind">Code</span>How hidden information stays hidden</summary>
+    <div class="body">
+      <p>The engine knows everything; <code>observe</code> is the only door out of it, and agents only ever receive its result. Each item below closes one leak.</p>
+      <ul>
+        <li><b>A card remembers whether it was seen.</b> <code>Game.add_to_hand</code> (searches, Devo Flash, the Energy Castform sends back) sets <code>card.shown = True</code>; drawing and taking a prize set it to <code>False</code>. The opponent's shown cards become <code>known_hand</code>; the others are mixed into <code>unseen_cards</code> with their deck and prizes: you know they exist, not where they are.</li>
+        <li><b>Counts, never lists.</b> <code>unseen_cards</code> is <code>{name: count}</code>. A list in zone order would hand out the order of the deck.</li>
+        <li><b>Deductions are given, not left to each agent.</b> Once you have searched your deck you know its contents, hence your prizes by subtraction. The engine tracks <code>has_searched_deck</code> and fills <code>prize_cards</code>, so every agent gets the same deduction.</li>
+        <li><b>Face-down setup.</b> During setup the opponent's Active and Bench are <code>None</code> and <code>[]</code>.</li>
+        <li><b>No engine objects.</b> The decision view keeps each option's kind, label, card, target and a few structured fields (the attack's name, the count, the zone a card comes from); <code>Option.value</code> stays inside.</li>
+      </ul>
+<pre><code>theirs.update(
+    known_hand=[card.name for card in opponent.hand if card.shown],
+    unseen_cards=_name_counts([*(card for card in opponent.hand if not card.shown),
+                               *opponent.deck, *opponent.prizes]),
+)</code></pre>
+    </div>
+  </details>
   <h3>Seeds and replays</h3>
   <p>A game depends only on its seed and its answers. <code>game.history</code> is the list of answers, <code>Game.clone()</code> replays it, and the logs come back on demand:</p>
 <pre><code>uv run python scripts/simulate.py --show 42                 # the log of the game on seed 42
@@ -249,6 +499,18 @@ uv run python scripts/simulate.py --agents greedy random --games 400</code></pre
   <p>The rulings applied are listed in <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rulings.md">rulings.md</a>, with their sources. Unit tests cover the cards one by one, and a fuzzer plays random games, checking invariants (60 cards, Bench size, damage…) before every decision:</p>
 <pre><code>uv run pytest
 uv run python scripts/fuzz.py --games 100000 --workers 8</code></pre>
+  <details class="deep">
+    <summary><span class="kind">Code</span>Checking invariants before every decision, cheaply</summary>
+    <div class="body">
+      <p>The fuzzer calls <code>check_invariants(game)</code> before every decision of every game, so the check must cost little. The card count is done with sets of <code>uid</code>s: one pass builds every zone of a player (deck, hand, prizes, discard, Supporter zone, cards in play, limbo, their Stadium), then three set comparisons say whether a card is missing, duplicated or owned by the other player. The slow card-by-card loop only runs after a failure, to name the faulty card in the error.</p>
+<pre><code>total = sum(map(len, zones.values()))
+uids = {card.uid for cards in zones.values() for card in cards}
+owners = {card.owner for cards in zones.values() for card in cards}
+if len(uids) != total or not uids.isdisjoint(seen_uids) or owners - {player.index}:
+    _explain_misplaced_card(player.index, zones, seen_uids)   # raises, naming the card</code></pre>
+      <p><code>game.limbo</code> exists for this check: a Trainer being played, or a card found by a search before it reaches the hand, is in no zone for a moment, and would otherwise read as a missing card.</p>
+    </div>
+  </details>
   <p class="muted">The engine itself is explained step by step, in French, in <a href="engine.html">engine.html</a>.</p>
 </section>
 
@@ -272,6 +534,23 @@ class AlwaysAttack(Agent):
 records = play_match(["greedy", "random"], games=400, workers=8)
 print(summarize(records, ["greedy", "random"]))</code></pre>
   <p>Agents are built by name, with optional settings: <code>"greedy"</code>, <code>"greedy:plan_depth=0"</code>, <code>"greedy_v2"</code>. To make yours available by name, add it to <code>AGENTS</code> in <code>ptcg_rl/agents/__init__.py</code>.</p>
+  <details class="deep">
+    <summary><span class="kind">Pattern</span>Agents built from a string, and what they may remember</summary>
+    <div class="body">
+      <p>Every player is an <code>Agent</code> (a strategy object behind one abstract method), and every agent is built by a small factory from a <b>spec string</b>:</p>
+<pre><code>def make_agent(spec: str) -> Agent:
+    name, _, parameter_text = spec.partition(":")
+    if not parameter_text:
+        return AGENTS[name]()
+    parameters = dict(item.split("=", 1) for item in parameter_text.split(","))
+    return AGENTS[name].with_parameters(parameters)
+
+make_agent("greedy:plan_depth=0,always_attach=1")
+make_agent("policy:checkpoint=runs/warm/latest.pt")   # a trained network, same interface</code></pre>
+      <p>Why a string rather than an object: a spec crosses process boundaries for free (the arena's workers and the RL workers each receive <code>"greedy:plan_depth=0"</code> and build their own agent, nothing to pickle), and the same string works on a command line, in a log line and as the name of a row in a results table. <code>with_parameters</code> rejects unknown keys, so a typo fails loudly instead of quietly measuring the default.</p>
+      <p>The lifecycle is two calls: <code>start_game(player, seed)</code> resets per-game state, then <code>choose(observation)</code> once per decision. An agent may remember things between decisions (greedy keeps a table of positions already evaluated this turn, and the Pokémon it chose for the first Cursed Eyes question), but nothing in the engine relies on it. That is why a question carries its own <code>source</code> and <code>subject</code>: a network that sees one decision at a time still has the whole question.</p>
+    </div>
+  </details>
 </section>
 
 <section id="greedy">
@@ -302,7 +581,7 @@ print(summarize(records, ["greedy", "random"]))</code></pre>
       <text x="532" y="102" text-anchor="middle" class="svg-small">planner.py</text>
       <text x="692" y="82" text-anchor="middle" class="svg-text">Φ at the end</text>
       <text x="692" y="102" text-anchor="middle" class="svg-small">evaluation.py</text>
-      <text x="380" y="160" text-anchor="middle" class="svg-small">score = best end-of-turn Φ + 10⁻⁶ × Φ right after the option, then the owner's rules</text>
+      <text x="380" y="160" text-anchor="middle" class="svg-small">score = best end-of-turn Φ + 10⁻⁶ × Φ right after the option, then the hand-written rules</text>
     </svg>
   </figure>
 
@@ -311,7 +590,7 @@ print(summarize(records, ["greedy", "random"]))</code></pre>
     <li><b>Apply each option.</b> The forward model (<code>forward.py</code>) plays the option on a copy: attach, evolve, bench, retreat, search, attack damage. A coin flip gives two weighted outcomes; a search gives one outcome per card that could be fetched, and the best one counts.</li>
     <li><b>Plan the rest of the turn.</b> A card played now often pays off only later in the same turn. From each outcome, the planner (<code>plan_depth=1</code>) tries one more action, then compares <i>ending the turn</i> with <i>attacking now</i>. Draws and coin flips are only planned as the first action: once their result is known, the next decision plans again.</li>
     <li><b>Evaluate the end of the turn</b> with Φ (next section), and add a tiny share of Φ right after the option, so that among options leading to the same ending, the gain comes now.</li>
-    <li><b>Apply the owner's rules.</b> A few rules written with the project owner adjust the scores: attach an energy before ending the turn, keep Absol ex and Jolteon ★ in hand until their Poké-Power is useful, and others.</li>
+    <li><b>Apply the hand-written rules.</b> A few rules adjust the scores: attach an energy before ending the turn, keep Absol ex and Jolteon ★ in hand until their Poké-Power is useful, and others.</li>
   </ol>
 
   <p>The scores the agent computed for this position:</p>
@@ -331,9 +610,114 @@ print(summarize(records, ["greedy", "random"]))</code></pre>
   <ul>
     <li><b>The plan sees what a card prepares.</b> Without it, evolving into Jolteon ex scores half of the attachment. With one more action, the evolution can be followed by the attachment, and the two are almost tied: the agent will do both.</li>
     <li><b>Darkness beats Lightning on Absol ex,</b> because Darkness Energy adds damage to a Darkness Pokémon's attacks, so it makes Absol ex a bigger threat.</li>
-    <li><b>"End turn" sits exactly 1 below the best attachment.</b> That is the owner's rule "attach before ending the turn" at work; the scores still decide which energy and where.</li>
+    <li><b>"End turn" sits exactly 1 below the best attachment.</b> That is the rule "attach before ending the turn" at work; the scores still decide which energy and where.</li>
   </ul>
   <p>Get these scores yourself with <code>make_agent("greedy").option_scores(observe(game, 0))</code>. The same scores are meant for behaviour cloning in the next phase.</p>
+
+  <details class="deep">
+    <summary><span class="kind">Design choice</span>Why greedy doesn't look ahead with the real engine</summary>
+    <div class="body">
+      <div class="ways">
+        <div class="way"><b>Try each option on <code>Game.clone()</code></b>Exact rules for free. But a clone replays the whole game (slow, see section 3), and it knows the opponent's hand and the order of both decks: looking ahead on it would be cheating.</div>
+        <div class="way chosen"><b>A separate, light model</b>A <code>Position</code> built from the observation only, holding card names instead of engine objects, and a forward model that replays the effects approximately on copies of it.</div>
+      </div>
+      <div class="uml-grid">
+        <div class="uml"><h5>Position</h5><ul>
+          <li>viewer, turn, current, phase</li>
+          <li>stadium, stadium_owner</li>
+          <li>me: Side, opponent: Side</li>
+          <li>cache: dict <span class="cm"># Φ, threats… of this position</span></li>
+          <li>settings: dict <span class="cm"># variants under test</span></li>
+          <li>copy(), content_key()</li></ul></div>
+        <div class="uml"><h5>Side</h5><ul>
+          <li>pokemon: list[Pokemon] <span class="cm"># Active first</span></li>
+          <li>known_hand: list[str] <span class="cm"># all of it for the viewer</span></li>
+          <li>hand_count, deck_count, prizes_left</li>
+          <li>unseen: Counter</li>
+          <li>prize_cards: Counter | None</li>
+          <li>energy_attached, supporter_played…</li>
+          <li>deck_pool <span class="cm"># unseen − known prizes</span></li></ul></div>
+        <div class="uml"><h5>Pokemon</h5><ul>
+          <li>definition: CardDef</li>
+          <li>damage: int</li>
+          <li>energies: list[str]</li>
+          <li>is_active, turn_played, turn_evolved</li>
+          <li>stack: list[str], condition</li>
+          <li>energy_units <span class="cm"># cached</span></li></ul></div>
+      </div>
+      <p>The cost of this choice is two implementations of the rules: <code>engine/</code>, exact, and <code>heuristic/forward.py</code>, approximate (coin flips are averaged, a draw adds unknown cards). When the forward model meets a decision it doesn't model, it returns <code>None</code>; the option is scored "no change" and counted in <code>agent.unhandled</code>, so the gaps show up in measurements.</p>
+      <p>The planner copies positions millions of times per game, so <code>copy()</code> calls the constructor field by field, about twice as fast as <code>dataclasses.replace</code>, and leaves the cache behind (it describes the original only).</p>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Code</span>Chance and choice in one line: a small expectimax</summary>
+    <div class="body">
+      <p>Every forward-model function returns a list of <code>(probability, alternatives)</code> pairs. The two levels mean different things:</p>
+      <ul>
+        <li><b>Probability: chance decides.</b> Agility's coin flip gives two pairs, each with probability 0.5.</li>
+        <li><b>Alternatives: we will decide.</b> A search gives one alternative per card that could be fetched, Holon's Castform one per Energy it could send back. We will pick the best, so the best counts.</li>
+      </ul>
+<pre><code>end_of_turn = sum(p * max(self.end_of_turn_value(o) for o in alts) for p, alts in cases)
+immediate   = sum(p * max(self.evaluate(o)          for o in alts) for p, alts in cases)
+score = end_of_turn + 1e-6 * immediate    # on equal endings, take the gain now</code></pre>
+      <p>Sum over chance, max over choices: a one-ply <i>expectimax</i>. The tiny second term is a lexicographic order written as a sum: it only separates options whose end of turn is the same, because real differences in Φ are many orders of magnitude above 10⁻⁶.</p>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Design choice</span>The turn plan: a chain, not a tree, and a transposition table</summary>
+    <div class="body">
+      <div class="ways">
+        <div class="way"><b>Search every order of the turn</b>Six playable cards can be played in 720 orders, before choosing targets. Exact, and far too slow at ~90 decisions per game.</div>
+        <div class="way chosen"><b>A greedy chain</b>From a position, take the single action whose best ending is highest, again up to <code>depth</code> times, and keep the best ending met on the way. Each decision plans again, so the chain is revised after every card.</div>
+      </div>
+<pre><code>def best_plan(position, depth, ending_value, evaluate):
+    best, best_position = ending_value(position), position
+    current = position
+    for _ in range(depth):
+        if current.phase != "play" or current.current != current.viewer:
+            break
+        best_next, best_next_value = None, float("-inf")
+        for alternatives in planned_actions(current, evaluate, ending_value):
+            for outcome in alternatives:
+                value = ending_value(outcome)
+                if value > best_next_value:
+                    best_next, best_next_value = outcome, value
+        if best_next is None:
+            break
+        if best_next_value > best:
+            best, best_position = best_next_value, best_next
+        current = best_next
+    return best, best_position</code></pre>
+      <p><b>The ending value.</b> A position in the middle of our turn is worth <code>max(end the turn now, attack now)</code>. Without that, an attack (which ends the turn) would be compared with positions where the turn hasn't ended, and would beat "attach an energy first" every time.</p>
+      <p><b>The transposition table.</b> Different orders reach the same position: attach then bench, or bench then attach. Ending values are memoized by <code>position.content_key()</code>, a hashable tuple of every field except the cache, built by reflection over <code>dataclasses.fields</code>, so a field added later joins the key without anyone remembering to. The table is cleared at each new turn, since a key only means something within one turn.</p>
+      <p><b>Only actions without hidden outcomes are planned.</b> Benching, evolving, attaching, retreating and deck searches can be chained; a draw Supporter or Super Scoop Up's coin flip only as the first action. Once the cards are drawn, the next decision plans with what actually came.</p>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Design choice</span>Hand-written rules change scores; they never remove options</summary>
+    <div class="body">
+      <p>A rule like "attach an energy before ending the turn" can be written two ways: remove <i>End turn</i> and the attacks from the options while an attachment exists, or push their scores below the best attachment. Greedy does the second:</p>
+<pre><code>def _attach_before_ending_the_turn(options, scores, pokemon_as_energy):
+    attaches = [i for i, o in enumerate(options)
+                if o["kind"] == "attach" and (pokemon_as_energy or o["card"] not in POKEMON_AS_ENERGY)]
+    if not attaches:
+        return
+    best_attach = max(scores[i] for i in attaches)
+    for i, option in enumerate(options):
+        if option["kind"] in ENDS_THE_TURN and scores[i] &lt; PHI_GAME_OVER:
+            scores[i] = min(scores[i], best_attach - 1.0)</code></pre>
+      <ul>
+        <li><b>The agent stays total.</b> Two rules can't conflict into "no option left"; the worst case is a strange order.</li>
+        <li><b>Φ still decides everything else:</b> which energy, on which Pokémon. That is why "End turn" shows exactly 1 below the best attachment in the table above.</li>
+        <li><b>Exceptions are one comparison.</b> An attack that wins the game scores at least <code>PHI_GAME_OVER</code> and is left alone.</li>
+        <li><b>Rules compose.</b> Each one only lowers some scores, so they can be applied one after the other in any order.</li>
+      </ul>
+      <p>Each rule is also a setting (<code>always_attach</code>, <code>hold_powers</code>, <code>stump_rule</code>…), so it can be switched off and measured like any other change.</p>
+    </div>
+  </details>
 </section>
 
 <section id="phi">
@@ -349,7 +733,20 @@ print(summarize(records, ["greedy", "random"]))</code></pre>
   <div class="callout">
     <p><b>Why ratios and logs?</b> Φ is symmetric (my Φ is minus yours), a component near zero drags the whole score down, and the scale fits the log-odds of winning, which is how the weights can be fitted on game outcomes (<code>scripts/fit_weights.py</code>).</p>
   </div>
-  <p>Every value and the reasoning behind it are in <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md">heuristic.md</a>, the design document written with the owner. <code>features(observation)</code> returns Φ, its components and the raw values behind them.</p>
+  <p>Every value and the reasoning behind it are in <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md">heuristic.md</a>, the design document. <code>features(observation)</code> returns Φ, its components and the raw values behind them.</p>
+  <details class="deep">
+    <summary><span class="kind">Theory</span>Φ as a log-odds of winning, and its link to the RL value</summary>
+    <div class="body">
+      <p>Each component is <code>log(max(mine, ε) / max(theirs, ε))</code>; the floor ε keeps an empty hand from giving log 0. Three properties follow from the form alone:</p>
+      <ul>
+        <li><b>Antisymmetry.</b> log(a/b) = −log(b/a), so seen from the other seat Φ changes sign. The evaluation is zero-sum, like the game.</li>
+        <li><b>Relative, not absolute.</b> Needing 2 prizes against 4 counts like 1 against 2: what matters is the balance between the sides.</li>
+        <li><b>A natural probability.</b> If Φ is a log-odds, P(win) = σ(Φ) = 1 / (1 + e<sup>−Φ</sup>). Antisymmetry gives σ(0) = ½ for an even position, so the model needs no intercept.</li>
+      </ul>
+      <p>That last property is how the weights can be fitted instead of guessed: <code>scripts/fit_weights.py</code> records the components seen by the player to move at the start of each turn, labels them 1 if that player won, and fits a logistic regression without intercept, P(win) = σ(Σ wᵢ xᵢ). The last 20 % of the games are kept aside to compare the fit with the hand-set weights.</p>
+      <p>The RL value network of the next phase predicts the same quantity on another scale: an expected result in [−1, 1], which is 2·P(win) − 1 = tanh(Φ/2) if Φ is a calibrated log-odds. Φ is a hand-built value function; the network learns one.</p>
+    </div>
+  </details>
 </section>
 
 <section id="measure">
@@ -368,11 +765,29 @@ GAMES=1000 uv run python scripts/sweep_mirror.py "" gamma=0.7</code></pre>
     <div class="stat"><div class="v">55.5 %</div><div class="k">against greedy_v2, with the plan (52 % before the third game's changes)</div></div>
     <div class="stat"><div class="v">±3.1</div><div class="k">margin at 95 %, 1000 games</div></div>
   </div>
+  <details class="deep">
+    <summary><span class="kind">Theory</span>The statistics behind ±3.1, and why the same seeds</summary>
+    <div class="body">
+      <p>A win rate over n independent games has a standard error of √(p(1 − p)/n). The margin at 95 % is 1.96 times that. Near p = 0.5:</p>
+      <div class="tablewrap" style="background:var(--bg)">
+        <table>
+          <tr><th>Games</th><th>Margin at 95 %</th></tr>
+          <tr><td>400</td><td>± 4.9 points</td></tr>
+          <tr><td>1,000</td><td>± 3.1 points</td></tr>
+          <tr><td>2,000</td><td>± 2.2 points</td></tr>
+          <tr><td>10,000</td><td>± 1.0 point</td></tr>
+        </table>
+      </div>
+      <p>The margin shrinks with √n: halving it costs four times the games. To show a true gain of 2 points against an opponent at 50 %, the margin must fall below 2: n ≥ (1.96 × 0.5 / 0.02)² ≈ 2,400 games. This is why a change is measured against a near-equal frozen copy: far from 50 % (greedy against random), p(1 − p) is smaller, but a gain moves the win rate less.</p>
+      <p><b>Same seeds, every variant.</b> A seed fixes every shuffle and coin flip, so the control and the variant face the same deals. Their results are positively correlated, and the variance of their difference, Var(A) + Var(B) − 2 Cov(A, B), is smaller than for independent games. Simulation people call this <i>common random numbers</i>. The quoted margins ignore the covariance, so they are conservative for comparisons between variants.</p>
+      <p><b>Seats swap every other game,</b> so the advantage of going first cancels out between the two agents.</p>
+    </div>
+  </details>
 </section>
 
 <section id="story">
   <h2><span class="n">08</span>From an observation to a default</h2>
-  <p>A worked example of the loop, from the owner's third game against the agent.</p>
+  <p>A worked example of the loop, from the third game played against the agent in the browser.</p>
   <ol class="story">
     <li><b>The observation.</b> "Super Scoop Up on Jolteon ★ to replay Yellow Ray, and Cursed Eyes moving one or two counters, waste the card or the power when they set up no Knock Out."</li>
     <li><b>The cause.</b> Prize progress counts every damage counter, so 10 damage anywhere is worth a little, whatever Knock Out it leads to.</li>
@@ -397,11 +812,24 @@ GAMES=1000 uv run python scripts/sweep_mirror.py "" gamma=0.7</code></pre>
   </ul>
 <pre><code>uv run python scripts/bench.py --games 2000          # engine throughput
 uv run python scripts/bench.py --mode training --profile</code></pre>
+  <details class="deep">
+    <summary><span class="kind">Code</span>Where the speed comes from</summary>
+    <div class="body">
+      <p>Every item was found with the profiler (<code>--profile</code>), and every one keeps the decisions identical.</p>
+      <ul>
+        <li><b>Computed once per card, not per call.</b> <code>CardDef</code> is frozen, so its derived flags (<code>is_basic_pokemon</code>, <code>stage</code>, <code>is_ex</code>…) are <code>cached_property</code>s. Pure functions of a card name are <code>@functools.cache</code>d: <code>is_attachable_energy</code> is asked tens of millions of times about a few dozen names.</li>
+        <li><b>Cheap objects.</b> <code>slots=True</code> dataclasses everywhere; <code>Option</code> not frozen (three times faster to build); <code>Position.copy()</code> through the constructor (twice as fast as <code>dataclasses.replace</code>).</li>
+        <li><b>Never evaluate a position twice.</b> Φ is stored in <code>position.cache</code>; ending values in the per-turn transposition table keyed by <code>content_key()</code>.</li>
+        <li><b>Positions computed once per decision.</b> <code>in_play_with_positions</code> lists <code>(slot, (owner, position))</code> once, instead of searching the Bench for every option.</li>
+      </ul>
+      <p>The check after each speed-up is a replay: seeded games before and after, comparing full histories. <code>PYTHONHASHSEED</code> must be fixed for it, because Python salts string hashes per process, so iterating over a <code>set</code> of card names can change order between two runs, and with it how ties break.</p>
+    </div>
+  </details>
 </section>
 
 <section id="next">
   <h2><span class="n">10</span>Next steps</h2>
-  <p>The heuristic is good enough for now. Next comes reinforcement learning: an agent trained in self-play, with the heuristic as opponent, benchmark and teacher. What it can reuse, from the decision loop to the option scores, is listed in <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md">rl-memo.md</a>.</p>
+  <p>The heuristic is good enough for now. Next comes reinforcement learning: an agent trained in self-play, with the heuristic as opponent, benchmark and teacher. What it can reuse, from the decision loop to the option scores, is listed in <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md">rl-memo.md</a>. How the learning works, from scratch: <a href="ppo.html">Learning by playing</a>.</p>
   <div class="tablewrap">
     <table>
       <tr><td><code>ptcg_rl/engine/</code></td><td>Rules, card effects, decisions, observations, invariants.</td></tr>

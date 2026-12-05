@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learning by playing</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --surface: #ffffff; --surface-2: #f0eee8; --text: #1d1c1a; --muted: #66635c; --border: #dedad1;
+    --accent: #c2410c; --accent-soft: #fde7da; --blue: #1d4ed8; --blue-soft: #dce6fd;
+    --green: #15803d; --green-soft: #d9f2e1; --red: #b91c1c; --red-soft: #fbe0e0; --yellow: #a16207; --yellow-soft: #fbf0cf;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161513; --surface: #201f1c; --surface-2: #2a2925; --text: #eeece6; --muted: #a29e94; --border: #3a3832;
+      --accent: #fb923c; --accent-soft: #3d2416; --blue: #93b4fd; --blue-soft: #1c2742;
+      --green: #6ad48f; --green-soft: #15301f; --red: #f58b8b; --red-soft: #3a1a1a; --yellow: #f0c75e; --yellow-soft: #352b12;
+      --shadow: 0 1px 2px rgba(0,0,0,.3);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161513; --surface: #201f1c; --surface-2: #2a2925; --text: #eeece6; --muted: #a29e94; --border: #3a3832;
+    --accent: #fb923c; --accent-soft: #3d2416; --blue: #93b4fd; --blue-soft: #1c2742;
+    --green: #6ad48f; --green-soft: #15301f; --red: #f58b8b; --red-soft: #3a1a1a; --yellow: #f0c75e; --yellow-soft: #352b12;
+    --shadow: 0 1px 2px rgba(0,0,0,.3);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 16px 96px; }
+  header { margin-bottom: 40px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+  .eyebrow a { color: inherit; }
+  h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.15; margin: 8px 0 12px; letter-spacing: -.02em; }
+  .lede { font-size: 19px; color: var(--muted); margin: 0; max-width: 680px; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  nav.toc a { font-size: 13px; color: var(--text); text-decoration: none; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+  nav.toc a:hover { border-color: var(--accent); }
+  section { margin-top: 64px; }
+  h2 { font-size: 26px; letter-spacing: -.01em; margin: 0 0 6px; display: flex; align-items: baseline; gap: 12px; }
+  h2 .n { color: var(--accent); font-variant-numeric: tabular-nums; font-size: 18px; }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p { margin: 12px 0; }
+  a { color: var(--blue); }
+  .muted { color: var(--muted); }
+  dfn { font-style: normal; font-weight: 700; color: var(--accent); }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: 16px 0; }
+  pre code { background: none; padding: 0; font-size: 13.5px; line-height: 1.55; }
+  .grid { display: grid; gap: 14px; }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); }
+  .card h4 { margin: 0 0 6px; font-size: 16px; }
+  .card p, .card li { color: var(--muted); font-size: 15px; }
+  .card p { margin: 0 0 8px; }
+  .card ol, .card ul { margin: 6px 0 0; padding-left: 20px; }
+  .icon { font-size: 22px; line-height: 1; margin-bottom: 10px; display: block; }
+  figure { margin: 28px 0; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; text-align: center; }
+  svg { display: block; width: 100%; height: auto; }
+  .t { fill: var(--text); font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .s { fill: var(--muted); font: 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .box { fill: var(--surface); stroke: var(--border); }
+  .axis { stroke: var(--border); stroke-width: 1.5; }
+  .grid-line { stroke: var(--border); stroke-dasharray: 3 4; }
+  .callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+  .callout p { margin: 4px 0; }
+  .callout.blue { border-color: var(--blue); background: var(--blue-soft); }
+  .formula { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin: 16px 0; overflow-x: auto; text-align: center; }
+  .formula .note { display: block; font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--muted); margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--muted); font-weight: 600; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin: 16px 0; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pos { color: var(--green); font-weight: 700; } .neg { color: var(--red); font-weight: 700; } .zero { color: var(--muted); font-weight: 700; }
+  ul { padding-left: 22px; } li { margin: 4px 0; }
+
+  /* option bars */
+  .decision { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); margin: 24px 0; }
+  .decision .head { padding: 10px 16px; background: var(--blue-soft); color: var(--blue); font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .opt { display: grid; grid-template-columns: minmax(150px, 1.3fr) 2fr 52px; gap: 12px; align-items: center; padding: 8px 16px; font-size: 14.5px; border-top: 1px solid var(--border); }
+  .opt .bar { height: 12px; background: var(--surface-2); border-radius: 6px; overflow: hidden; position: relative; }
+  .opt .bar span { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 6px; transition: width .4s; }
+  .opt .bar span.ghost { background: transparent; border-right: 2px dashed var(--text); border-radius: 0; z-index: 1; }
+  .opt .p { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
+  .opt .score { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); }
+  .opt.illegal { opacity: .45; }
+  @media (max-width: 560px) { .opt { grid-template-columns: 1fr 70px; } .opt .bar { grid-column: 1 / -1; grid-row: 2; } }
+
+  .toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin: 4px 0 0; }
+  .toggle button { font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--surface); color: var(--text); border: 0; padding: 6px 14px; cursor: pointer; }
+  .toggle button.on { background: var(--accent); color: #fff; }
+  .control { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 0; font-size: 14px; }
+  .control input[type=range] { flex: 1; min-width: 180px; accent-color: var(--accent); }
+  .control output { font: 600 14px ui-monospace, Menlo, monospace; min-width: 48px; }
+
+  .steps { counter-reset: s; list-style: none; padding: 0; margin: 16px 0; }
+  .steps li { counter-increment: s; position: relative; padding: 0 0 16px 44px; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+  .steps li::after { content: ""; position: absolute; left: 13px; top: 30px; bottom: 2px; width: 2px; background: var(--border); }
+  .steps li:last-child::after { display: none; }
+
+  .verdict { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 10px; }
+  .verdict.go { background: var(--green-soft); color: var(--green); }
+  .verdict.maybe { background: var(--yellow-soft); color: var(--yellow); }
+  .verdict.later { background: var(--blue-soft); color: var(--blue); }
+  dl.glossary { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 15px; }
+  dl.glossary dt { font-weight: 700; }
+  dl.glossary dd { margin: 0; color: var(--muted); }
+  @media (max-width: 560px) { dl.glossary { grid-template-columns: 1fr; } dl.glossary dd { margin-bottom: 8px; } }
+  footer { margin-top: 64px; color: var(--muted); font-size: 14px; }
+  /* engineer dropdowns */
+  :not(pre) > code { overflow-wrap: anywhere; }
+  details.deep { margin: 18px 0; background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--blue); border-radius: 10px; }
+  details.deep > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 15px; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+  details.deep > summary::-webkit-details-marker { display: none; }
+  details.deep > summary::before { content: "▸"; color: var(--blue); display: inline-block; transition: transform .15s; }
+  details.deep[open] > summary::before { transform: rotate(90deg); }
+  details.deep > summary .kind { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--blue); background: var(--blue-soft); border-radius: 999px; padding: 1px 8px; }
+  details.deep > .body { padding: 2px 16px 14px; border-top: 1px solid var(--border); font-size: 15px; }
+  details.deep pre { background: var(--bg); }
+  details.deep h4 { margin: 18px 0 4px; font-size: 15px; }
+  .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 12px 0; }
+  .way { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--bg); font-size: 14.5px; }
+  .way b { display: block; margin-bottom: 4px; }
+  .way.chosen { border-color: var(--green); background: var(--green-soft); }
+  .way.chosen b::after { content: " · chosen"; color: var(--green); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+  .uml-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 14px 0; }
+  .uml { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .uml h5 { margin: 0; padding: 6px 10px; background: var(--blue-soft); color: var(--blue); font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace; display: flex; justify-content: space-between; gap: 8px; }
+  .uml h5 small { font-weight: 400; color: var(--muted); }
+  .uml ul { list-style: none; margin: 0; padding: 6px 10px 8px; }
+  .uml li { margin: 0; }
+  .uml .cm { color: var(--muted); }
+  .rels { font-size: 14px; color: var(--muted); margin: 6px 0 12px; }
+  .rels code { font-size: 13px; }
+  .flowv { display: flex; flex-direction: column; gap: 6px; margin: 14px 0; }
+  .flowv .stage { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--bg); font-size: 14px; }
+  .flowv .stage b { display: block; font-size: 14.5px; }
+  .flowv .stage code { font-size: 12.5px; }
+  .flowv .arrow { text-align: center; color: var(--muted); line-height: 1; }
+  .flowv .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px; }
+  .math { font: 14.5px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 12px 0; overflow-x: auto; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow"><a href="index.html">ptcg-rl</a> · tutorial</div>
+  <h1>Learning by playing: PPO for the Destiny mirror</h1>
+  <p class="lede">How an agent can learn the game from nothing but wins and losses, explained one idea at a time with examples from the deck. Then how it is built in this repository, and how it compares with two other families of methods.</p>
+  <nav class="toc">
+    <a href="#why">1 · Why</a>
+    <a href="#words">2 · One decision</a>
+    <a href="#reinforce">3 · Reinforce what won</a>
+    <a href="#luck">4 · Luck</a>
+    <a href="#td">5 · Don't wait for the end</a>
+    <a href="#clip">6 · Small steps</a>
+    <a href="#loss">7 · The full recipe</a>
+    <a href="#loop">8 · The loop in this repo</a>
+    <a href="#details">9 · Details that matter</a>
+    <a href="#compare">10 · PPO, DMC, AlphaZero</a>
+    <a href="#glossary">Glossary</a>
+  </nav>
+</header>
+
+<!-- ===================================================================== 1 -->
+<section id="why">
+  <h2><span class="n">01</span>Why learn by playing</h2>
+  <p>The heuristic agent (<code>greedy</code>) plays well, and it plays the way it was told to. Every number in its evaluation was chosen or approved by a person: what a card in hand is worth, how much an attached Energy counts, when Giant Stump is worth playing. It looks one turn ahead, plus the opponent's reply. It can't value something nobody told it to value, and it can't plan a game over ten turns.</p>
+  <p>We want a second kind of agent, whose only teacher is the outcome of the game. Nobody tells it that drawing is good or that Absol ex belongs on the Bench. It plays millions of games against copies of itself, which is called <dfn>self-play</dfn>, and keeps what led to wins. If it finds a line nobody considered, that is exactly what we hope for.</p>
+  <p>The price of that freedom is a very poor signal. A game is about 90 decisions per player, and the only feedback is one result at the end:</p>
+  <figure>
+    <svg viewBox="0 0 760 170" role="img" aria-label="A game as a row of decisions, with a single win at the end">
+      <line x1="30" y1="80" x2="660" y2="80" class="axis"/>
+      <g id="timeline-dots"></g>
+      <rect x="672" y="58" width="72" height="44" rx="10" style="fill: var(--green-soft)"/>
+      <text x="708" y="86" text-anchor="middle" class="t" style="fill: var(--green)">+1 won</text>
+      <circle cx="40" cy="135" r="7" style="fill: var(--accent)"/><text x="54" y="140" class="s">your decision</text>
+      <circle cx="170" cy="135" r="7" style="fill: var(--surface); stroke: var(--muted); stroke-width: 1.5"/><text x="184" y="140" class="s">opponent's decision</text>
+      <text x="345" y="40" text-anchor="middle" class="t">Which of your decisions earned the win?</text>
+    </svg>
+    <figcaption>One game, shortened. The result arrives once, after every decision is made.</figcaption>
+  </figure>
+  <p>Which decisions deserve the credit? Maybe the Cursed Eyes on turn 7, maybe keeping Holon Mentor for later, maybe nothing you did, if the opponent's deck put three Energy cards in their prizes. This page is about turning one number at the end of a game into a lesson for each decision. <b>PPO</b> (Proximal Policy Optimization, Schulman et al., 2017) is the method we use. It is built from four ideas, introduced one at a time below.</p>
+</section>
+
+<!-- ===================================================================== 2 -->
+<section id="words">
+  <h2><span class="n">02</span>The vocabulary, on one decision</h2>
+  <p>The engine stops on a decision and lists the legal options. The agent receives an <dfn>observation</dfn>: what its player is allowed to see (its hand, the board, discards, the counts of cards it can't locate). Choosing one option is called an <dfn>action</dfn>.</p>
+  <p>A <dfn>policy</dfn> is a way of choosing. Ours gives each option a probability, then draws one at random with those probabilities:</p>
+
+  <div class="decision" id="softmax-demo">
+    <div class="head"><span>Main action · turn 9</span><span>scores → probabilities</span></div>
+    <div class="opt"><span>Attach Lightning to Rayquaza ex δ</span><div class="bar"><span style="width:54.6%"></span></div><span class="p">54.6%</span></div>
+    <div class="opt"><span>Bench Absol ex</span><div class="bar"><span style="width:24.5%"></span></div><span class="p">24.5%</span></div>
+    <div class="opt"><span>Play Holon Mentor</span><div class="bar"><span style="width:16.4%"></span></div><span class="p">16.4%</span></div>
+    <div class="opt"><span>End turn</span><div class="bar"><span style="width:4.5%"></span></div><span class="p">4.5%</span></div>
+  </div>
+
+  <p>Where do the probabilities come from? From a <dfn>network</dfn>: a function with about 700,000 adjustable numbers, its <dfn>parameters</dfn>. It reads the observation and gives each option a <dfn>score</dfn>, any number, higher meaning better. A formula called <dfn>softmax</dfn> turns scores into probabilities that are positive and add up to 1:</p>
+  <div class="formula">p(option i) = e<sup>score i</sup> / (e<sup>score 1</sup> + e<sup>score 2</sup> + …)
+    <span class="note">Scores 2.0, 1.2, 0.8 and −0.5 give e<sup>2.0</sup> = 7.39, e<sup>1.2</sup> = 3.32, e<sup>0.8</sup> = 2.23, e<sup>−0.5</sup> = 0.61. Their sum is 13.54, so the probabilities are 54.6 %, 24.5 %, 16.4 % and 4.5 %.</span></div>
+  <p>An option that isn't legal gets a score of −∞, so e<sup>score</sup> = 0 and its probability is exactly 0. That is how one network handles a choice of 2 options (use Evolutionary Swirl or not) and a choice of 30.</p>
+  <p>Drawing at random matters during training. Without it, an option at 4.5 % would never be tried, and the agent could never discover that it was good. When it plays you, it can take the most likely option instead.</p>
+  <p>Three more words:</p>
+  <ul>
+    <li>An <dfn>episode</dfn> is one game.</li>
+    <li>The <dfn>reward</dfn> is what the game pays at its end: +1 for a win, −1 for a loss, and a small negative number for a draw (section 9 says why). Every other decision gets a reward of 0.</li>
+    <li>A <dfn>trajectory</dfn> is the list of one player's decisions in one game: for each, the observation, the option chosen and the probability it had. <code>GameBatch</code> records them as <code>Step</code>s.</li>
+  </ul>
+
+  <details class="deep">
+    <summary><span class="kind">Code</span>From an observation to arrays: <code>encode</code></summary>
+    <div class="body">
+      <p>The network reads a set of <b>tokens</b> (vectors, one per thing on the table) plus a few global numbers. <code>rl/encode.py</code> turns the observation dictionary into this:</p>
+      <div class="uml-grid">
+        <div class="uml"><h5>Encoded <small>one observation</small></h5><ul>
+          <li>zones: (11, C+1) float <span class="cm"># card counts per zone</span></li>
+          <li>token_ints: (T, 5) int <span class="cm"># card, base, zone, owner, position</span></li>
+          <li>token_floats: (T, F) float <span class="cm"># HP, damage, energy, conditions, flags</span></li>
+          <li>globals: (29,) float <span class="cm"># turn, prizes, hand sizes…</span></li>
+          <li>decision: (3,) int <span class="cm"># kind, source, subject pointer</span></li>
+          <li>option_ints: (O, 5) int <span class="cm"># kind, card, attack, zone, target pointer</span></li>
+          <li>option_floats: (O, 4) float</li></ul></div>
+        <div class="uml"><h5>Batch <small>collate(list[Encoded])</small></h5><ul>
+          <li>same fields, stacked: (B, …)</li>
+          <li>padded to the largest T and O</li>
+          <li>token_mask: (B, T) bool</li>
+          <li>option_mask: (B, O) bool</li></ul></div>
+      </div>
+      <ul>
+        <li><b>11 zone tokens,</b> always present, in a fixed order: my hand, discard, unseen cards, known prizes, Supporter zone, limbo; their known hand, discard, unseen cards, Supporter zone, limbo. Each holds the count of every card name (÷ 4) and the total (÷ 20). C is the number of distinct card names in the deck.</li>
+        <li><b>One token per Pokémon in play</b> (T ≤ 12), with integer fields to embed and numbers to project.</li>
+        <li><b>Pointers.</b> The network's sequence is <code>[summary, 11 zone tokens, Pokémon tokens]</code>. An option's target, or the decision's subject, is stored as an index into that sequence; 0 points at the summary and means "no target".</li>
+        <li><b>Owners are relative:</b> 1 is "me", 2 is the opponent. The same network plays both seats, and its value always means "for the player deciding".</li>
+        <li><b>Fixed vocabularies</b> (<code>rl/vocab.py</code>) come from the decklist and the card database; index 0 is "none" and pads batches. An unknown name raises instead of mapping to 0: a silent fallback would hide an engine change from the network.</li>
+      </ul>
+      <p><b>Why a token per zone, not per card.</b> A token per card would be finer, but it roughly triples the number of tokens, and a transformer's cost grows with the square of the sequence length. The network runs at every decision of every training game, so collection speed decides.</p>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Design choice</span>Scoring a variable list of options: the network</summary>
+    <div class="body">
+      <div class="ways">
+        <div class="way"><b>A fixed action space</b>One output per possible action (every kind × card × target…), with a mask for illegal ones, as in many Atari or board-game agents. Here that is thousands of outputs, almost all masked, and "Attach to Bench 3" and "Cursed Eyes: move them to Bench 3" share nothing.</div>
+        <div class="way chosen"><b>Score each legal option</b>Embed each option from its own fields, then give it one score with a small network that also reads the position. Works for 2 options or 30, and similar options share parameters.</div>
+      </div>
+      <div class="flowv">
+        <div class="stage"><b>1 · Embed</b>Pokémon token = <code>card + base + zone + owner + position</code> embeddings + <code>Linear(floats)</code>. Zone token = <code>Linear(counts) + zone + owner</code>. Summary = <code>Linear(globals) + decision kind + source</code>.</div>
+        <div class="arrow">↓</div>
+        <div class="stage"><b>2 · Transformer encoder</b>3 layers, width 128, 4 heads, pre-norm, GELU. Every token attends to every other; padded Pokémon tokens are masked out.</div>
+        <div class="arrow">↓</div>
+        <div class="stage"><b>3 · Point at the subject</b><code>summary += Linear(encoded[subject])</code>: "this question is about that Pokémon".</div>
+        <div class="arrow">↓</div>
+        <div class="split">
+          <div class="stage"><b>4a · Options → logits</b><code>option = LayerNorm(kind + card + attack + zone + Linear(floats) + Linear(encoded[target]))</code>, then <code>logit = MLP([option, summary])</code>; padded options get −∞.</div>
+          <div class="stage"><b>4b · Value</b><code>value = tanh(MLP(summary))</code>, in [−1, 1].</div>
+        </div>
+      </div>
+<pre><code>summary = encoded[:, 0] + self.subject(_gather(encoded, subject))
+options = self.option_norm(
+    self.option_kind(option_kind) + self.card(option_card) + self.attack(attack)
+    + self.option_zone(option_zone) + self.option_floats(batch["option_floats"])
+    + self.target(_gather_many(encoded, target)))
+paired = torch.cat([options, summary.unsqueeze(1).expand_as(options)], dim=-1)
+logits = self.score(paired).squeeze(-1).masked_fill(~batch["option_mask"], float("-inf"))
+return Output(logits=logits, value=self.value(summary).squeeze(-1))</code></pre>
+      <p>The card embedding table is shared between tokens and options, so "Absol ex on my Bench" and "Bench Absol ex" start from the same vector. The option's target is the <i>encoded</i> token it points to, so "attach to Rayquaza" knows everything the transformer worked out about that Rayquaza. This is the idea of pointer networks (Vinyals et al., 2015), and close to how DouZero describes each action by its features. About 700,000 parameters in all.</p>
+    </div>
+  </details>
+</section>
+
+<!-- ===================================================================== 3 -->
+<section id="reinforce">
+  <h2><span class="n">03</span>First idea: reinforce what won</h2>
+  <p>To learn is to change the parameters so the policy gets better. Two tools do it:</p>
+  <ul>
+    <li>A <dfn>loss</dfn>: one number, computed from the network's outputs, that is small when the network does what we want.</li>
+    <li>The <dfn>gradient</dfn> of the loss says, for each parameter, in which direction and how strongly to move it to make the loss smaller. PyTorch computes it for us. A <dfn>training step</dfn> moves every parameter a little in that direction. "A little" is the <dfn>learning rate</dfn>, for example 0.0003.</li>
+  </ul>
+  <p>The simplest way to learn from results is called REINFORCE (Williams, 1992). After each game, for every decision of the winner, make the chosen option a bit more likely. For every decision of the loser, make it a bit less likely.</p>
+
+  <div class="decision" id="reinforce-demo">
+    <div class="head"><span>Attach Lightning to Rayquaza ex δ, after one game</span>
+      <span class="toggle" role="group" aria-label="Outcome"><button class="on" data-outcome="won">the game was won</button><button data-outcome="lost">the game was lost</button></span></div>
+    <div class="opt"><span>Attach Lightning to Rayquaza ex δ</span><div class="bar"><span class="ghost" style="width:54.6%"></span><span data-p="0" style="width:58%"></span></div><span class="p" data-pt="0">58.0%</span></div>
+    <div class="opt"><span>Bench Absol ex</span><div class="bar"><span class="ghost" style="width:24.5%"></span><span data-p="1" style="width:22.9%"></span></div><span class="p" data-pt="1">22.9%</span></div>
+    <div class="opt"><span>Play Holon Mentor</span><div class="bar"><span class="ghost" style="width:16.4%"></span><span data-p="2" style="width:15.0%"></span></div><span class="p" data-pt="2">15.0%</span></div>
+    <div class="opt"><span>End turn</span><div class="bar"><span class="ghost" style="width:4.5%"></span><span data-p="3" style="width:4.1%"></span></div><span class="p" data-pt="3">4.1%</span></div>
+  </div>
+  <p class="muted" style="font-size:14px">The dashed line is the probability before the training step. The other options move the opposite way, since probabilities always add up to 1.</p>
+
+  <p>As a loss, for one decision where option <i>a</i> was chosen and the game ended with result <i>G</i> (+1 or −1):</p>
+  <div class="formula">loss = − G × log p(a)
+    <span class="note">Minimizing it raises log p(a) when G = +1 and lowers it when G = −1.</span></div>
+  <p>Why the logarithm and not p(a) itself? Because raising log p by 0.1 multiplies p by the same factor (1.105) whether p is 0.5 or 0.01: rare options learn as fast as common ones. And there is a theorem behind it, the <i>policy gradient theorem</i>: averaged over many games, the gradient of this loss points exactly in the direction that raises the win rate.</p>
+  <details class="deep">
+    <summary><span class="kind">Theory</span>The policy gradient theorem in five lines</summary>
+    <div class="body">
+      <p>Write J(θ) for the expected result when the policy π<sub>θ</sub> plays, θ being the parameters, and τ for a whole game. The probability of a game is the product of everything that happened in it:</p>
+      <div class="math">p<sub>θ</sub>(τ) = p(deal) · Π<sub>t</sub> π<sub>θ</sub>(a<sub>t</sub> | s<sub>t</sub>) · P(s<sub>t+1</sub> | s<sub>t</sub>, a<sub>t</sub>)</div>
+      <p>The <i>log-derivative trick</i>, ∇p = p ∇log p, turns the gradient of an expectation into an expectation we can sample by playing:</p>
+      <div class="math">∇J = Σ<sub>τ</sub> G(τ) ∇p<sub>θ</sub>(τ) = Σ<sub>τ</sub> p<sub>θ</sub>(τ) G(τ) ∇log p<sub>θ</sub>(τ) = E<sub>τ</sub>[ G(τ) ∇log p<sub>θ</sub>(τ) ]</div>
+      <p>In log p<sub>θ</sub>(τ), the deal and the transitions P (shuffles, coin flips, and the opponent's decisions) don't depend on θ, so their gradient is zero:</p>
+      <div class="math">∇J = E[ Σ<sub>t</sub> G · ∇log π<sub>θ</sub>(a<sub>t</sub> | s<sub>t</sub>) ]</div>
+      <p>which is the gradient of −Σ G log p(a), the loss above, with a minus sign. We never need to differentiate the rules of the game: that is why the engine can stay plain Python.</p>
+      <p><b>A caveat for self-play.</b> When the opponent is the same network, its decisions do depend on θ. Treating them as part of the world, as above, is the standard approximation: each seat's update assumes the other seat fixed. That is why each player's decisions form a separate trajectory (section 9).</p>
+      <p><b>What one step does to the scores.</b> With a softmax, ∂ log π(a) / ∂ score<sub>j</sub> = 1[j = a] − π(j). One step with G = +1 and learning rate α raises the chosen option's score by α(1 − π(a)) and lowers every other option's by α·π(j). With π(a) = 0.546, the chosen score moves up by 0.454 α. A rare option that won moves almost by α; one the policy was already sure of barely moves.</p>
+    </div>
+  </details>
+</section>
+
+<!-- ===================================================================== 4 -->
+<section id="luck">
+  <h2><span class="n">04</span>The problem: luck</h2>
+  <p>Imagine a game where you play well, and the opponent opens with Jirachi ex and two Holon Mentors, then their Super Scoop Ups save a damaged Rayquaza three times. You lose. REINFORCE lowers the probability of every option you chose in that game, the good ones included.</p>
+  <p>Over millions of games this averages out: a good option is followed by wins more often than by losses. But the lesson of any single game is mostly noise, and learning becomes painfully slow. Card games are full of such games.</p>
+  <h3>Second idea: compare to what was expected</h3>
+  <p>Give the network a second output, the <dfn>value</dfn>: from an observation, a prediction of the result, between −1 (sure loss) and +1 (sure win). It learns by <dfn>regression</dfn>: after each game, its prediction is pulled toward the actual result, with the loss (value − G)². A well-trained value knows that a starting hand without Energy and without draw Supporters is bad.</p>
+  <p>Then judge a decision not by the result, but by the result <i>compared with the value</i>. That difference is the <dfn>advantage</dfn>:</p>
+  <div class="formula">advantage = G − value(observation before the decision)
+    <span class="note">How much better than expected the game turned out.</span></div>
+  <div class="tablewrap">
+    <table>
+      <tr><th>Situation at the decision</th><th class="num">value</th><th class="num">result G</th><th class="num">advantage</th><th>Lesson</th></tr>
+      <tr><td>Hopeless deal: no Energy, opponent set up</td><td class="num">−0.8</td><td class="num">−1</td><td class="num neg">−0.2</td><td>Barely blamed: the loss was expected.</td></tr>
+      <tr><td>Even position</td><td class="num">0.0</td><td class="num">+1</td><td class="num pos">+1.0</td><td>Clearly reinforced.</td></tr>
+      <tr><td>Comfortable lead</td><td class="num">+0.7</td><td class="num">−1</td><td class="num neg">−1.7</td><td>Strongly blamed: a winning game was thrown away.</td></tr>
+      <tr><td>Hopeless deal, then a miracle</td><td class="num">−0.8</td><td class="num">+1</td><td class="num pos">+1.8</td><td>Strongly reinforced. Section 5 shows how to split this between skill and luck.</td></tr>
+    </table>
+  </div>
+  <p>Replace G by the advantage in the loss of section 3 (loss = − advantage × log p(a)). The theorem still holds: subtracting a prediction that doesn't depend on the chosen option doesn't change the average direction, only the noise around it. This pair, a policy that acts and a value that judges, is called an <dfn>actor-critic</dfn>.</p>
+  <details class="deep">
+    <summary><span class="kind">Theory</span>Why subtracting the value adds no bias</summary>
+    <div class="body">
+      <p>Subtracting any number b(s) that depends on the position but not on the option chosen leaves the expected gradient unchanged, because its contribution averages to zero over the options:</p>
+      <div class="math">E<sub>a∼π</sub>[ b(s) ∇log π(a|s) ] = b(s) Σ<sub>a</sub> π(a|s) ∇log π(a|s)
+                         = b(s) Σ<sub>a</sub> ∇π(a|s)
+                         = b(s) ∇ Σ<sub>a</sub> π(a|s) = b(s) ∇1 = 0</div>
+      <p>The noise, on the other hand, depends a lot on b. The variance of (G − b)·∇log π is small when b is close to the expected result from that position, which is exactly what the value predicts. (The variance-minimizing baseline also weighs by the size of the gradient, but the value is the usual, simple choice.)</p>
+      <p><b>Zero-sum, for free.</b> In self-play, both trajectories of a game have opposite results. Because the encoding is relative to the player deciding (1 = me, 2 = the opponent), the value learns "how good is this for me", and on the same board seen from both sides it learns V ≈ −V without being told.</p>
+    </div>
+  </details>
+  <div class="callout">
+    <p><b>This is how games decided by luck get weighted down.</b> Nothing has to detect them. A game lost to a hopeless deal has an advantage near 0 for every decision, so it teaches almost nothing. Section 9 lists two ways to go further.</p>
+  </div>
+</section>
+
+<!-- ===================================================================== 5 -->
+<section id="td">
+  <h2><span class="n">05</span>Third idea: don't wait for the end of the game</h2>
+  <p>The advantage G − value still carries all the luck that happens <i>after</i> the decision: every later draw, every later coin flip. A decision on turn 3 is judged partly by what the deck did on turn 15.</p>
+  <p>Better: judge a decision by how the value changed between this decision and the player's next one. If the value went from 0.10 to 0.35, the decision (and whatever happened in between) was worth +0.25. That change is the <dfn>TD error</dfn> (TD for "temporal difference"):</p>
+  <div class="formula">TD error at decision t = reward t + γ × value(next decision) − value(decision t)
+    <span class="note">The reward is 0 except after the last decision, where it is the result and there is no next value. γ is explained just below.</span></div>
+  <p>"Next decision" means the same player's next decision. Everything in between, the opponent's turn included, counts as part of the world, like a coin flip.</p>
+  <p>The <dfn>discount</dfn> γ (gamma) is a number just below 1 that makes a reward k decisions away count γ<sup>k</sup>. With γ = 0.999, a result 90 decisions away still counts 0.91. It slightly prefers winning sooner and keeps the numbers well-behaved in very long games.</p>
+
+  <figure>
+    <svg viewBox="0 0 760 360" role="img" aria-label="Value over one game and the TD error of each decision">
+      <text x="48" y="12" class="s">value</text>
+      <line x1="40" y1="110" x2="700" y2="110" class="grid-line"/>
+      <line x1="40" y1="20" x2="700" y2="20" class="grid-line"/>
+      <line x1="40" y1="200" x2="700" y2="200" class="grid-line"/>
+      <text x="34" y="24" text-anchor="end" class="s">+1</text><text x="34" y="114" text-anchor="end" class="s">0</text><text x="34" y="204" text-anchor="end" class="s">−1</text>
+      <polyline points="50,110 98,105.5 146,101 194,101 242,87.5 290,83 338,119 386,114.5 434,101 482,78.5 530,65 578,60.5 626,38 674,20" style="fill:none; stroke: var(--blue); stroke-width: 2.5"/>
+      <g style="fill: var(--blue)">
+        <circle cx="50" cy="110" r="4"/><circle cx="98" cy="105.5" r="4"/><circle cx="146" cy="101" r="4"/><circle cx="194" cy="101" r="4"/><circle cx="242" cy="87.5" r="4"/><circle cx="290" cy="83" r="4"/><circle cx="338" cy="119" r="4"/><circle cx="386" cy="114.5" r="4"/><circle cx="434" cy="101" r="4"/><circle cx="482" cy="78.5" r="4"/><circle cx="530" cy="65" r="4"/><circle cx="578" cy="60.5" r="4"/><circle cx="626" cy="38" r="4"/>
+      </g>
+      <rect x="664" y="10" width="20" height="20" rx="4" style="fill: var(--green)"/>
+      <text x="690" y="25" class="s">won</text>
+      <path d="M 300 150 Q 314 135 322 124" style="fill:none; stroke: var(--red); stroke-width: 1.5"/>
+      <text x="190" y="168" class="s" style="fill: var(--red)">opponent: Super Scoop Up saves Rayquaza</text>
+      <path d="M 470 52 Q 462 64 462 80" style="fill:none; stroke: var(--green); stroke-width: 1.5"/>
+      <text x="380" y="46" class="s" style="fill: var(--green)">Cursed Eyes sets up a KO</text>
+
+      <text x="20" y="232" class="s">TD error of each of your decisions</text>
+      <line x1="40" y1="290" x2="700" y2="290" class="axis"/>
+      <g style="fill: var(--green)">
+        <rect x="42" y="282.5" width="16" height="7.5"/><rect x="90" y="282.5" width="16" height="7.5"/>
+        <rect x="186" y="267.5" width="16" height="22.5"/><rect x="234" y="282.5" width="16" height="7.5"/>
+        <rect x="330" y="282.5" width="16" height="7.5" /><rect x="378" y="267.5" width="16" height="22.5"/>
+        <rect x="426" y="252.5" width="16" height="37.5"/><rect x="474" y="267.5" width="16" height="22.5"/>
+        <rect x="522" y="282.5" width="16" height="7.5"/><rect x="570" y="252.5" width="16" height="37.5"/>
+        <rect x="618" y="260" width="16" height="30"/>
+      </g>
+      <rect x="138" y="289" width="16" height="2" style="fill: var(--muted)"/>
+      <rect x="282" y="290" width="16" height="60" style="fill: var(--red)"/>
+      <text x="306" y="345" class="s" style="fill: var(--red)">−0.40: decision 6 takes the blow</text>
+      <text x="426" y="246" class="s">+0.25</text>
+    </svg>
+    <figcaption>One won game seen from your side: 13 decisions. REINFORCE would give all 13 the same +1. The TD error gives each its own share, and the opponent's lucky turn lands on one decision instead of all of them.</figcaption>
+  </figure>
+  <p>Note the honest limit: luck right after a decision still lands on that decision (decision 6 above). Only averaging over many games removes it. But luck ten turns later no longer does.</p>
+
+  <h3>The catch, and the blend: GAE</h3>
+  <p>The TD error trusts the value, and early in training the value is mostly wrong. Waiting for the end (G − value) trusts nothing, but it is noisy. <dfn>GAE</dfn> (generalized advantage estimation, Schulman et al., 2016) blends the two with a number λ (lambda) between 0 and 1:</p>
+  <div class="formula">advantage t = TD t + (γλ) TD t+1 + (γλ)² TD t+2 + …
+    <span class="note">λ = 0: only this decision's TD error. λ = 1: the terms cancel out in pairs and the sum is G − value, the result minus the prediction.</span></div>
+  <figure>
+    <div class="control"><label for="lambda">λ</label><input id="lambda" type="range" min="0" max="1" step="0.01" value="0.95"><output id="lambda-out">0.95</output></div>
+    <svg id="gae-chart" viewBox="0 0 760 170" role="img" aria-label="Weight of each later TD error in the advantage"></svg>
+    <figcaption id="gae-caption">How much the TD error k decisions later counts in the advantage of this decision.</figcaption>
+  </figure>
+  <p>We start with λ = 0.95: a later TD error still counts half after about 13 decisions, roughly two turns of play. It is computed in one backward pass over a trajectory:</p>
+<pre><code>def advantages(steps, result, gamma=0.999, lam=0.95):
+    """One player's steps of one game, in order, and its result (+1, -1 or the draw reward)."""
+    values = [step.extras["value"] for step in steps] + [0.0]   # no value after the game ends
+    rewards = [0.0] * (len(steps) - 1) + [result]
+    advantage, running = [0.0] * len(steps), 0.0
+    for t in reversed(range(len(steps))):
+        td = rewards[t] + gamma * values[t + 1] - values[t]
+        running = td + gamma * lam * running
+        advantage[t] = running
+    targets = [a + v for a, v in zip(advantage, values)]          # what the value should have said
+    return advantage, targets</code></pre>
+  <p>The second list is the target of the value's regression: the value plus the advantage, a better guess than either the old value or the raw result.</p>
+  <details class="deep">
+    <summary><span class="kind">Theory</span>GAE as an average of n-step estimates, and the code in the repo</summary>
+    <div class="body">
+      <p>Write δ<sub>t</sub> for the TD error at decision t and V<sub>t</sub> for the value there. Looking n decisions ahead, then trusting the value, gives the <i>n-step advantage</i>:</p>
+      <div class="math">A<sup>(1)</sup><sub>t</sub> = r<sub>t</sub> + γV<sub>t+1</sub> − V<sub>t</sub>                    = δ<sub>t</sub>
+A<sup>(2)</sup><sub>t</sub> = r<sub>t</sub> + γr<sub>t+1</sub> + γ²V<sub>t+2</sub> − V<sub>t</sub>       = δ<sub>t</sub> + γδ<sub>t+1</sub>
+A<sup>(n)</sup><sub>t</sub> = Σ<sub>k&lt;n</sub> γ<sup>k</sup> δ<sub>t+k</sub>
+(the V's in between cancel out)</div>
+      <p>Short horizons trust the value (biased while it is wrong, little noise); long ones trust the game (unbiased, all the noise). GAE doesn't pick one n: it averages all of them with weights (1 − λ)λ<sup>n−1</sup>, and the sum simplifies to the formula of this section:</p>
+      <div class="math">A<sup>GAE</sup><sub>t</sub> = (1 − λ) Σ<sub>n≥1</sub> λ<sup>n−1</sup> A<sup>(n)</sup><sub>t</sub> = Σ<sub>k≥0</sub> (γλ)<sup>k</sup> δ<sub>t+k</sub></div>
+      <p>The value target A + V is then the <i>λ-return</i>, the target of TD(λ) (Sutton, 1988).</p>
+      <p><b>One subtlety: decisions, not time.</b> "Next decision" is the same player's next decision, and the gap between two can be one click or the opponent's whole turn. Strictly this is a semi-Markov process, where the discount should depend on the time elapsed. With γ = 0.999 per decision the difference is negligible, so the code discounts per decision.</p>
+      <p>The repository's version (<code>rl/rollout.py</code>) runs inside each worker, once per trajectory, the result being the reward of the last step:</p>
+<pre><code>def gae(values, result, gamma, lam):
+    count = len(values)
+    advantages = np.zeros(count, dtype=np.float32)
+    running = 0.0
+    for t in reversed(range(count)):
+        if t == count - 1:
+            td = result - values[t]               # no value after the game ends
+        else:
+            td = gamma * values[t + 1] - values[t]
+        running = td + gamma * lam * running
+        advantages[t] = running
+    return advantages, advantages + np.asarray(values, dtype=np.float32)</code></pre>
+      <p>The values come from the step's <code>extras</code>, saved while playing. They are the values of the policy that played, not recomputed at update time: the same convention as the log-probabilities of the ratio, next section.</p>
+    </div>
+  </details>
+</section>
+
+<!-- ===================================================================== 6 -->
+<section id="clip">
+  <h2><span class="n">06</span>Fourth idea: small steps (the "proximal" in PPO)</h2>
+  <p>Playing games costs far more time than training on them. So we want to reuse each set of games for several training steps. A <dfn>batch</dfn> is the set of decisions collected between two updates, for example 65,000 of them (about 400 games). One pass over the whole batch is an <dfn>epoch</dfn>. Each training step uses a slice of the batch, a <dfn>minibatch</dfn> (for example 4,096 decisions).</p>
+  <p>There is a trap. The games were played by the policy as it was at collection time, the <dfn>old policy</dfn>. After a few training steps, the network is a <dfn>new policy</dfn>, and the advantages measured with the old one become less and less accurate. Push too far, and one batch of unlucky games can wreck what was learned: the probability of ending the turn falls to 0.001, the agent stops trying it, and never finds out it was wrong.</p>
+  <p>PPO measures how far the new policy has moved on each decision with the <dfn>ratio</dfn>:</p>
+  <div class="formula">ratio = p<sub>new</sub>(a) / p<sub>old</sub>(a)
+    <span class="note">Attach Lightning went from 54.6 % to 65.5 %: ratio = 1.2.</span></div>
+  <p>Then it stops rewarding changes beyond a band of ±ε (epsilon, usually 0.2) around 1:</p>
+  <div class="formula">objective = min( ratio × advantage , clip(ratio, 1 − ε, 1 + ε) × advantage )
+    <span class="note">clip(x, low, high) is x held inside [low, high]. Training maximizes the objective, so the loss is its negative.</span></div>
+  <figure>
+    <svg viewBox="0 0 760 270" role="img" aria-label="The clipped objective for a positive and a negative advantage">
+      <g transform="translate(10,0)">
+        <text x="180" y="18" text-anchor="middle" class="t">advantage &gt; 0: a good move</text>
+        <rect x="208" y="30" width="112" height="160" style="fill: var(--surface-2)"/>
+        <line x1="40" y1="190" x2="330" y2="190" class="axis"/><line x1="40" y1="30" x2="40" y2="190" class="axis"/>
+        <line x1="152" y1="30" x2="152" y2="190" class="grid-line"/><line x1="180" y1="30" x2="180" y2="190" class="grid-line"/><line x1="208" y1="30" x2="208" y2="190" class="grid-line"/>
+        <polyline points="40,190 208,70 320,70" style="fill:none; stroke: var(--accent); stroke-width: 3"/>
+        <line x1="208" y1="70" x2="264" y2="30" style="stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 5; opacity:.5"/>
+        <text x="152" y="208" text-anchor="middle" class="s">0.8</text><text x="180" y="208" text-anchor="middle" class="s">1</text><text x="208" y="208" text-anchor="middle" class="s">1.2</text>
+        <text x="185" y="228" text-anchor="middle" class="s">ratio</text>
+        <text x="264" y="110" text-anchor="middle" class="s">flat: no reason</text><text x="264" y="126" text-anchor="middle" class="s">to push further</text>
+      </g>
+      <g transform="translate(390,0)">
+        <text x="180" y="18" text-anchor="middle" class="t">advantage &lt; 0: a bad move</text>
+        <rect x="40" y="30" width="112" height="160" style="fill: var(--surface-2)"/>
+        <line x1="40" y1="30" x2="330" y2="30" class="axis"/><line x1="40" y1="30" x2="40" y2="190" class="axis"/>
+        <line x1="152" y1="30" x2="152" y2="190" class="grid-line"/><line x1="180" y1="30" x2="180" y2="190" class="grid-line"/><line x1="208" y1="30" x2="208" y2="190" class="grid-line"/>
+        <polyline points="40,94 152,94 320,190" style="fill:none; stroke: var(--accent); stroke-width: 3"/>
+        <line x1="40" y1="30" x2="152" y2="94" style="stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 5; opacity:.5"/>
+        <text x="152" y="208" text-anchor="middle" class="s">0.8</text><text x="180" y="208" text-anchor="middle" class="s">1</text><text x="208" y="208" text-anchor="middle" class="s">1.2</text>
+        <text x="185" y="228" text-anchor="middle" class="s">ratio</text>
+        <text x="96" y="130" text-anchor="middle" class="s">flat: already</text><text x="96" y="146" text-anchor="middle" class="s">less likely enough</text>
+      </g>
+      <text x="380" y="262" text-anchor="middle" class="s">Solid line: the objective. Dashed: what it would be without clipping. Shaded: where the gradient is zero.</text>
+    </svg>
+  </figure>
+  <p>Worked example with advantage +0.5 and ε = 0.2:</p>
+  <ul>
+    <li>ratio 1.1: min(1.1 × 0.5, 1.1 × 0.5) = 0.55. Raising the probability still pays.</li>
+    <li>ratio 1.3: min(1.3 × 0.5, 1.2 × 0.5) = 0.60, and 0.60 for any higher ratio too. The gradient for this decision is zero: it has moved enough for this batch.</li>
+  </ul>
+  <p>The <code>min</code> makes the objective pessimistic. If a training step accidentally made a good option <i>less</i> likely (ratio 0.7 with a positive advantage), nothing is clipped, and the next step pulls it back.</p>
+  <p>After a few epochs, the batch is thrown away and new games are played with the updated policy. A method that only learns from games played by its current policy is called <dfn>on-policy</dfn>. PPO is one.</p>
+  <details class="deep">
+    <summary><span class="kind">Theory</span>Where the ratio comes from, and what clipping replaces</summary>
+    <div class="body">
+      <p><b>The exact improvement.</b> The <i>performance difference lemma</i> (Kakade &amp; Langford, 2002) says how much better a new policy is than an old one: the old policy's advantages, averaged over the positions and options the <i>new</i> policy would reach.</p>
+      <div class="math">J(π<sub>new</sub>) − J(π<sub>old</sub>) = E<sub>s∼π_new, a∼π_new</sub>[ A<sub>old</sub>(s, a) ]</div>
+      <p>We can't play games with π<sub>new</sub> before we have it. Two approximations make it computable from the batch:</p>
+      <ul>
+        <li>keep the positions reached by π<sub>old</sub> (wrong, but only slightly while the policies are close);</li>
+        <li>correct the choice of options by <i>importance sampling</i>: an option the new policy picks twice as often counts twice. That factor is the ratio r = π<sub>new</sub>(a|s) / π<sub>old</sub>(a|s).</li>
+      </ul>
+      <div class="math">L(θ) = E<sub>s, a∼π_old</sub>[ r<sub>θ</sub>(s, a) · A<sub>old</sub>(s, a) ]</div>
+      <p>At θ = θ<sub>old</sub>, ∇r = ∇log π, so ∇L is exactly the policy gradient of section 3. L is a first-order model of the true improvement, trustworthy only near the old policy: the error from keeping the old positions grows with how far the policies drift apart, measured by their KL divergence.</p>
+      <p><b>Two ways to stay near.</b> TRPO (Schulman et al., 2015) maximizes L under a hard limit, average KL ≤ δ, solved with conjugate gradients and a line search: second-order, one big step per batch. PPO keeps the idea and drops the machinery: the clipped objective removes the incentive to move a ratio beyond 1 ± ε, which plain minibatch SGD with Adam can optimize, and which works with one network for the policy and the value.</p>
+      <p><b>Measuring the drift.</b> The update logs an estimate of KL(old ‖ new) from the saved log-probabilities. With log r = log π<sub>new</sub> − log π<sub>old</sub> on options sampled by the old policy, the estimator <code>(r − 1) − log r</code> is unbiased and never negative, since log x ≤ x − 1 (a trick from Schulman's note on approximating KL). If an epoch's average exceeds <code>target_kl = 0.05</code>, the remaining epochs of that update are skipped:</p>
+<pre><code>approx_kl = ((ratio - 1) - log_ratio).mean()
+clip_fraction = ((ratio - 1).abs() > config.clip).float().mean()
+...
+if config.target_kl is not None and np.mean(epoch_kl) > config.target_kl:
+    stopped_early = True
+    break</code></pre>
+    </div>
+  </details>
+</section>
+
+<!-- ===================================================================== 7 -->
+<section id="loss">
+  <h2><span class="n">07</span>The full recipe</h2>
+  <p>One more ingredient keeps the agent curious. The <dfn>entropy</dfn> of a decision measures how spread its probabilities are: − Σ p log p.</p>
+  <div class="grid g2">
+    <div class="card"><h4>Spread: entropy 1.39</h4><p>25 %, 25 %, 25 %, 25 %. Every option still gets tried.</p></div>
+    <div class="card"><h4>Decided: entropy 0.17</h4><p>97 %, 1 %, 1 %, 1 %. The three others are almost never tried again.</p></div>
+  </div>
+  <p>A small bonus for entropy slows down how fast the policy becomes certain, so it keeps testing options it currently thinks are worse. Discoveries come from those tests.</p>
+  <p>Each training step minimizes, over a minibatch:</p>
+  <div class="formula">loss = − clipped objective + 0.5 × (value − target)² − 0.01 × entropy
+    <span class="note">The value regression of section 4 and the policy share one network, so one loss trains both.</span></div>
+  <p>In PyTorch, with this repository's names:</p>
+<pre><code># minibatch: a list of Steps; actions, old_log_prob, advantage, target: tensors built from them
+batch = to_tensors(collate([step.encoded for step in minibatch]), device)
+out = net(batch)
+log_probs = torch.log_softmax(out.logits, dim=-1)            # -inf on illegal options
+new_log_prob = log_probs.gather(1, actions[:, None]).squeeze(1)
+ratio = torch.exp(new_log_prob - old_log_prob)                # old_log_prob was saved while playing
+
+adv = (advantage - advantage.mean()) / (advantage.std() + 1e-8)
+policy_loss = -torch.min(ratio * adv, ratio.clamp(1 - 0.2, 1 + 0.2) * adv).mean()
+value_loss = (out.value - target).pow(2).mean()
+legal = batch["option_mask"]
+entropy = -(log_probs.exp() * log_probs.masked_fill(~legal, 0.0)).sum(-1).mean()
+
+loss = policy_loss + 0.5 * value_loss - 0.01 * entropy
+optimizer.zero_grad()
+loss.backward()                                               # computes the gradient
+torch.nn.utils.clip_grad_norm_(net.parameters(), 0.5)
+optimizer.step()                                              # the training step</code></pre>
+  <p>Two lines in there are details from section 9: the advantages are rescaled to an average of 0 and a spread of 1 in each minibatch, and the gradient is capped in size before the step.</p>
+  <details class="deep">
+    <summary><span class="kind">Code</span>What <code>ppo.py</code> adds to the snippet above</summary>
+    <div class="body">
+      <ul>
+        <li><b>Equal-size minibatches.</b> <code>np.array_split(permutation, round(N / 4096))</code> rather than slices of exactly 4,096: a leftover of a few steps would rescale its advantages with a meaningless spread (a single step gives a standard deviation of NaN).</li>
+        <li><b>Sorted indices</b> inside each minibatch: gathering rows in increasing order is faster, and the order doesn't matter to the loss.</li>
+        <li><b>Padding trimmed per minibatch.</b> The batch is padded to the largest number of Pokémon and options of the whole iteration; <code>minibatch()</code> cuts it to the largest in the slice, so most forward passes are smaller.</li>
+        <li><b>Adam with <code>eps=1e-5</code></b> instead of PyTorch's 1e-8, as in the original PPO code (one of Huang et al.'s details). A larger ε damps the steps of parameters whose gradients are tiny.</li>
+        <li><b>Early stop on KL</b> (previous dropdown), and the metrics of section 8: approximate KL, clip fraction, gradient norm before clipping, explained variance.</li>
+        <li><b>The value is not clipped.</b> Some implementations also clip the value's change per update; the studies Huang et al. cite found it doesn't help, or even hurts, so it is left out.</li>
+        <li><b>The anchor term</b> of the warm start (section 9), only while its weight is above zero, so a faded anchor costs no extra forward pass.</li>
+      </ul>
+      <p><b>Why the <code>masked_fill</code> in the entropy.</b> Illegal options have log p = −∞ and p = e<sup>−∞</sup> = 0. In floating point, 0 × (−∞) is NaN, not 0, and one NaN in a sum makes the loss, then every parameter, NaN. Replacing the −∞ by 0 before multiplying gives the mathematical convention 0 log 0 = 0.</p>
+<pre><code>entropy = -(log_probs.exp() * log_probs.masked_fill(~legal, 0.0)).sum(-1).mean()</code></pre>
+    </div>
+  </details>
+</section>
+
+<!-- ===================================================================== 8 -->
+<section id="loop">
+  <h2><span class="n">08</span>The loop in this repository</h2>
+  <figure>
+    <svg viewBox="0 0 760 250" role="img" aria-label="Collect, compute advantages, update, evaluate, repeat">
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill: var(--muted)"/></marker></defs>
+      <rect x="10" y="40" width="165" height="110" rx="12" class="box"/>
+      <text x="92" y="68" text-anchor="middle" class="t">1 · Collect</text>
+      <text x="92" y="92" text-anchor="middle" class="s">GameBatch: hundreds</text><text x="92" y="108" text-anchor="middle" class="s">of games at once</text><text x="92" y="124" text-anchor="middle" class="s">saves log p and value</text>
+      <rect x="200" y="40" width="165" height="110" rx="12" class="box"/>
+      <text x="282" y="68" text-anchor="middle" class="t">2 · Advantages</text>
+      <text x="282" y="92" text-anchor="middle" class="s">GAE over each player's</text><text x="282" y="108" text-anchor="middle" class="s">trajectory, backward</text><text x="282" y="124" text-anchor="middle" class="s">from the result</text>
+      <rect x="390" y="40" width="165" height="110" rx="12" class="box"/>
+      <text x="472" y="68" text-anchor="middle" class="t">3 · Update</text>
+      <text x="472" y="92" text-anchor="middle" class="s">4 epochs of</text><text x="472" y="108" text-anchor="middle" class="s">minibatches, clipped</text><text x="472" y="124" text-anchor="middle" class="s">loss of section 7</text>
+      <rect x="580" y="40" width="170" height="110" rx="12" class="box"/>
+      <text x="665" y="68" text-anchor="middle" class="t">4 · Evaluate</text>
+      <text x="665" y="92" text-anchor="middle" class="s">every few updates:</text><text x="665" y="108" text-anchor="middle" class="s">games against greedy,</text><text x="665" y="124" text-anchor="middle" class="s">save the network</text>
+      <line x1="177" y1="95" x2="197" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
+      <line x1="367" y1="95" x2="387" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
+      <line x1="557" y1="95" x2="577" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
+      <path d="M 472 152 L 472 200 L 92 200 L 92 154" style="fill:none; stroke: var(--accent); stroke-width: 2" marker-end="url(#arrow)"/>
+      <text x="282" y="222" text-anchor="middle" class="s" style="fill: var(--accent)">throw the batch away, play new games with the updated network</text>
+    </svg>
+  </figure>
+  <p>What already exists (see <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md">rl-memo.md</a>, section 6): <code>encode</code> turns an observation into arrays, <code>PolicyValueNet</code> gives the scores and the value, <code>GameBatch</code> plays many games and returns finished <code>Episode</code>s with each player's <code>Step</code>s, and <code>act_on_requests</code> samples options and saves log p and value with each step. Steps 2 to 4 are in <code>rollout.py</code> (GAE), <code>ppo.py</code> (the update), <code>workers.py</code> (collection in worker processes) and <code>train.py</code> (the loop), and <code>scripts/train.py</code> runs it all:</p>
+<pre><code>uv run python scripts/train.py --run runs/first --workers 8
+uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</code></pre>
+  <p>One difference from the textbook loop: each worker keeps its games running from one update to the next, so no game is cut short. A game can therefore span two updates, and some steps were played by a slightly older policy than the one that played the rest. Each step keeps the log p of the policy that actually played it, so the ratio of section 6 stays correct, and the clipping absorbs the difference. The training log shows the average age of the steps, in updates ("lag").</p>
+
+  <details class="deep">
+    <summary><span class="kind">Objects</span>The classes of the loop, and what travels between processes</summary>
+    <div class="body">
+      <div class="uml-grid">
+        <div class="uml"><h5>GameBatch <small>rl/env.py</small></h5><ul>
+          <li>slots: 64 games paused at a decision</li>
+          <li>seats(game_number) → (Seat, Seat)</li>
+          <li>requests() → list[Request]</li>
+          <li>answer(actions, extras) → list[Episode]</li></ul></div>
+        <div class="uml"><h5>Learner <small>frozen</small></h5><ul>
+          <li>name: str <span class="cm"># "current" or "snapshot:120"</span></li>
+          <li>record: bool <span class="cm"># keep its steps?</span></li>
+          <li class="cm"># Seat = Learner | agent spec str</li></ul></div>
+        <div class="uml"><h5>Request → Step</h5><ul>
+          <li>slot, player, learner</li>
+          <li>observation, encoded: Encoded</li>
+          <li class="cm"># once answered, if record:</li>
+          <li>Step(encoded, action, extras)</li>
+          <li>extras = {log_prob, value, iteration}</li></ul></div>
+        <div class="uml"><h5>Episode</h5><ul>
+          <li>game_number, seed, seats</li>
+          <li>winner, end_reason, turns</li>
+          <li>steps: dict[seat, list[Step]]</li>
+          <li>outcome(player, draw) → ±1 | draw</li></ul></div>
+        <div class="uml"><h5>Rollout <small>rl/rollout.py</small></h5><ul>
+          <li>batch: Batch <span class="cm"># int16 / float16</span></li>
+          <li>actions, log_probs, values</li>
+          <li>advantages, targets</li></ul></div>
+        <div class="uml"><h5>Collectors / _Worker <small>rl/workers.py</small></h5><ul>
+          <li>N processes, one Pipe each</li>
+          <li>_Worker.nets: {name: CPU net}</li>
+          <li>_Worker.games: GameBatch(64)</li>
+          <li>run(task) → results, worker order</li></ul></div>
+      </div>
+      <div class="flowv">
+        <div class="stage"><b>Main process → every worker</b><code>CollectTask(iteration, weights, decisions, pool, added)</code>: the current weights (about 3 MB), how many decisions to record, the names of the snapshots that may be drawn as opponents, and the states of new snapshots only.</div>
+        <div class="arrow">↓</div>
+        <div class="stage"><b>Each worker</b>Loads the weights, then loops: <code>requests()</code>, one forward pass per network for all its paused games (grouped by learner name: current, or a snapshot), <code>answer()</code>, until it has recorded its share. Then GAE per trajectory and <code>compact()</code> to int16/float16.</div>
+        <div class="arrow">↓</div>
+        <div class="stage"><b>Worker → main process</b><code>(Rollout, game summaries, mean step age)</code>, pickled through the pipe. Main concatenates, pads, updates on the GPU, and starts the next iteration.</div>
+      </div>
+      <h4>Where to run the network while playing</h4>
+      <div class="ways">
+        <div class="way"><b>A central inference server</b>Workers only run games and send each observation to the GPU process, which batches requests from all workers (IMPALA, SEED RL). The right call for big networks; a round trip per decision.</div>
+        <div class="way chosen"><b>A CPU copy in each worker</b>The network is small (0.7M parameters), and one forward pass over 64 observations takes milliseconds on one core. No per-decision traffic: weights go out once per iteration, data comes back once. The GPU only does the update.</div>
+      </div>
+      <h4>Details worth knowing</h4>
+      <ul>
+        <li><b><code>spawn</code> on every platform.</b> Windows has no <code>fork</code>, and forking a process that already started PyTorch threads can deadlock. With <code>spawn</code>, the same code behaves the same on Linux, macOS and Windows.</li>
+        <li><b><code>torch.set_num_threads(1)</code> per worker.</b> Eight workers each starting eight math threads would fight over eight cores.</li>
+        <li><b>Seeds never overlap.</b> Worker w's game n plays seed <code>seed·10¹² + w·10⁹ + n</code>; evaluation starts at 10¹⁵ and the cloning teacher's games at 2·10¹⁵.</li>
+        <li><b>Games outlive iterations.</b> The <code>GameBatch</code> of a worker is created once; games paused at the end of one collection resume at the next with the new weights. Each step keeps the log-probability under the network that actually chose it, which is what the ratio needs.</li>
+        <li><b>Errors come back.</b> A worker that raises sends <code>("error", repr(error))</code> before dying, so the main process fails with the message instead of waiting forever on a pipe.</li>
+        <li><b><code>workers=0</code></b> runs the same worker code in the main process: tests and a debugger see exactly what the processes run.</li>
+      </ul>
+      <p>The engine's inverted control (walkthrough, section 3) is what makes <code>GameBatch</code> short: a paused game is just a <code>Game</code> whose <code>pending</code> decision waits, so 64 of them sit in a list until one batched forward pass answers them all.</p>
+    </div>
+  </details>
+
+  <h3>Starting values</h3>
+  <div class="tablewrap">
+    <table>
+      <tr><th>Setting</th><th class="num">Start with</th><th>What it does</th></tr>
+      <tr><td>Decisions per batch</td><td class="num">65,536</td><td>About 400 games. More gives steadier updates, fewer gives faster ones.</td></tr>
+      <tr><td>Epochs × minibatch</td><td class="num">4 × 4,096</td><td>64 training steps per batch.</td></tr>
+      <tr><td>Learning rate</td><td class="num">0.0003</td><td>With <i>Adam</i>, the usual variant of the training step that adapts the step size of each parameter.</td></tr>
+      <tr><td>γ, λ</td><td class="num">0.999, 0.95</td><td>Section 5.</td></tr>
+      <tr><td>ε</td><td class="num">0.2</td><td>Section 6.</td></tr>
+      <tr><td>Value and entropy weights</td><td class="num">0.5, 0.01</td><td>Section 7.</td></tr>
+      <tr><td>Gradient cap</td><td class="num">0.5</td><td>Section 9.</td></tr>
+      <tr><td>Draw reward</td><td class="num">−0.1</td><td>Section 9.</td></tr>
+    </table>
+  </div>
+
+  <h3>What to watch while it trains</h3>
+  <div class="grid g2">
+    <div class="card"><h4>Win rate against greedy</h4><p>The number that counts. Play the same seeds at every evaluation (a seed fixes every shuffle and coin flip of a game), so a change is not just different luck. The margin is ±2.2 points at 2,000 games.</p></div>
+    <div class="card"><h4>KL divergence</h4><p>A measure of how different two policies are on the same observations, 0 when identical. Between the old and the new policy after an update, around 0.01 to 0.02 is healthy. Much more means the steps are too big.</p></div>
+    <div class="card"><h4>Clip fraction</h4><p>The share of decisions whose ratio left the ±ε band. Around 0.1 to 0.3. Near 0: steps could be bigger. Near 1: too big.</p></div>
+    <div class="card"><h4>Explained variance</h4><p>How well the value predicts the targets: 0 is no better than always guessing the average, 1 is perfect. It should climb in the first hours.</p></div>
+    <div class="card"><h4>Entropy</h4><p>Should fall slowly. A collapse to near 0 early means the agent stopped exploring.</p></div>
+    <div class="card"><h4>Game length and deck outs</h4><p>The heuristic's first version lost every game to deck outs. Watch for the same temptation.</p></div>
+  </div>
+</section>
+
+<!-- ===================================================================== 9 -->
+<section id="details">
+  <h2><span class="n">09</span>Details that matter here</h2>
+  <p>PPO is famous for depending on small implementation choices (Huang et al., 2022, list 37 of them). These are the ones that matter most for this game.</p>
+  <div class="grid g2">
+    <div class="card"><span class="icon">🚫</span><h4>Illegal options stay at zero everywhere</h4><p>Masked at −∞ before the softmax, in the probabilities while playing, in the log p of the update, and in the entropy. In the entropy, 0 × log 0 must be written as 0, or it becomes "not a number" and poisons the step (the <code>masked_fill</code> in section 7).</p></div>
+    <div class="card"><span class="icon">👥</span><h4>One trajectory per player</h4><p>In self-play, both players' decisions are training data, as two trajectories with opposite results. The opponent's decisions are never part of your own trajectory: for you, they are the world moving between two of your decisions.</p></div>
+    <div class="card"><span class="icon">🧊</span><h4>Opponents that don't learn</h4><p>Against a past copy of the network or against greedy, only your side is recorded (<code>Learner(record=False)</code> for the copy). Mixing in past copies avoids going round in circles, where A beats B, B beats C and C beats A.</p></div>
+    <div class="card"><span class="icon">⚖️</span><h4>Rescaled advantages, capped gradients</h4><p>In each minibatch, the advantages are rescaled to an average of 0 and a spread of 1, and the gradient is capped in size (0.5). Both keep one strange batch from making a huge step.</p></div>
+    <div class="card"><span class="icon">⏱️</span><h4>Draws cost a little</h4><p>A game reaching 200 turns is a draw. At 0, an agent that is behind could learn to stall. At −0.1, stalling is worse than trying.</p></div>
+    <div class="card"><span class="icon">🎒</span><h4>A head start that fades</h4><p>First, train the policy to imitate greedy's choices, so self-play doesn't start from random play. Then add a penalty on the KL divergence from that imitation, and lower it to zero over the first part of training. After that, only wins and losses count, and the agent is free to drift away from greedy's style. <a href="#warm">In practice, below.</a></p></div>
+  </div>
+
+  <h3 id="warm">The head start, in practice</h3>
+  <p><b>Why it is needed.</b> The first training run started from random play. Two random players never take six prizes: their games end when a deck runs out. So the only thing the reward could teach was to win that race, and the agent learned exactly that. It won none of its games against greedy, because the reward had never shown it what attacking is worth. Starting from greedy's play fixes this: from the first update, games end on prizes, and the reward talks about prizes.</p>
+  <figure>
+    <svg viewBox="0 0 760 270" role="img" aria-label="Record greedy's games, clone greedy, then PPO with an anchor that fades">
+      <rect x="10" y="30" width="220" height="130" rx="12" class="box"/>
+      <text x="120" y="58" text-anchor="middle" class="t">1 · Record</text>
+      <text x="120" y="82" text-anchor="middle" class="s">greedy plays itself;</text><text x="120" y="98" text-anchor="middle" class="s">each decision is kept with</text><text x="120" y="114" text-anchor="middle" class="s">greedy's answer and the</text><text x="120" y="130" text-anchor="middle" class="s">result for that player</text>
+      <rect x="270" y="30" width="220" height="130" rx="12" class="box"/>
+      <text x="380" y="58" text-anchor="middle" class="t">2 · Clone</text>
+      <text x="380" y="82" text-anchor="middle" class="s">the policy learns to give</text><text x="380" y="98" text-anchor="middle" class="s">greedy's answer the highest</text><text x="380" y="114" text-anchor="middle" class="s">probability; the value</text><text x="380" y="130" text-anchor="middle" class="s">learns the result</text>
+      <rect x="530" y="30" width="220" height="130" rx="12" class="box"/>
+      <text x="640" y="58" text-anchor="middle" class="t">3 · PPO, anchored</text>
+      <text x="640" y="82" text-anchor="middle" class="s">starts from the clone;</text><text x="640" y="98" text-anchor="middle" class="s">the loss also pays for</text><text x="640" y="114" text-anchor="middle" class="s">drifting away from it,</text><text x="640" y="130" text-anchor="middle" class="s">less and less</text>
+      <line x1="232" y1="95" x2="267" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
+      <line x1="492" y1="95" x2="527" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
+      <!-- anchor weight over the updates -->
+      <line x1="540" y1="250" x2="745" y2="250" style="stroke: var(--border)"/>
+      <line x1="540" y1="190" x2="540" y2="250" style="stroke: var(--border)"/>
+      <polyline points="540,195 680,250 745,250" style="fill:none; stroke: var(--accent); stroke-width: 2.5"/>
+      <text x="535" y="199" text-anchor="end" class="s">0.5</text><text x="535" y="254" text-anchor="end" class="s">0</text>
+      <text x="680" y="266" text-anchor="middle" class="s">update 200</text>
+      <text x="600" y="210" class="s" style="fill: var(--accent)">anchor weight</text>
+      <text x="120" y="200" text-anchor="middle" class="s">scripts/clone.py record</text>
+      <text x="380" y="200" text-anchor="middle" class="s">scripts/clone.py fit</text>
+    </svg>
+  </figure>
+  <div class="grid g2">
+    <div class="card"><h4>Cloning: imitate greedy</h4><p>Copying a teacher's choices is called <dfn>behaviour cloning</dfn>. Its loss is the <dfn>cross-entropy</dfn>: −log of the probability the network gives to greedy's option. Greedy attached to Absol ex and the network gave that option 0.25: the loss is 1.39. At 0.9, it is only 0.11. The <dfn>agreement</dfn> is the share of decisions where the network's most likely option is greedy's. It is measured on games kept aside, one in twenty, which the network never trains on.</p></div>
+    <div class="card"><h4>The anchor: a leash that loosens</h4><p>During PPO, the loss adds <i>anchor weight</i> × KL(clone ‖ current): the KL divergence from the cloned policy to the one being trained. In this direction, dropping an option the clone liked costs a lot, while trying a new one costs little. So PPO can explore, but can't forget greedy's play while the value is still learning. The weight starts at 0.5 and falls to 0 over 200 updates. After that, only wins and losses count.</p></div>
+  </div>
+<pre><code>uv run python scripts/clone.py record --data runs/greedy-games --games 10000 --workers 8
+uv run python scripts/clone.py fit --data runs/greedy-games --run runs/clone
+uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt</code></pre>
+
+  <details class="deep">
+    <summary><span class="kind">Theory</span>Why KL(clone ‖ current) and not the other way round</summary>
+    <div class="body">
+      <p>The KL divergence is not symmetric. KL(p ‖ q) = Σ<sub>a</sub> p(a) · log(p(a) / q(a)) weighs each option by p, the first argument. The anchor uses p = the clone, q = the policy being trained:</p>
+      <div class="math">KL(clone ‖ current) = Σ<sub>a</sub> p<sub>clone</sub>(a) · [ log p<sub>clone</sub>(a) − log p<sub>current</sub>(a) ]</div>
+      <div class="tablewrap" style="background:var(--bg)">
+        <table>
+          <tr><th>The trained policy…</th><th>KL(clone ‖ current)</th><th>KL(current ‖ clone)</th></tr>
+          <tr><td>drops an option greedy liked (p<sub>clone</sub> = 0.6 → p<sub>current</sub> ≈ 0)</td><td>explodes: 0.6 × log(0.6 / ε)</td><td>small: that option has weight p<sub>current</sub> ≈ 0</td></tr>
+          <tr><td>tries an option greedy never played (p<sub>clone</sub> ≈ 0 → p<sub>current</sub> = 0.3)</td><td>small: weight p<sub>clone</sub> ≈ 0</td><td>explodes: 0.3 × log(0.3 / ε)</td></tr>
+        </table>
+      </div>
+      <p>The first direction is <i>mass-covering</i>: the policy must keep some probability wherever greedy had some, but is free to put probability elsewhere. The second is <i>mode-seeking</i>, and would forbid exactly the discoveries PPO is for. Behaviour cloning's cross-entropy is the same direction: it equals KL(teacher ‖ network) with the teacher as a one-hot distribution, up to a constant.</p>
+<pre><code>with torch.no_grad():
+    anchor_log_probs = torch.log_softmax(anchor(inputs).logits, dim=-1)
+# Σ over legal options of p_anchor × (log p_anchor − log p_net); illegal options count 0
+anchor_kl = (anchor_log_probs.exp() * (anchor_log_probs - log_probs).masked_fill(~legal, 0.0)).sum(-1).mean()
+loss = loss + anchor_weight * anchor_kl</code></pre>
+      <p>It is computed on the positions of the current batch, those the trained policy actually reaches, with the clone frozen. The weight falls linearly, <code>0.5 × max(0, 1 − (iteration − 1) / 200)</code>.</p>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Code</span>Cloning details: held-out games, schedule, what the value learns</summary>
+    <div class="body">
+      <ul>
+        <li><b>Hold out games, not decisions.</b> One game in twenty (<code>game_number % 20 == 0</code>) is kept for validation. Splitting by decision would put decision 14 of a game in training and decision 15 in validation; neighbouring decisions of one game are nearly the same position, so the agreement measured would be too optimistic.</li>
+        <li><b>Learning rate on a cosine</b> from 0.001 to 0 over the 8 epochs (<code>LambdaLR</code>), minibatches of 1,024, gradient capped at 1.0.</li>
+        <li><b>The value is trained too,</b> on the result of each game from the deciding player's side, discounted like PPO's targets (result × γ<sup>decisions left</sup>). It learns the value of greedy's play, V<sup>greedy</sup>: not the value of the policy PPO will become, but a far better start for the critic than random weights, which matters while the anchor holds the policy near greedy.</li>
+        <li><b>Recording is resumable.</b> Greedy's games are written as numbered <code>.npz</code> shards of 100 games, each saved to a temporary file and renamed, so a shard on disk is always complete. A stopped recording only plays the shards that are missing.</li>
+        <li><b>The checkpoint is an agent</b> (<code>policy:checkpoint=runs/clone/latest.pt</code>), evaluated against greedy at the end of cloning, and the starting point of PPO with <code>--init</code>: the network sizes come from the checkpoint.</li>
+      </ul>
+    </div>
+  </details>
+
+  <h3>Two more ways to weigh luck down</h3>
+  <div class="grid g2">
+    <div class="card"><h4>A value that sees the hidden cards</h4><p>Only the policy plays: the value is used during training and never when playing. So the value can be given what nobody can see: the order of both decks, the prizes, the opponent's hand. It then knows that "my next three cards are Energy" and judges decisions much more precisely. This is called an asymmetric actor-critic (Pinto et al., 2018), and Suphx used the same idea for Mahjong (Li et al., 2020). It isn't cheating, as long as the policy never sees those cards.</p></div>
+    <div class="card"><h4>Duplicate games for measuring</h4><p>When comparing two agents, play each seed twice with the seats swapped, as in duplicate bridge. Both agents get the same starting hands and prizes, so a lucky deal helps both equally. Today <code>play_match</code> swaps seats on consecutive seeds, so the deals differ. AIVAT (Burch et al., 2018) goes further, using a value to subtract the luck of each chance event when evaluating poker agents.</p></div>
+  </div>
+
+  <h3>Hardware: collect on CPUs, train on the GPU</h3>
+  <p>On one CPU core, collection runs at about 6,700 decisions per second with the network on the CPU too. The update, on the other hand, is a big computation on a large batch, which is what GPUs are good at. So the plan for a Windows computer with an NVIDIA GPU:</p>
+  <ul>
+    <li>Several worker processes play games, each with a CPU copy of the network, refreshed after each update.</li>
+    <li>The main process gathers their steps and runs the update on the GPU (with PyTorch's CUDA build).</li>
+    <li>Windows starts worker processes by launching Python again. Every script needs its <code>if __name__ == "__main__":</code> guard, and <code>PYTHONHASHSEED</code> must be fixed if exact replays matter.</li>
+  </ul>
+</section>
+
+<!-- ===================================================================== 10 -->
+<section id="compare">
+  <h2><span class="n">10</span>PPO, Deep Monte Carlo and AlphaZero</h2>
+  <p>Three families of methods learn games from self-play. They differ in the lesson they draw for each decision.</p>
+
+  <div class="grid g3">
+    <div class="card">
+      <span class="icon">🎯</span><h4>PPO</h4>
+      <p>Learns a policy, and a value to judge it.</p>
+      <ol><li>Play games with the policy.</li><li>Advantage of each decision (GAE).</li><li>Small, clipped step toward options with a positive advantage.</li></ol>
+    </div>
+    <div class="card">
+      <span class="icon">📊</span><h4>Deep Monte Carlo</h4>
+      <p>Learns the expected result of each option. <i>Monte Carlo</i> means learning from the actual results of played games, not from predictions.</p>
+      <ol><li>Play: take the option with the best expected result (sometimes a random one).</li><li>After the game, pull the expected result of each chosen option toward the actual result.</li></ol>
+    </div>
+    <div class="card">
+      <span class="icon">🌳</span><h4>AlphaZero</h4>
+      <p>Thinks ahead at every decision, then learns to imitate its own thinking.</p>
+      <ol><li>At each decision, try many continuations on a copy of the game (a <i>search</i>).</li><li>Train the policy to match what the search preferred, and the value to predict the result.</li></ol>
+    </div>
+  </div>
+
+  <h3>Deep Monte Carlo, in more detail</h3>
+  <p>The network learns a number for each option, often written Q(observation, option): the expected result if that option is taken and the game continues as usual. Its lesson is a regression: after the game, the Q of every chosen option is pulled toward the actual result. To keep exploring, it picks a random option in a small share of decisions (1 % for example). DouZero, which reached top human level at the Chinese card game Dou Dizhu, is built this way (Zha et al., 2021). It describes each action by its features, as our options already are.</p>
+  <div class="decision">
+    <div class="head"><span>Main action · Deep Monte Carlo's view</span><span>expected result</span></div>
+    <div class="opt"><span>Attach Lightning to Rayquaza ex δ</span><div class="bar"><span style="width:62%"></span></div><span class="p">+0.24</span></div>
+    <div class="opt"><span>Bench Absol ex</span><div class="bar"><span style="width:58%"></span></div><span class="p">+0.16</span></div>
+    <div class="opt"><span>Play Holon Mentor</span><div class="bar"><span style="width:55%"></span></div><span class="p">+0.10</span></div>
+    <div class="opt"><span>End turn</span><div class="bar"><span style="width:30%"></span></div><span class="p">−0.40</span></div>
+  </div>
+  <p>Its strengths: no ratio, no clipping, few settings, and steady training. Its weaknesses: the lesson is the raw result, with all the luck of section 4 and no value to subtract it. And it always takes the best-looking option, so it can't mix strategies. With hidden information, being predictable is a weakness: an opponent that knows you always keep a Super Scoop Up for the KO can play around it.</p>
+
+  <h3>AlphaZero, in more detail</h3>
+  <figure>
+    <svg viewBox="0 0 760 230" role="img" aria-label="A search tree guided by the policy and the value">
+      <rect x="320" y="12" width="120" height="36" rx="10" style="fill: var(--accent-soft); stroke: var(--accent)"/>
+      <text x="380" y="35" text-anchor="middle" class="t">now</text>
+      <g style="stroke: var(--muted); stroke-width: 1.5">
+        <line x1="380" y1="48" x2="160" y2="98"/><line x1="380" y1="48" x2="380" y2="98"/><line x1="380" y1="48" x2="600" y2="98"/>
+        <line x1="160" y1="132" x2="90" y2="178"/><line x1="160" y1="132" x2="230" y2="178"/>
+        <line x1="380" y1="132" x2="380" y2="178"/>
+      </g>
+      <rect x="85" y="98" width="150" height="34" rx="9" class="box"/><text x="160" y="120" text-anchor="middle" class="s">Attach · 41 visits</text>
+      <rect x="305" y="98" width="150" height="34" rx="9" class="box"/><text x="380" y="120" text-anchor="middle" class="s">Bench Absol · 14</text>
+      <rect x="525" y="98" width="150" height="34" rx="9" class="box"/><text x="600" y="120" text-anchor="middle" class="s">End turn · 2</text>
+      <rect x="40" y="178" width="100" height="30" rx="8" class="box"/><text x="90" y="198" text-anchor="middle" class="s">value +0.3</text>
+      <rect x="180" y="178" width="100" height="30" rx="8" class="box"/><text x="230" y="198" text-anchor="middle" class="s">value +0.1</text>
+      <rect x="330" y="178" width="100" height="30" rx="8" class="box"/><text x="380" y="198" text-anchor="middle" class="s">value −0.2</text>
+      <text x="560" y="170" class="s">The policy says which options</text><text x="560" y="186" class="s">to try first; the value replaces</text><text x="560" y="202" class="s">playing each line to the end.</text>
+    </svg>
+    <figcaption>A search before one decision. The share of visits per option becomes the policy's lesson.</figcaption>
+  </figure>
+  <p>AlphaZero (Silver et al., 2018) mastered chess, shogi and Go this way. Its lesson is the best of the three: a search that looked ahead is a better teacher than one game's result. But it needs two things this game doesn't give easily:</p>
+  <ul>
+    <li><b>A copy of the game to search on, fast.</b> Our <code>Game.clone()</code> replays the whole game from its seed, which is much too slow for hundreds of copies per decision.</li>
+    <li><b>Knowing the position.</b> In chess, both players see everything. Here, a copy of the game knows the order of the decks and the opponent's hand: searching on it would be cheating. The usual repair is to guess: draw several possible hidden states that match what you know (<code>unseen_cards</code>), search on each, and combine (information-set search, Cowling et al., 2012). Even then, the search assumes that later in the game you will know the cards you guessed, which makes it overrate some lines.</li>
+  </ul>
+  <p>And it costs: hundreds of network calls per decision, so collecting the same number of games takes about a hundred times longer.</p>
+
+  <h3>Side by side</h3>
+  <div class="tablewrap">
+    <table>
+      <tr><th></th><th>PPO</th><th>Deep Monte Carlo</th><th>AlphaZero</th></tr>
+      <tr><td><b>Lesson per decision</b></td><td>Advantage: result compared with the value, spread over time by GAE</td><td>The raw result</td><td>What a search preferred</td></tr>
+      <tr><td><b>Luck in the lesson</b></td><td>Reduced by the value</td><td>All of it</td><td>Reduced by the search and the value</td></tr>
+      <tr><td><b>Hidden cards</b></td><td>Fine: a policy that draws at random can mix strategies</td><td>Fine to play, but always predictable</td><td>Hard: needs guessed hidden states</td></tr>
+      <tr><td><b>Needs a fast copy of the game</b></td><td>No</td><td>No</td><td>Yes</td></tr>
+      <tr><td><b>Network calls per decision</b></td><td>1</td><td>1</td><td>Hundreds</td></tr>
+      <tr><td><b>Settings to tune</b></td><td>Several</td><td>Few</td><td>Several, plus the search</td></tr>
+      <tr><td><b>For this repository</b></td><td><span class="verdict go">first choice</span></td><td><span class="verdict maybe">fallback</span></td><td><span class="verdict later">later, as an add-on</span></td></tr>
+    </table>
+  </div>
+  <div class="callout blue">
+    <p><b>The plan.</b> PPO first: it fits what exists, handles hidden cards, and its value weighs luck down. Deep Monte Carlo is the fallback if PPO proves unstable. A search can come later at play time only: a trained network plus a small search over guessed hidden states, as a "think harder" mode when it plays you.</p>
+  </div>
+</section>
+
+<!-- ===================================================================== glossary -->
+<section id="glossary">
+  <h2><span class="n">··</span>Glossary</h2>
+  <dl class="glossary">
+    <dt>action</dt><dd>Choosing one option of a decision.</dd>
+    <dt>actor-critic</dt><dd>A policy (the actor) trained with the help of a value (the critic).</dd>
+    <dt>advantage</dt><dd>How much better than expected things turned out after a decision.</dd>
+    <dt>agreement</dt><dd>Share of decisions where the cloned network's most likely option is the teacher's.</dd>
+    <dt>anchor</dt><dd>A penalty on the KL divergence from the cloned policy, which fades during the first updates.</dd>
+    <dt>batch, epoch, minibatch</dt><dd>The decisions collected between two updates; one pass over them; the slice used for one training step.</dd>
+    <dt>behaviour cloning</dt><dd>Training the policy to copy a teacher's choices.</dd>
+    <dt>clip fraction</dt><dd>Share of decisions whose ratio left the ±ε band in an update.</dd>
+    <dt>cross-entropy</dt><dd>−log of the probability given to the teacher's option: 0 when the network was sure of it.</dd>
+    <dt>discount γ</dt><dd>A reward k decisions away counts γ<sup>k</sup>.</dd>
+    <dt>entropy</dt><dd>How spread a decision's probabilities are.</dd>
+    <dt>episode</dt><dd>One game.</dd>
+    <dt>explained variance</dt><dd>How well the value predicts its targets, from 0 (useless) to 1 (perfect).</dd>
+    <dt>GAE, λ</dt><dd>A blend of TD errors over the next decisions; λ sets how far ahead it looks.</dd>
+    <dt>gradient</dt><dd>For each parameter, the direction that lowers the loss.</dd>
+    <dt>KL divergence</dt><dd>How different two policies are on the same observations.</dd>
+    <dt>learning rate</dt><dd>The size of a training step.</dd>
+    <dt>loss</dt><dd>A number that is small when the network does what we want.</dd>
+    <dt>network, parameters</dt><dd>The function that gives scores and the value; its adjustable numbers.</dd>
+    <dt>observation</dt><dd>What one player is allowed to see.</dd>
+    <dt>old / new policy</dt><dd>The policy that played the batch; the one being trained on it.</dd>
+    <dt>on-policy</dt><dd>Learning only from games played by the current policy.</dd>
+    <dt>policy</dt><dd>A probability for each option of a decision.</dd>
+    <dt>ratio</dt><dd>New probability of the chosen option divided by its old probability.</dd>
+    <dt>regression</dt><dd>Pulling a prediction toward targets by minimizing the squared error.</dd>
+    <dt>reward, result</dt><dd>What the game pays at the end: +1, −1, or −0.1 for a draw.</dd>
+    <dt>score, softmax</dt><dd>The network's number for an option; the formula that turns scores into probabilities.</dd>
+    <dt>self-play</dt><dd>The agent playing against copies of itself.</dd>
+    <dt>TD error</dt><dd>Change in value between a decision and the same player's next one, plus any reward.</dd>
+    <dt>trajectory</dt><dd>One player's decisions in one game.</dd>
+    <dt>value</dt><dd>The network's prediction of the result, from −1 to +1.</dd>
+  </dl>
+</section>
+
+<section id="references">
+  <h2><span class="n">··</span>References</h2>
+  <ul class="muted" style="font-size:15px">
+    <li>Williams (1992). Simple statistical gradient-following algorithms for connectionist reinforcement learning. <i>Machine Learning</i>. (REINFORCE)</li>
+    <li>Sutton (1988). Learning to predict by the methods of temporal differences. <i>Machine Learning</i>. (TD, TD(λ))</li>
+    <li>Kakade, Langford (2002). Approximately optimal approximate reinforcement learning. <i>ICML</i>. (performance difference lemma)</li>
+    <li>Schulman, Levine, Moritz, Jordan, Abbeel (2015). Trust region policy optimization. <i>ICML</i>. (TRPO)</li>
+    <li>Schulman (2020). Approximating KL divergence. Blog note. (the (r − 1) − log r estimator)</li>
+    <li>Vinyals, Fortunato, Jaitly (2015). Pointer networks. <i>NeurIPS</i>.</li>
+    <li>Schulman, Moritz, Levine, Jordan, Abbeel (2016). High-dimensional continuous control using generalized advantage estimation. <i>ICLR</i>. (GAE)</li>
+    <li>Schulman, Wolski, Dhariwal, Radford, Klimov (2017). Proximal policy optimization algorithms. <i>arXiv:1707.06347</i>. (PPO)</li>
+    <li>Huang, Dossa, Raffin, Kanervisto, Wang (2022). The 37 implementation details of proximal policy optimization. <i>ICLR blog track</i>.</li>
+    <li>Pinto, Andrychowicz, Welinder, Zaremba, Abbeel (2018). Asymmetric actor critic for image-based robot learning. <i>RSS</i>.</li>
+    <li>Li et al. (2020). Suphx: mastering Mahjong with deep reinforcement learning. <i>arXiv:2003.13590</i>.</li>
+    <li>Burch, Schmid, Moravčík, Morrill, Bowling (2018). AIVAT: a new variance reduction technique for agent evaluation in imperfect information games. <i>AAAI</i>.</li>
+    <li>Zha et al. (2021). DouZero: mastering DouDizhu with self-play deep reinforcement learning. <i>ICML</i>. (Deep Monte Carlo)</li>
+    <li>Silver et al. (2018). A general reinforcement learning algorithm that masters chess, shogi, and Go through self-play. <i>Science</i>. (AlphaZero)</li>
+    <li>Cowling, Powley, Whitehouse (2012). Information set Monte Carlo tree search. <i>IEEE Transactions on Computational Intelligence and AI in Games</i>.</li>
+  </ul>
+</section>
+
+<footer>ptcg-rl · learning by playing · December 2026 · <a href="index.html">back to the walkthrough</a></footer>
+</main>
+
+<script>
+(function () {
+  const svgNS = "http://www.w3.org/2000/svg";
+  const el = (name, attrs) => { const node = document.createElementNS(svgNS, name); for (const k in attrs) node.setAttribute(k, attrs[k]); return node; };
+
+  // Section 1: a row of decisions, yours and the opponent's, by turns.
+  const dots = document.getElementById("timeline-dots");
+  const pattern = [3, 2, 4, 3, 2, 4, 3, 2, 3, 2];  // decisions per turn, alternating players
+  let x = 40;
+  pattern.forEach((count, turn) => {
+    for (let i = 0; i < count; i++) {
+      const mine = turn % 2 === 0;
+      dots.appendChild(el("circle", { cx: x, cy: 80, r: 7, style: mine ? "fill: var(--accent)" : "fill: var(--surface); stroke: var(--muted); stroke-width: 1.5" }));
+      x += 16;
+    }
+    x += 10;
+  });
+
+  // Section 3: one REINFORCE step on the four options, won or lost.
+  const before = [0.546, 0.245, 0.164, 0.045];
+  const after = { won: [0.580, 0.229, 0.150, 0.041], lost: [0.512, 0.261, 0.178, 0.049] };
+  const demo = document.getElementById("reinforce-demo");
+  demo.querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+    demo.querySelectorAll("button").forEach(other => other.classList.toggle("on", other === button));
+    after[button.dataset.outcome].forEach((p, i) => {
+      demo.querySelector(`[data-p="${i}"]`).style.width = (p * 100).toFixed(1) + "%";
+      demo.querySelector(`[data-pt="${i}"]`).textContent = (p * 100).toFixed(1) + "%";
+    });
+  }));
+
+  // Section 5: weight of the TD error k decisions later, for the chosen λ.
+  const gamma = 0.999, steps = 30;
+  const chart = document.getElementById("gae-chart");
+  const slider = document.getElementById("lambda"), out = document.getElementById("lambda-out"), caption = document.getElementById("gae-caption");
+  function draw() {
+    const lam = Number(slider.value);
+    out.textContent = lam.toFixed(2);
+    chart.replaceChildren();
+    chart.appendChild(el("line", { x1: 40, y1: 130, x2: 740, y2: 130, class: "axis" }));
+    const width = 700 / steps;
+    for (let k = 0; k < steps; k++) {
+      const weight = Math.pow(gamma * lam, k);
+      const h = weight * 110;
+      chart.appendChild(el("rect", { x: 42 + k * width, y: 130 - h, width: width - 5, height: Math.max(h, 0.5), rx: 2, style: k === 0 ? "fill: var(--accent)" : "fill: var(--blue)" }));
+      if (k % 5 === 0) { const label = el("text", { x: 42 + k * width + (width - 5) / 2, y: 150, "text-anchor": "middle", class: "s" }); label.textContent = k === 0 ? "this one" : "+" + k; chart.appendChild(label); }
+    }
+    const title = el("text", { x: 40, y: 14, class: "s" }); title.textContent = "weight"; chart.appendChild(title);
+    const gl = gamma * lam;
+    let text;
+    if (lam === 0) text = "λ = 0: only this decision's TD error. Little noise, but it trusts the value completely.";
+    else if (gl >= 0.999 * 0.999 && lam >= 0.999) text = "λ = 1: every later TD error counts almost fully (only γ shrinks it), which adds up to the result minus the value. No trust in the value, all the noise.";
+    else { const half = Math.log(0.5) / Math.log(gl); text = `λ = ${lam.toFixed(2)}: a TD error ${half.toFixed(1)} decisions later counts half as much as this decision's.`; }
+    caption.textContent = text;
+  }
+  slider.addEventListener("input", draw);
+  draw();
+})();
+</script>
+</body>
+</html>

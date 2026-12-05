@@ -42,7 +42,7 @@ game.winner, game.end_reason               # winner None on a draw
 
 ## 2. Opponents and benchmarks
 
-**Agents** implement `ptcg_rl/agents/base.py`: `start_game(player, seed)`, then `choose(observation) -> index`. A trained policy wrapped as an `Agent` plugs into everything below. It can also be played in the browser (`scripts/play.py --agent <name>` once it's registered in `AGENTS`). The owner's games against the heuristic were the main source of improvements.
+**Agents** implement `ptcg_rl/agents/base.py`: `start_game(player, seed)`, then `choose(observation) -> index`. A trained policy wrapped as an `Agent` plugs into everything below. It can also be played in the browser (`scripts/play.py --agent <name>` once it's registered in `AGENTS`). Games played against the heuristic in the browser were the main source of improvements.
 
 | Agent spec | What it is | Cost (CPU, on a busy machine) |
 |---|---|---|
@@ -86,7 +86,7 @@ The heuristic was built in layers that only read the observation, so that each o
 
 `option_scores` was written to be reused for behaviour cloning. The scale is not uniform across decision kinds:
 - **Decisions the forward model handles** (main actions, targets, searches, powers) score the best end-of-turn Φ, plus 10⁻⁶ × Φ right after the option.
-- **The owner's rules shift some scores.**
+- **Hand-written rules shift some scores.**
   - "Attach before ending the turn" puts the turn-ending options exactly 1 below the best attachment.
   - Holding Absol ex and Jolteon ★ in hand pushes their bench option below ending the turn.
   - A free-retreat promote gets +100.
@@ -110,9 +110,116 @@ A softmax over these scores needs a temperature per decision kind, or a rank-bas
 
 ## 5. Friction points you may hit
 
-The architecture review of 05/12/2026 flagged these for the moment they are needed. None was changed in advance.
+The architecture review of 05/12/2026 flagged these for the moment they are needed. Two are now resolved (section 6).
 
-- **Greedy identifies decisions by their prompt text** and parses some labels. Structured fields (the source card, the attack name, the zone a card comes from) could be added to `observe`'s decision view if an encoder needs them. Adding keys doesn't affect the frozen agents.
+- **Greedy identifies decisions by their prompt text** and parses some labels. *Resolved for learners:* the decision view now has structured fields (section 6). Greedy still reads prompts, which are unchanged.
 - **The translation from a decision to its outcomes** (`_outcomes`, `_main_action`, `_target`, `_power`, `_choose_card` in `greedy.py`) lives in the agent. It could move into `ptcg_rl/heuristic/`, if a learner needs the heuristic's outcomes without its policy.
-- **`arena.play_game` has no per-decision hook.** `fit_weights.py` copies the game loop to record samples, and trajectory collection would need the same.
+- **`arena.play_game` has no per-decision hook.** *Resolved:* `play_game(..., on_decision=hook)` calls `hook(game, decision, observation, choice)` before each answer is applied, and `fit_weights.py` uses it.
 - **Deck-specific data** is spread over several heuristic modules (card values, powers, search Trainers), and a few rule constants are spread over the engine and the heuristic. This matters for other decks and other years' rules, not for this phase.
+
+## 6. Phase 5 so far: the environment, the encoder and the network
+
+**Structured decisions.** `Decision` has two new fields, copied into `observe`'s decision view:
+- `source`: the card effect asking (a Trainer, an attack, a Poké-Power). It is None for the game's own questions: main action, setup, promotion, mulligan draws, paying a retreat cost.
+- `subject`: the Pokémon the question is about, `(owner, position)`, when the options don't say it. Examples: the Pokémon Cursed Eyes takes counters from, and the one losing an Energy card. Before this field, Cursed Eyes' second question was unanswerable from the observation alone (greedy remembers the first answer itself).
+
+Options gained `attack` (the attack's name; `card` is the card it's printed on), `count` (for `count` options), and `zone` (`deck` or `discard`, for Holon Transceiver). Prompts and labels are unchanged: greedy plays the same games (histories compared on 8 seeds with `PYTHONHASHSEED=0`).
+
+**`ptcg_rl/rl/`** (the `rl` dependency group: numpy, torch; installed by default with `uv sync`):
+
+| Module | What it does |
+|---|---|
+| `vocab.py` | Indices of cards, attacks, effect sources, decision and option kinds, zones. Unknown names raise. |
+| `encode.py` | `encode(observation) -> Encoded`: one token per Pokémon in play, 11 zone tokens (card counts of hand, discard, unseen, known prizes, Supporter zone and limbo, per side), global numbers, the decision, and the options with a pointer to their target's token. `collate` pads a batch. About 26 µs per observation. |
+| `network.py` | `PolicyValueNet`: a transformer over [summary, zones, Pokémon], then an MLP scores each option against the summary (illegal ones get -inf), and a value head in [-1, 1]. Default 128 wide, 3 layers, 0.7M parameters. |
+| `env.py` | `GameBatch`: many games at once. Each seat is a `Learner` (answered in batch by a network) or an agent spec (answered inside). It records the learners' steps and returns finished games as `Episode`s with `outcome(player)`. |
+| `policy.py` | `act` / `act_on_requests` (sample or argmax, with log-probability and value), and `PolicyAgent`. It is also registered as `policy:checkpoint=path[,sample=1][,temperature=…]`, so a checkpoint plays in `simulate.py`, the arena and `play.py`. |
+
+**Why one token per zone and not per card.** A token per card in hand, discard and unseen cards gave up to 90 tokens per position. The first version (2M parameters) took 160 ms per batch of 256 on the CPU. Zone tokens bring that down to about 25 tokens, and 0.7M parameters take 21 ms (8 ms on MPS).
+
+**Throughput** (`scripts/bench_rl.py`, untrained network, self-play, one process on the M5):
+- CPU, 128 games at once: about 6,700 learner decisions per second (38 games per second), with the network about half the time.
+- MPS is slower at this size: 3,900 decisions per second at 128 games, 5,800 at 256. Transfers and per-call overhead outweigh the compute.
+- So collection should run on CPU worker processes, and only the PPO update needs the GPU.
+- 10⁸ decisions is about 4 hours of one process, before the update and with no greedy opponents (greedy costs seconds per game).
+
+**Next:** the PPO trainer (section 8), then the warm start from greedy (section 9).
+
+The tutorial [ppo.html](ppo.html) explains PPO from scratch, with the implementation plan for this repository and a comparison with Deep Monte Carlo and AlphaZero.
+
+**Training machine.** Two are available: Ubuntu with an RTX 3070 and an Intel Core i7, and Windows with an RTX 3060 and a Ryzen 7 6000. Ubuntu is the choice (section 8): on Linux, the PyTorch wheels on PyPI already include CUDA, so `uv sync` installs a GPU build with no change to `pyproject.toml`. The 3070 is also the faster card. The code still runs on Windows: workers are started with "spawn" everywhere, and the scripts have their `if __name__ == "__main__":` guard.
+
+## 7. Follow-ups, once training gives good results
+
+Noted on 05/12/2026, to do only once an agent plays well. None is started.
+
+- **Trick finder.** Play a few thousand self-play games and log the decisions where the agent's top option differs from greedy's and the agent's value is clearly higher afterwards. Group them by card and decision kind, with replays to open in the browser.
+- **The agent judges your moves in the browser.** After each of your decisions, show the probability the agent gave your option and the option it preferred. Flag the moves where it disagrees strongly: your option was below a few percent and its favourite was well above. Show its value before and after.
+- **Show the opponent's moves in the browser.** When the opponent acts, show the card used for about 2 seconds with what it did. For moves between two Pokémon, show both with an arrow. For Cursed Eyes, that means where the counters came from, where they went, and how much damage moved. The same applies to an attack's damage on each target, Energy attachments, evolutions and retreats. This needs structured events from the engine (who, what, from, to, how much), not the text of the log.
+- **Duplicate evaluation.** Play each seed twice with the seats swapped, so both agents get the same starting hands and prizes. Today `play_match` swaps seats on consecutive seeds, so the deals differ, and luck widens the margins.
+- **A value that sees hidden cards (asymmetric critic).** The value is only used in training, so it may read both decks, the prizes and the opponent's hand. It then judges decisions with less luck in the lesson. Worth trying if training is slow because of noise.
+
+## 8. The PPO trainer and how long training should take
+
+**What it is.** `scripts/train.py` runs the loop of [ppo.html](ppo.html), section 8:
+- `rollout.py` computes GAE per player trajectory and stores the steps padded, in int16 and float16.
+- `ppo.py` runs the update: clipped loss over the legal options, value loss, entropy bonus, and an early stop when the KL from the playing policy passes 0.05.
+- `workers.py` collects in worker processes and draws an opponent per game from an `OpponentMix` (self-play, a past snapshot, or an agent spec). It also plays evaluation games.
+- `train.py` runs the loop and writes `metrics.jsonl`, `evaluations.jsonl` and checkpoints. A checkpoint is also an agent: `policy:checkpoint=runs/<name>/latest.pt`.
+
+**Choices worth knowing.**
+- **Games in flight.** Workers keep their games running across updates, so no game is cut short. Each step keeps the log-probability of the policy that played it. The cost is staleness: with `workers × games_in_flight` games in flight, a game spans about `workers × games_in_flight × 90 / decisions_per_iteration` updates. The defaults (8 × 64 games, 65,536 decisions) give about 0.7. The log prints it as "lag".
+- **Greedy is expensive as a training opponent.** On the M5 with 8 workers, pure self-play collects about 22,000 decisions per second. With greedy (`plan_depth=0`) in 5 % of the games it drops to 12,600, and at 15 % to 6,100. The default is 5 %. Evaluation tracks progress against greedy anyway.
+- **Evaluation** plays its most likely option, as against a human, on fixed seeds from `eval_seed`. The default is 400 games against `greedy:plan_depth=0` every 20 iterations. A full-strength `greedy` costs about 3 s per game for its side, so evaluate against it rarely (`--eval-opponent greedy`).
+
+**Running it on the Ubuntu machine.**
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh     # uv, if missing
+git clone <this repository> && cd ptcg-rl
+uv sync                                             # Linux wheels of PyTorch include CUDA
+uv run python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name())"
+uv run python scripts/train.py --run runs/smoke --iterations 3 --eval-every 3 --eval-games 64   # measures the machine
+uv run python scripts/train.py --run runs/first --workers 8
+```
+
+- The lock file pins PyTorch's CUDA 13 build for Linux, which needs a recent NVIDIA driver. `nvidia-smi` shows the highest CUDA version the driver supports. If it is below 13, update the driver, or install PyTorch from the PyTorch index for the CUDA version shown.
+- `--workers`: one per physical core, minus one for the main process. More workers make collection faster, but too many slow down the update on the same CPU.
+- Run long trainings in `tmux` or with `nohup`, and continue after an interruption with `--resume`.
+
+**A rough estimate of training time.** These are guesses built from measurements on the M5 and published hardware ratios, not measurements on the Ubuntu machine. The smoke run above prints the real `collect` and `update` seconds per iteration.
+
+| | M5 (measured) | Ubuntu: i7 + RTX 3070 (estimated) |
+|---|---|---|
+| Collection, 8 workers, 5 % greedy | 12,600 decisions/s | 8,000 to 15,000 decisions/s, depending on the i7's generation |
+| Update (fwd + backward), per sample | 8,000 samples/s on MPS | 40,000 to 80,000 samples/s |
+| One iteration: 65,536 decisions, 4 epochs | 5 s + 33 s | 4 to 8 s + 3 to 7 s |
+| Training throughput | about 1,700 decisions/s | 4,000 to 9,000 decisions/s, i.e. 15 to 30 million decisions or 100,000 to 200,000 games per hour |
+
+How many decisions it needs is the real unknown. Guesses, to check against the evaluations:
+- **Within the first hour:** it stops losing to deck outs and beats random easily.
+- **About 10⁸ decisions, 3 to 7 hours:** a reasonable point to compare with `greedy:plan_depth=0`.
+- **10⁹ decisions, 1.5 to 3 days:** the order of magnitude PLAN.md expected for beating the heuristic. It isn't guaranteed. If progress against greedy stalls, the next levers are the warm start (section 3) and a larger network.
+
+**First learning check, on the M5 (05/12/2026).** Settings: 40 iterations of 16,384 decisions, 6 workers × 96 games, the update on MPS. Opponents: 70 % self-play, 10 % snapshots, 20 % random. It took 8 minutes for 690,000 decisions.
+- **The mechanics work.** The value went from useless to predictive: explained variance 0.07 at iteration 5, 0.80 at iteration 30. Entropy fell slowly (1.52 → 1.24). KL stayed around 0.007 and the clip fraction around 0.1, both healthy. In training games, its win rate against random rose from about 50 % to nearly 100 %.
+- **It found a shortcut.** 90 to 99 % of its games still end in a deck out. Playing its most likely option, it beats random 78 to 98 %, and greedy (`plan_depth=0`) 0 times out of 120 at every evaluation. It learned to win the race to the last card, not to take prizes. That was to be expected: games between near-random players never end on prizes, so the reward never shows what attacking is worth.
+- **Staleness.** 96 games per worker for 16,384 decisions per iteration gave a lag of about 2.6 updates. That's why the default is now 64 games per worker for 65,536 decisions.
+- **Consequence for long runs.** Start from the warm start (section 3), so that games end on prizes from the first iteration. More greedy in the mix, or a temporary bonus per prize taken (PLAN.md, phase 5), are the other levers. A long run from scratch would probably need a lot of games before it discovers attacking on its own.
+
+Two speed-ups are not implemented yet. Collecting the next batch while the GPU updates would make iterations up to twice as fast. A larger model would also use the GPU better.
+
+## 9. The warm start: cloning greedy, then an anchored PPO
+
+**Why.** The first learning check (section 8) started from random weights and found the deck-out shortcut: near-random players never take six prizes, so the reward never showed what attacking is worth. Starting from a network that plays like greedy makes games end on prizes from the first iteration. The tutorial explains it with a diagram: [ppo.html](ppo.html), section 9, "The head start, in practice".
+
+**What it is** (`ptcg_rl/rl/clone.py`, `scripts/clone.py`):
+- `record`: the teacher plays itself, and every decision is kept with the teacher's answer and that player's result, discounted by γ per later decision as PPO's targets are. Shards of 100 games go to `runs/<data>/shard_XXXXX.npz`. A stopped recording keeps its shards and continues. Teacher seeds start at 2 × 10¹⁵, away from training and evaluation seeds.
+- `fit`: cross-entropy on the teacher's answer, plus the value loss, with Adam and a cosine learning rate. One game in 20 is held out to measure agreement on games the network never saw. It ends with evaluation games against `greedy:plan_depth=0`.
+- `scripts/train.py --init runs/clone/latest.pt`: PPO starts from the clone (its network sizes replace `--width` and `--layers`) and adds `anchor_weight × KL(clone ‖ current)` to the loss. The weight starts at 0.5 (`--anchor`) and falls linearly to 0 over 200 iterations (`--anchor-iterations`). After that the anchor's forward pass is skipped. `--resume` finds the anchor in the checkpoint.
+
+**Costs.**
+- The teacher: full `greedy` takes about 5 s per game for both seats on the M5, `greedy:plan_depth=0` 0.9 s. A game gives about 110 decisions.
+- Memory: about 2 KB per decision once padded, so 10,000 games (1.1M decisions) need about 2.5 GB when cloning.
+
+**A bug found on the way.** The PPO update cut each epoch into minibatches of 4,096 plus a leftover. A leftover of one step normalizes its advantages with an undefined standard deviation, which gives NaN and ruins the weights. Minibatches are now of equal sizes (`np.array_split`).
