@@ -1,0 +1,81 @@
+"""Answer decisions with a network: in batches for training, or one at a time as an Agent."""
+
+from __future__ import annotations
+
+from typing import Sequence
+
+import numpy as np
+import torch
+
+from ptcg_rl.agents import Agent
+
+from .encode import Encoded, collate, encode
+from .env import Request
+from .network import PolicyValueNet, to_tensors
+
+
+@torch.inference_mode()
+def act(
+    net: PolicyValueNet,
+    encoded: Sequence[Encoded],
+    *,
+    sample: bool = True,
+    temperature: float = 1.0,
+    generator: torch.Generator | None = None,
+    device: torch.device | str = "cpu",
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(actions, log-probabilities of those actions, values) for a batch of encoded observations.
+
+    `sample=False` takes the most likely option. The log-probability is the one under temperature 1,
+    which is what PPO needs."""
+    output = net(to_tensors(collate(list(encoded)), device))
+    log_probs = torch.log_softmax(output.logits, dim=-1)
+    if sample:
+        scaled = log_probs if temperature == 1.0 else torch.log_softmax(output.logits / temperature, dim=-1)
+        actions = torch.multinomial(scaled.exp().cpu(), 1, generator=generator).squeeze(-1).to(log_probs.device)
+    else:
+        actions = log_probs.argmax(dim=-1)
+    chosen = log_probs.gather(1, actions.unsqueeze(-1)).squeeze(-1)
+    return actions.cpu().numpy(), chosen.cpu().numpy(), output.value.cpu().numpy()
+
+
+def act_on_requests(net: PolicyValueNet, requests: Sequence[Request], **options) -> tuple[np.ndarray, list[dict]]:
+    """Actions for GameBatch requests, with {"log_prob", "value"} extras to record with each step."""
+    actions, log_probs, values = act(net, [request.encoded for request in requests], **options)
+    extras = [{"log_prob": float(log_prob), "value": float(value)} for log_prob, value in zip(log_probs, values)]
+    return actions, extras
+
+
+class PolicyAgent(Agent):
+    """A network as an Agent: plays in the arena, against the heuristic, or against you in the browser."""
+
+    name = "policy"
+
+    def __init__(self, net: PolicyValueNet, *, sample: bool = False, temperature: float = 1.0, seed: int = 0):
+        self.net = net.eval()
+        self.sample = sample
+        self.temperature = temperature
+        self.generator = torch.Generator().manual_seed(seed)
+
+    @classmethod
+    def load(cls, path: str, **options) -> "PolicyAgent":
+        return cls(PolicyValueNet.from_checkpoint(torch.load(path, map_location="cpu")), **options)
+
+    @classmethod
+    def with_parameters(cls, parameters: dict[str, str]) -> "PolicyAgent":
+        """policy:checkpoint=path[,sample=1][,temperature=0.5]"""
+        unknown = set(parameters) - {"checkpoint", "sample", "temperature"}
+        if unknown or "checkpoint" not in parameters:
+            raise ValueError(f"policy takes checkpoint=path, and optionally sample=0|1 and temperature; got {parameters}")
+        return cls.load(
+            parameters["checkpoint"],
+            sample=parameters.get("sample", "0") == "1",
+            temperature=float(parameters.get("temperature", 1.0)),
+        )
+
+    def start_game(self, player: int, seed: int) -> None:
+        self.generator.manual_seed(seed)
+
+    def choose(self, observation: dict) -> int:
+        actions, _, _ = act(self.net, [encode(observation)], sample=self.sample, temperature=self.temperature, generator=self.generator)
+        return int(actions[0])

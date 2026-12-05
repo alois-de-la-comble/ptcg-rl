@@ -1,0 +1,122 @@
+"""The PPO update: several epochs of clipped policy loss, value loss and entropy bonus over a rollout.
+
+docs/ppo.html explains each term; the defaults are its "starting values" (section 8).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+
+from .network import PolicyValueNet
+from .rollout import Rollout, minibatch
+
+
+@dataclass
+class PPOConfig:
+    gamma: float = 0.999
+    lam: float = 0.95
+    clip: float = 0.2  # ε
+    epochs: int = 4
+    minibatch: int = 4096
+    learning_rate: float = 3e-4
+    value_weight: float = 0.5
+    entropy_weight: float = 0.01
+    max_grad_norm: float = 0.5
+    draw_reward: float = -0.1
+    # Stop the epochs of an update early when the policy moved this far from the one that played (KL).
+    target_kl: float | None = 0.05
+
+
+def update(
+    net: PolicyValueNet,
+    optimizer: torch.optim.Optimizer,
+    rollout: Rollout,
+    config: PPOConfig,
+    device,
+    *,
+    seed: int = 0,
+    anchor: PolicyValueNet | None = None,
+    anchor_weight: float = 0.0,
+) -> dict:
+    """Train `net` on `rollout`; returns averages of the quantities to watch (docs/ppo.html, section 8).
+
+    With an `anchor` (the cloned network of a warm start), the loss also pays `anchor_weight` times
+    KL(anchor || net): how far the policy drifted from the anchor's, averaged over the steps."""
+    net.train()
+    rng = np.random.default_rng(seed)
+    totals: dict[str, float] = {}
+    steps = 0
+    stopped_early = False
+    for _ in range(config.epochs):
+        # Minibatches of equal sizes: a leftover of a few steps would normalize its advantages with a
+        # meaningless standard deviation (NaN for a single step).
+        chunks = np.array_split(rng.permutation(len(rollout)), max(1, round(len(rollout) / config.minibatch)))
+        epoch_kl = []
+        for chunk in chunks:
+            index = np.sort(chunk)  # sorted: faster gathers
+            inputs, data = minibatch(rollout, index, device)
+            metrics = _step(net, optimizer, inputs, data, config, anchor, anchor_weight)
+            epoch_kl.append(metrics["approx_kl"])
+            for name, value in metrics.items():
+                totals[name] = totals.get(name, 0.0) + value
+            steps += 1
+        if config.target_kl is not None and np.mean(epoch_kl) > config.target_kl:
+            stopped_early = True
+            break
+    result = {name: value / steps for name, value in totals.items()}
+    result["explained_variance"] = _explained_variance(rollout.values, rollout.targets)
+    result["gradient_steps"] = steps
+    result["stopped_early"] = float(stopped_early)
+    net.eval()
+    return result
+
+
+def _step(net, optimizer, inputs: dict, data: dict, config: PPOConfig, anchor=None, anchor_weight: float = 0.0) -> dict[str, float]:
+    output = net(inputs)
+    log_probs = torch.log_softmax(output.logits, dim=-1)  # -inf on illegal options
+    new_log_prob = log_probs.gather(1, data["actions"].unsqueeze(1)).squeeze(1)
+    log_ratio = new_log_prob - data["log_probs"]
+    ratio = log_ratio.exp()
+
+    advantages = data["advantages"]
+    advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+    policy_loss = -torch.min(ratio * advantages, ratio.clamp(1 - config.clip, 1 + config.clip) * advantages).mean()
+    value_loss = (output.value - data["targets"]).pow(2).mean()
+    legal = inputs["option_mask"]
+    entropy = -(log_probs.exp() * log_probs.masked_fill(~legal, 0.0)).sum(-1).mean()
+    loss = policy_loss + config.value_weight * value_loss - config.entropy_weight * entropy
+    extra = {}
+    if anchor is not None:
+        with torch.no_grad():
+            anchor_log_probs = torch.log_softmax(anchor(inputs).logits, dim=-1)
+        # Σ over legal options of p_anchor × (log p_anchor − log p_net); illegal options count 0.
+        anchor_kl = (anchor_log_probs.exp() * (anchor_log_probs - log_probs).masked_fill(~legal, 0.0)).sum(-1).mean()
+        loss = loss + anchor_weight * anchor_kl
+        extra["anchor_kl"] = anchor_kl.item()
+
+    optimizer.zero_grad(set_to_none=True)
+    loss.backward()
+    grad_norm = torch.nn.utils.clip_grad_norm_(net.parameters(), config.max_grad_norm)
+    optimizer.step()
+
+    with torch.no_grad():
+        approx_kl = ((ratio - 1) - log_ratio).mean()  # an estimate of KL(old, new) that is never negative
+        clip_fraction = ((ratio - 1).abs() > config.clip).float().mean()
+    return {
+        "policy_loss": policy_loss.item(),
+        "value_loss": value_loss.item(),
+        "entropy": entropy.item(),
+        "approx_kl": approx_kl.item(),
+        "clip_fraction": clip_fraction.item(),
+        "grad_norm": float(grad_norm),
+        **extra,
+    }
+
+
+def _explained_variance(predictions: np.ndarray, targets: np.ndarray) -> float:
+    """1 - Var(targets - predictions) / Var(targets): 0 is no better than the mean, 1 is perfect."""
+    variance = float(np.var(targets))
+    return float("nan") if variance == 0 else 1.0 - float(np.var(targets - predictions)) / variance

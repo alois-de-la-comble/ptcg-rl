@@ -1,0 +1,273 @@
+"""Turn an observation into arrays the network reads, and pad a batch of them.
+
+An observation becomes tokens plus a few global numbers:
+- one token per zone that holds cards: hand, discard, unseen cards, known prizes, Supporter zone,
+  limbo, for each side. Its numbers are the count of each card name in it. There are always ZONE_TOKENS
+  of them, in a fixed order, so they need no padding;
+- one token per Pokémon in play, with its card, the Basic at the bottom of its stack, its owner, its
+  position, and numbers (HP left, damage, attached Energy by card, conditions, turn flags).
+
+A token per card instead of per zone would be finer, but it triples the number of tokens, and the
+network's cost grows with it.
+
+Owners are relative to the viewer: 1 is "me", 2 is the opponent. So the same network plays both seats.
+
+The pending decision becomes its kind, the effect that asks (`source`) and the Pokémon it is about
+(`subject`), and each option becomes its kind, card, attack, zone, a pointer to the token of its
+target, and a few numbers. Pointers index the network's sequence: [summary, zone tokens, Pokémon
+tokens]. A pointer of 0 ("no target") reads the summary.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+
+import numpy as np
+
+from ptcg_rl.engine.game import PRIZES
+
+from .vocab import (
+    ATTACKS,
+    CARD_NAMES,
+    CARDS,
+    CONDITIONS,
+    DECISION_KINDS,
+    ENERGY_CARDS,
+    OPTION_KINDS,
+    OPTION_ZONES,
+    SOURCES,
+    ZONES,
+    lookup,
+)
+
+ME, OPPONENT = 1, 2
+
+# The zone tokens, in sequence order: (owner, zone).
+ZONE_TOKENS = (
+    (ME, "hand"),
+    (ME, "discard"),
+    (ME, "unseen"),
+    (ME, "prizes"),
+    (ME, "supporter"),
+    (ME, "limbo"),
+    (OPPONENT, "hand"),  # the cards they were seen to take
+    (OPPONENT, "discard"),
+    (OPPONENT, "unseen"),
+    (OPPONENT, "supporter"),
+    (OPPONENT, "limbo"),
+)
+ZONE_FLOATS = len(CARD_NAMES) + 1  # count of each card name / 4, then the total / 20
+FIRST_POKEMON = 1 + len(ZONE_TOKENS)  # sequence index of the first Pokémon token
+
+# Integer fields of a Pokémon token, embedded by the network.
+TOKEN_INTS = ("card", "base", "zone", "owner", "position")
+# Float fields of a Pokémon token.
+_ENERGY_OFFSET = 4
+_CONDITION_OFFSET = _ENERGY_OFFSET + len(ENERGY_CARDS) + 1
+TOKEN_FLOATS = _CONDITION_OFFSET + len(CONDITIONS) + 6
+DECISION_INTS = ("kind", "source", "subject")
+OPTION_INTS = ("kind", "card", "attack", "zone", "target")
+OPTION_FLOATS = 4
+
+
+@dataclass(slots=True)
+class Encoded:
+    """One observation as arrays. T Pokémon tokens, O options."""
+
+    zones: np.ndarray  # (len(ZONE_TOKENS), ZONE_FLOATS) float32
+    token_ints: np.ndarray  # (T, len(TOKEN_INTS)) int64
+    token_floats: np.ndarray  # (T, TOKEN_FLOATS) float32
+    globals: np.ndarray  # (GLOBALS,) float32
+    decision: np.ndarray  # (len(DECISION_INTS),) int64
+    option_ints: np.ndarray  # (O, len(OPTION_INTS)) int64
+    option_floats: np.ndarray  # (O, OPTION_FLOATS) float32
+
+    @property
+    def options(self) -> int:
+        return len(self.option_ints)
+
+
+def encode(observation: dict) -> Encoded:
+    """Encode an observation whose `decision` is pending for the viewer."""
+    decision = observation["decision"]
+    if decision is None:
+        raise ValueError("the observation has no pending decision for its player")
+    viewer, turn = observation["player"], observation["turn"]
+    me, opponent = observation["me"], observation["opponent"]
+
+    token_ints: list[tuple[int, ...]] = []
+    token_floats: list[list[float]] = []
+    pointer: dict[tuple[int, int], int] = {}  # (absolute owner, position) -> sequence index
+
+    for owner, side, absolute in ((ME, me, viewer), (OPPONENT, opponent, 1 - viewer)):
+        in_play = [] if side["active"] is None else [(0, side["active"])]
+        in_play += [(index + 1, pokemon) for index, pokemon in enumerate(side["bench"])]
+        for position, pokemon in in_play:
+            pointer[(absolute, position)] = FIRST_POKEMON + len(token_ints)
+            token_ints.append(
+                (
+                    lookup(CARDS, pokemon["name"]),
+                    lookup(CARDS, pokemon["stack"][0]),
+                    ZONES["active"] if position == 0 else ZONES["bench"],
+                    owner,
+                    position + 1,
+                )
+            )
+            token_floats.append(_pokemon_floats(pokemon, turn))
+
+    zone_counts = (
+        Counter(me["hand"]),
+        Counter(me["discard"]),
+        me["unseen_cards"],
+        me["prize_cards"] or {},
+        Counter(me["supporter_zone"]),
+        Counter(me["limbo"]),
+        Counter(opponent["known_hand"]),
+        Counter(opponent["discard"]),
+        opponent["unseen_cards"],
+        Counter(opponent["supporter_zone"]),
+        Counter(opponent["limbo"]),
+    )
+    zones = np.zeros((len(ZONE_TOKENS), ZONE_FLOATS), dtype=np.float32)
+    for row, counts in enumerate(zone_counts):
+        for name, count in counts.items():
+            zones[row, CARDS[name] - 1] = count / 4
+        zones[row, -1] = sum(counts.values()) / 20
+
+    subject = decision.get("subject")
+    option_ints, option_floats = [], []
+    for option in decision["options"]:
+        target = option["target"]
+        option_ints.append(
+            (
+                lookup(OPTION_KINDS, option["kind"]),
+                lookup(CARDS, option["card"]),
+                lookup(ATTACKS, option.get("attack")),
+                lookup(OPTION_ZONES, option.get("zone")),
+                0 if target is None else pointer[tuple(target)],
+            )
+        )
+        option_floats.append(
+            [
+                option.get("count", 0) / 10,
+                float(target is not None and target[0] == viewer),
+                float(target is not None and target[1] == 0),
+                float(target is not None and target[1] > 0),
+            ]
+        )
+
+    return Encoded(
+        zones=zones,
+        token_ints=np.array(token_ints, dtype=np.int64).reshape(-1, len(TOKEN_INTS)),
+        token_floats=np.array(token_floats, dtype=np.float32).reshape(-1, TOKEN_FLOATS),
+        globals=np.array(_global_floats(observation), dtype=np.float32),
+        decision=np.array(
+            [
+                lookup(DECISION_KINDS, decision["kind"]),
+                lookup(SOURCES, decision.get("source")),
+                0 if subject is None else pointer[tuple(subject)],
+            ],
+            dtype=np.int64,
+        ),
+        option_ints=np.array(option_ints, dtype=np.int64),
+        option_floats=np.array(option_floats, dtype=np.float32),
+    )
+
+
+def _pokemon_floats(pokemon: dict, turn: int) -> list[float]:
+    floats = [0.0] * TOKEN_FLOATS
+    hp, damage = pokemon["hp"], pokemon["damage"]
+    floats[0] = hp / 100
+    floats[1] = damage / 100
+    floats[2] = max(0, hp - damage) / 100
+    floats[3] = len(pokemon["stack"]) / 3
+    for name in pokemon["energies"]:
+        floats[_ENERGY_OFFSET + ENERGY_CARDS[name] - 1] += 0.25
+    floats[_ENERGY_OFFSET + len(ENERGY_CARDS)] = len(pokemon["energies"]) / 5
+    if pokemon["condition"] is not None:
+        floats[_CONDITION_OFFSET + CONDITIONS[pokemon["condition"]] - 1] = 1.0
+    flags_at = _CONDITION_OFFSET + len(CONDITIONS)
+    floats[flags_at] = float(pokemon["poisoned"])
+    floats[flags_at + 1] = float(pokemon["burned"])
+    floats[flags_at + 2] = float(pokemon["protected"])
+    floats[flags_at + 3] = float(pokemon["turn_played"] == turn)
+    floats[flags_at + 4] = float(pokemon["turn_evolved"] == turn)
+    floats[flags_at + 5] = float(pokemon["turn_played"] < turn and pokemon["turn_evolved"] < turn)
+    return floats
+
+
+_SIDE_FLAGS = ("energy_attached", "supporter_played", "stadium_played", "retreated", "powers_locked")
+GLOBALS = 9 + 2 * (5 + len(_SIDE_FLAGS))
+
+
+def _global_floats(observation: dict) -> list[float]:
+    viewer = observation["player"]
+    me, opponent = observation["me"], observation["opponent"]
+    stadium = observation["stadium"]
+    floats = [
+        observation["turn"] / 50,
+        float(observation["current"] == viewer),
+        float(observation["first_player"] == viewer),
+        float(observation["phase"] == "setup"),
+        float(me["prize_cards"] is not None),
+        observation["bench_limit"] / 5,
+        float(stadium is not None and stadium["owner"] == viewer),
+        float(stadium is not None and stadium["owner"] != viewer),
+        len(opponent["known_hand"]) / 10,
+    ]
+    for side in (me, opponent):
+        floats += [
+            side["prizes_count"] / PRIZES,
+            side["hand_count"] / 10,
+            side["deck_count"] / 60,
+            len(side["bench"]) / 5,
+            len(side["discard"]) / 20,
+            *(float(side[flag]) for flag in _SIDE_FLAGS),
+        ]
+    return floats
+
+
+# ---------------------------------------------------------------------------- batches
+
+
+@dataclass(slots=True)
+class Batch:
+    """Encoded observations padded to the same numbers of Pokémon tokens (T) and options (O)."""
+
+    zones: np.ndarray  # (B, len(ZONE_TOKENS), ZONE_FLOATS)
+    token_ints: np.ndarray  # (B, T, len(TOKEN_INTS)); padding is all zeros
+    token_floats: np.ndarray  # (B, T, TOKEN_FLOATS)
+    token_mask: np.ndarray  # (B, T) bool, True for real tokens
+    globals: np.ndarray  # (B, GLOBALS)
+    decision: np.ndarray  # (B, len(DECISION_INTS))
+    option_ints: np.ndarray  # (B, O, len(OPTION_INTS))
+    option_floats: np.ndarray  # (B, O, OPTION_FLOATS)
+    option_mask: np.ndarray  # (B, O) bool, True for real options
+
+
+def collate(items: list[Encoded]) -> Batch:
+    size = len(items)
+    tokens = max(1, max(len(item.token_ints) for item in items))
+    options = max(item.options for item in items)
+    batch = Batch(
+        zones=np.stack([item.zones for item in items]),
+        token_ints=np.zeros((size, tokens, len(TOKEN_INTS)), dtype=np.int64),
+        token_floats=np.zeros((size, tokens, TOKEN_FLOATS), dtype=np.float32),
+        token_mask=np.zeros((size, tokens), dtype=bool),
+        globals=np.stack([item.globals for item in items]),
+        decision=np.stack([item.decision for item in items]),
+        option_ints=np.zeros((size, options, len(OPTION_INTS)), dtype=np.int64),
+        option_floats=np.zeros((size, options, OPTION_FLOATS), dtype=np.float32),
+        option_mask=np.zeros((size, options), dtype=bool),
+    )
+    for row, item in enumerate(items):
+        count = len(item.token_ints)
+        batch.token_ints[row, :count] = item.token_ints
+        batch.token_floats[row, :count] = item.token_floats
+        batch.token_mask[row, :count] = True
+        count = item.options
+        batch.option_ints[row, :count] = item.option_ints
+        batch.option_floats[row, :count] = item.option_floats
+        batch.option_mask[row, :count] = True
+    return batch

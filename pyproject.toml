@@ -7,6 +7,19 @@ dependencies = []
 
 [dependency-groups]
 dev = ["pytest>=8"]
+# The neural network and its training (phase 5). The engine and the heuristic need none of it.
+rl = [
+    "numpy>=2.5.5",
+    "torch>=2.15.0",
+]
+
+[tool.uv]
+default-groups = ["dev", "rl"]
+
+# Listed here so it is consulted before any index from a user-level uv config.
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
 
 [build-system]
 requires = ["hatchling"]

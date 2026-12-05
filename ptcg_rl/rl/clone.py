@@ -1,0 +1,259 @@
+"""Warm start: teach the network to play like greedy before PPO (behaviour cloning, docs/ppo.html section 9).
+
+A network that starts from random weights plays games that end by deck out, never on prizes, so the
+reward never says what attacking is worth (the first learning check found exactly this shortcut).
+Cloning greedy first gives PPO a player whose games end on prizes from the first iteration.
+
+Two steps, each with its own directory:
+
+1. `record_teacher_games`: the teacher plays itself; every decision is kept with the teacher's answer
+   and the game's result from the deciding player's side. Shards of games are written as .npz files
+   and a stopped recording picks up where it left off.
+2. `clone`: the network learns to give the teacher's answer the highest probability (cross-entropy)
+   and to predict the result (the value head, as in PPO). The checkpoint is an agent
+   (`policy:checkpoint=...`) and the start of a PPO run (`TrainConfig.init`).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import multiprocessing
+import time
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from ptcg_rl.agents import make_agent
+from ptcg_rl.arena import play_game
+
+from .encode import Batch, collate, encode
+from .network import NetConfig, PolicyValueNet, parameter_count
+from .rollout import Rollout, compact, concat, minibatch
+from .workers import CollectConfig, Collectors, OpponentMix, evaluate_against
+
+TEACHER_SEED = 2 * 10**15  # far from the training seeds (0, ...) and the evaluation seeds (10**15, ...)
+
+
+# ---------------------------------------------------------------------------- step 1: the teacher's games
+
+
+@dataclass
+class RecordConfig:
+    data_dir: str = "runs/greedy-games"
+    teacher: str = "greedy"  # 5 s per game on an M5; "greedy:plan_depth=0" takes 0.9 s
+    games: int = 10000  # about 1.1M decisions, 2.5 GB in memory when cloning
+    shard_games: int = 100
+    workers: int = 8
+    first_seed: int = TEACHER_SEED
+    gamma: float = 0.999  # the value targets are discounted as PPO's are
+    draw_reward: float = -0.1
+
+
+def record_teacher_games(config: RecordConfig) -> None:
+    """Play config.games teacher games and write them in shards; shards already on disk are kept."""
+    directory = Path(config.data_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "record.json").write_text(json.dumps(asdict(config), indent=2))
+    shards = math.ceil(config.games / config.shard_games)
+    todo = [shard for shard in range(shards) if not _shard_path(directory, shard).exists()]
+    print(f"{config.teacher}: {config.games} games in {shards} shards, {shards - len(todo)} already recorded", flush=True)
+    tasks = [(config, shard) for shard in todo]
+    began, done_games, done_decisions = time.perf_counter(), 0, 0
+    if config.workers <= 0:
+        results = map(_record_shard, tasks)
+        pool = None
+    else:
+        pool = multiprocessing.get_context("spawn").Pool(config.workers)
+        results = pool.imap_unordered(_record_shard, tasks)
+    try:
+        for games, decisions in results:
+            done_games += games
+            done_decisions += decisions
+            elapsed = time.perf_counter() - began
+            left = (config.games - (shards - len(todo)) * config.shard_games - done_games) * elapsed / max(1, done_games)
+            print(f"  {done_games} games, {done_decisions} decisions, {elapsed / 60:.1f} min, about {max(0.0, left) / 60:.0f} min left", flush=True)
+    finally:
+        if pool is not None:
+            pool.close()
+            pool.join()
+
+
+def _shard_path(directory: Path, shard: int) -> Path:
+    return directory / f"shard_{shard:05d}.npz"
+
+
+def _record_shard(task: tuple[RecordConfig, int]) -> tuple[int, int]:
+    config, shard = task
+    torch.set_num_threads(1)
+    encoded, actions, targets, game_numbers = [], [], [], []
+    first = shard * config.shard_games
+    last = min(config.games, first + config.shard_games)
+    for number in range(first, last):
+        trajectories: dict[int, list[tuple]] = {0: [], 1: []}
+
+        def record(game, decision, observation, choice):
+            trajectories[decision.player].append((encode(observation), choice))
+
+        agents = [make_agent(config.teacher), make_agent(config.teacher)]
+        game = play_game(agents, config.first_seed + number, on_decision=record)
+        for player, steps in trajectories.items():
+            result = config.draw_reward if game.winner is None else (1.0 if game.winner == player else -1.0)
+            remaining = np.arange(len(steps) - 1, -1, -1)
+            targets.append((result * config.gamma**remaining).astype(np.float32))
+            encoded += [step[0] for step in steps]
+            actions += [step[1] for step in steps]
+            game_numbers += [number] * len(steps)
+    batch = compact(collate(encoded))
+    arrays = {f.name: getattr(batch, f.name) for f in fields(Batch)}
+    path = _shard_path(Path(config.data_dir), shard)
+    temporary = path.with_suffix(".tmp.npz")
+    np.savez(temporary, **arrays, actions=np.asarray(actions, dtype=np.int16), targets=np.concatenate(targets), games=np.asarray(game_numbers, dtype=np.int32))
+    temporary.replace(path)  # a shard on disk is always complete
+    return last - first, len(actions)
+
+
+@dataclass
+class Dataset:
+    data: Rollout  # actions are the teacher's answers, targets the discounted results; no log-probabilities
+    games: np.ndarray  # (N,) game number of each decision
+
+    def __len__(self) -> int:
+        return len(self.games)
+
+
+def load_dataset(data_dir: str) -> Dataset:
+    parts, games = [], []
+    for path in sorted(Path(data_dir).glob("shard_*.npz")):
+        if path.name.endswith(".tmp.npz"):
+            continue
+        with np.load(path) as file:
+            batch = Batch(**{f.name: file[f.name] for f in fields(Batch)})
+            count = len(file["actions"])
+            zeros = np.zeros(count, dtype=np.float32)
+            parts.append(Rollout(batch, file["actions"].astype(np.int64), zeros, zeros, zeros, file["targets"]))
+            games.append(file["games"])
+    if not parts:
+        raise FileNotFoundError(f"no shard_*.npz in {data_dir}: record the teacher's games first")
+    return Dataset(concat(parts), np.concatenate(games))
+
+
+# ---------------------------------------------------------------------------- step 2: cloning
+
+
+@dataclass
+class CloneConfig:
+    data_dir: str = "runs/greedy-games"
+    run_dir: str = "runs/clone"
+    net: NetConfig = field(default_factory=NetConfig)
+    epochs: int = 8
+    minibatch: int = 1024
+    learning_rate: float = 1e-3  # decays to 0 along a cosine over the whole training
+    value_weight: float = 0.5
+    max_grad_norm: float = 1.0
+    validation_every: int = 20  # one game in 20 is kept aside to measure how well the network generalizes
+    workers: int = 8  # for the evaluation games at the end
+    eval_games: int = 400
+    eval_opponents: tuple[str, ...] = ("greedy:plan_depth=0",)
+    eval_seed: int = 10**15
+    device: str = "auto"
+    seed: int = 0
+
+
+def clone(config: CloneConfig) -> dict:
+    """Train a network on the teacher's games; returns the last validation metrics."""
+    from .train import pick_device  # train imports workers; imported here to keep the module light
+
+    run = Path(config.run_dir)
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "config.json").write_text(json.dumps(asdict(config), indent=2))
+    device = pick_device(config.device)
+    torch.manual_seed(config.seed)
+    rng = np.random.default_rng(config.seed)
+
+    dataset = load_dataset(config.data_dir)
+    held_out = dataset.games % config.validation_every == 0
+    train_index, validation_index = np.flatnonzero(~held_out), np.flatnonzero(held_out)
+    net = PolicyValueNet(config.net).to(device)
+    optimizer = torch.optim.Adam(net.parameters(), lr=config.learning_rate, eps=1e-5)
+    steps_per_epoch = math.ceil(len(train_index) / config.minibatch)
+    total_steps = steps_per_epoch * config.epochs
+    schedule = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: 0.5 * (1 + math.cos(math.pi * min(step, total_steps) / total_steps)))
+    print(
+        f"{parameter_count(net) / 1e6:.2f}M parameters on {device}; {len(dataset)} decisions from "
+        f"{len(np.unique(dataset.games))} games ({len(validation_index)} held out)",
+        flush=True,
+    )
+
+    metrics = {}
+    with open(run / "clone.jsonl", "a") as log:
+        for epoch in range(1, config.epochs + 1):
+            began = time.perf_counter()
+            net.train()
+            totals = {"loss": 0.0, "accuracy": 0.0}
+            order = rng.permutation(train_index)
+            for start in range(0, len(order), config.minibatch):
+                index = np.sort(order[start : start + config.minibatch])
+                inputs, data = minibatch(dataset.data, index, device)
+                output = net(inputs)
+                policy_loss = torch.nn.functional.cross_entropy(output.logits, data["actions"])
+                value_loss = (output.value - data["targets"]).pow(2).mean()
+                loss = policy_loss + config.value_weight * value_loss
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(net.parameters(), config.max_grad_norm)
+                optimizer.step()
+                schedule.step()
+                totals["loss"] += policy_loss.item()
+                totals["accuracy"] += (output.logits.argmax(-1) == data["actions"]).float().mean().item()
+            metrics = {
+                "epoch": epoch,
+                "train_policy_loss": round(totals["loss"] / steps_per_epoch, 4),
+                "train_accuracy": round(totals["accuracy"] / steps_per_epoch, 4),
+                **validate(net, dataset.data, validation_index, device, config.minibatch * 4),
+                "seconds": round(time.perf_counter() - began, 1),
+            }
+            log.write(json.dumps(metrics) + "\n")
+            log.flush()
+            print(
+                f"epoch {epoch:>2}  train loss {metrics['train_policy_loss']:.3f}  agrees {metrics['train_accuracy']:.1%}  |  "
+                f"held out: loss {metrics['policy_loss']:.3f}  agrees {metrics['accuracy']:.1%}  "
+                f"value ev {metrics['explained_variance']:.2f}  ({metrics['seconds']:.0f}s)",
+                flush=True,
+            )
+            torch.save(net.checkpoint() | {"clone_config": asdict(config), "metrics": metrics}, run / "latest.pt")
+
+    if config.eval_games and config.eval_opponents:
+        weights = {name: tensor.detach().cpu() for name, tensor in net.state_dict().items()}
+        collect_config = CollectConfig(net=config.net, mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}), games_in_flight=32)
+        with Collectors(config.workers, collect_config) as collectors, open(run / "evaluations.jsonl", "a") as file:
+            for opponent in config.eval_opponents:
+                record = evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games)
+                file.write(json.dumps(record) + "\n")
+                metrics[f"win_rate[{opponent}]"] = record["win_rate"]
+    return metrics
+
+
+@torch.no_grad()
+def validate(net: PolicyValueNet, data: Rollout, index: np.ndarray, device, chunk: int) -> dict:
+    """Cross-entropy, agreement with the teacher and value explained variance on the steps at `index`."""
+    net.eval()
+    loss = agree = 0.0
+    values = []
+    for start in range(0, len(index), chunk):
+        part = index[start : start + chunk]
+        inputs, targets = minibatch(data, part, device)
+        output = net(inputs)
+        loss += torch.nn.functional.cross_entropy(output.logits, targets["actions"], reduction="sum").item()
+        agree += (output.logits.argmax(-1) == targets["actions"]).sum().item()
+        values.append(output.value.cpu().numpy())
+    predicted = np.concatenate(values)
+    actual = data.targets[index]
+    variance = float(np.var(actual))
+    return {
+        "policy_loss": round(loss / len(index), 4),
+        "accuracy": round(agree / len(index), 4),
+        "explained_variance": round(1 - float(np.var(actual - predicted)) / variance, 4) if variance else float("nan"),
+    }

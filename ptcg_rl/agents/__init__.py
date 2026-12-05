@@ -4,12 +4,35 @@ from .greedy_v1 import GreedyAgentV1
 from .greedy_v2 import GreedyAgentV2
 from .random_agent import RandomAgent
 
+
+class TrainedPolicy(Agent):
+    """A trained network, "policy:checkpoint=path[,sample=1][,temperature=0.5]".
+
+    Only a name in AGENTS: it builds a ptcg_rl.rl.policy.PolicyAgent, imported on demand so that the
+    engine and the other agents don't need torch."""
+
+    name = "policy"
+
+    def __init__(self):
+        raise ValueError("policy needs a checkpoint: policy:checkpoint=path")
+
+    @classmethod
+    def with_parameters(cls, parameters: dict[str, str]) -> Agent:
+        from ptcg_rl.rl.policy import PolicyAgent
+
+        return PolicyAgent.with_parameters(parameters)
+
+    def choose(self, observation: dict) -> int:  # pragma: no cover - never instantiated
+        raise NotImplementedError
+
+
 # Agents that scripts can build by name.
 AGENTS: dict[str, type[Agent]] = {
     RandomAgent.name: RandomAgent,
     GreedyAgent.name: GreedyAgent,
     GreedyAgentV1.name: GreedyAgentV1,  # frozen first heuristic
     GreedyAgentV2.name: GreedyAgentV2,  # frozen reference opponent
+    TrainedPolicy.name: TrainedPolicy,
 }
 
 

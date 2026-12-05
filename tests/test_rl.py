@@ -1,0 +1,142 @@
+"""The RL plumbing: structured decisions, the encoder, the network and batched games."""
+
+import random
+
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from ptcg_rl.agents import RandomAgent, make_agent  # noqa: E402
+from ptcg_rl.arena import play_game  # noqa: E402
+from ptcg_rl.engine import Game, observe  # noqa: E402
+from ptcg_rl.rl.encode import FIRST_POKEMON, ZONE_TOKENS, collate, encode  # noqa: E402
+from ptcg_rl.rl.env import GameBatch, Learner  # noqa: E402
+from ptcg_rl.rl.network import NetConfig, PolicyValueNet, to_tensors  # noqa: E402
+from ptcg_rl.rl.policy import PolicyAgent, act_on_requests  # noqa: E402
+from ptcg_rl.rl.vocab import SOURCES  # noqa: E402
+
+# Questions the game itself asks, not a card effect.
+GAME_KINDS = {"main", "setup_active", "setup_bench", "promote"}
+SMALL = NetConfig(width=32, layers=1, heads=2)
+
+
+def random_observations(games: int):
+    """(observation, decision) at every decision of random games."""
+    for seed in range(games):
+        game, answers = Game(seed=seed, keep_log=False), random.Random(seed)
+        while not game.done:
+            decision = game.pending
+            yield observe(game, decision.player), decision
+            game.step(answers.randrange(len(decision.options)))
+
+
+def test_every_effect_question_names_its_source():
+    seen = set()
+    for observation, decision in random_observations(150):
+        view = observation["decision"]
+        mulligan_draws = decision.kind == "choose_count" and decision.prompt.startswith("Opponent mulliganed")
+        retreat_cost = decision.kind == "discard_energy" and decision.prompt.startswith("Retreat")
+        if decision.kind in GAME_KINDS or mulligan_draws or retreat_cost:
+            assert view["source"] is None, decision
+        else:
+            assert view["source"] in SOURCES, decision
+            seen.add(view["source"])
+        if decision.kind == "discard_energy" or decision.prompt.startswith(("Cursed Eyes: move them", "Holon's Castform")):
+            assert view["subject"] is not None, decision
+    # Random play reaches most effects; this guards against a source that silently stopped being set.
+    assert {"Holon Mentor", "Call for Family", "Super Scoop Up", "Professor Elm's Training Method"} <= seen
+
+
+def test_options_carry_their_attack_count_and_zone():
+    for observation, decision in random_observations(40):
+        for option, view in zip(decision.options, observation["decision"]["options"]):
+            if option.kind == "attack":
+                assert view["attack"] in option.label
+            if option.kind == "count":
+                assert view["count"] == int(option.label)
+            if "zone" in view:
+                assert view["zone"] in ("deck", "discard") and view["zone"] in option.label
+
+
+def test_pointers_reach_the_pokemon_they_target():
+    for observation, decision in random_observations(40):
+        encoded = encode(observation)
+        assert encoded.options == len(decision.options)
+        for option, (*_, pointer) in zip(decision.options, encoded.option_ints):
+            if option.target is None:
+                assert pointer == 0
+                continue
+            card, base, zone, owner, position = encoded.token_ints[pointer - FIRST_POKEMON]
+            assert owner == (1 if option.target[0] == observation["player"] else 2)
+            assert position == option.target[1] + 1
+
+
+def test_zone_tokens_count_the_cards():
+    for observation, _ in random_observations(5):
+        zones = encode(observation).zones
+        unseen = ZONE_TOKENS.index((1, "unseen"))
+        assert round(zones[unseen, :-1].sum() * 4) == sum(observation["me"]["unseen_cards"].values())
+        hand = ZONE_TOKENS.index((1, "hand"))
+        assert round(zones[hand, -1] * 20) == len(observation["me"]["hand"])
+
+
+def test_network_scores_only_legal_options():
+    torch.manual_seed(0)
+    items = [encode(observation) for observation, _ in random_observations(3)][:64]
+    net = PolicyValueNet(SMALL)
+    batch = to_tensors(collate(items))
+    output = net(batch)
+    assert torch.equal(torch.isfinite(output.logits), batch["option_mask"])
+    assert torch.allclose(torch.softmax(output.logits, -1).sum(-1), torch.ones(len(items)))
+    assert output.value.abs().max() <= 1
+    restored = PolicyValueNet.from_checkpoint(net.checkpoint())
+    assert torch.equal(restored(batch).logits, output.logits)
+
+
+def _play_batch(net, seats, games, seed):
+    torch.manual_seed(seed)
+    batch = GameBatch(4, seats, first_seed=seed, games=games)
+    episodes, asked = [], 0
+    while requests := batch.requests():
+        asked += sum(request.learner.record for request in requests)
+        actions, extras = act_on_requests(net, requests)
+        episodes += batch.answer(actions, extras)
+    assert batch.done
+    return episodes, asked
+
+
+def test_game_batch_records_learner_steps_and_outcomes():
+    net = PolicyValueNet(SMALL).eval()
+    episodes, asked = _play_batch(net, lambda number: (Learner(), Learner()), games=6, seed=0)
+    assert sorted(episode.game_number for episode in episodes) == list(range(6))
+    assert sum(len(steps) for episode in episodes for steps in episode.steps.values()) == asked
+    for episode in episodes:
+        assert episode.outcome(0) == -episode.outcome(1)
+        step = episode.steps[0][0]
+        assert 0 <= step.action < step.encoded.options and step.extras["log_prob"] <= 0
+
+    again, _ = _play_batch(net, lambda number: (Learner(), Learner()), games=6, seed=0)
+    assert [(e.game_number, e.winner, e.turns) for e in sorted(episodes, key=lambda e: e.game_number)] == [
+        (e.game_number, e.winner, e.turns) for e in sorted(again, key=lambda e: e.game_number)
+    ]
+
+
+def test_game_batch_lets_agents_play_their_seats():
+    net = PolicyValueNet(SMALL).eval()
+    seats = lambda number: (Learner(), "random") if number % 2 == 0 else ("random", Learner(name="snapshot", record=False))  # noqa: E731
+    episodes, _ = _play_batch(net, seats, games=4, seed=1)
+    for episode in episodes:
+        expected = {0} if episode.game_number % 2 == 0 else set()
+        assert set(episode.steps) == expected
+
+
+def test_policy_agent_plays_through_the_arena(tmp_path):
+    net = PolicyValueNet(SMALL)
+    game = play_game([PolicyAgent(net), RandomAgent()], seed=3)
+    assert game.done
+    path = tmp_path / "net.pt"
+    torch.save(net.checkpoint(), path)
+    agent = make_agent(f"policy:checkpoint={path},sample=1")
+    assert isinstance(agent, PolicyAgent) and agent.sample
+    with pytest.raises(ValueError):
+        make_agent("policy")

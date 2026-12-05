@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 
-from ptcg_rl.agents import AGENTS
+from ptcg_rl.agents import AGENTS, make_agent
 from ptcg_rl.web import Session, serve
 
 
@@ -18,8 +18,11 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--seed", type=int, help="seed of the first game (random by default)")
     parser.add_argument("--seat", type=int, choices=(0, 1), default=0, help="your seat; who goes first is a coin flip")
-    parser.add_argument("--agent", default="random", choices=list(AGENTS))
+    parser.add_argument(
+        "--agent", default="random", help=f"{', '.join(AGENTS)}, optionally with settings: greedy:reply=1"
+    )
     args = parser.parse_args()
+    make_agent(args.agent)  # fail now on an unknown agent or setting
 
     server = serve(Session.new(args.seed, args.seat, args.agent), args.host, args.port)
     print(f"Playing against {args.agent} on http://{args.host}:{args.port}  (Ctrl+C to stop)")
