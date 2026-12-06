@@ -6,9 +6,16 @@ Start with the walkthrough, [docs/index.html](docs/index.html): play a game, dri
 
 ## Installation
 
+With [uv](https://docs.astral.sh/uv/), which installs Python 3.13 and the locked dependencies, PyTorch included:
+
 ```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh     # if uv is missing
+git clone https://github.com/alois-de-la-comble/ptcg-rl.git && cd ptcg-rl
 uv sync
+uv run pytest -q
 ```
+
+To train the agent on a Linux machine with an NVIDIA GPU, follow [docs/training-on-ubuntu.md](docs/training-on-ubuntu.md).
 
 ## Usage
 
@@ -68,7 +75,7 @@ uv run python scripts/train.py --run runs/warm --resume         # continue a run
 uv run python scripts/bench_rl.py --games 300 --batch 128      # self-play collection throughput
 ```
 
-A run writes `metrics.jsonl` (one line per iteration), `evaluations.jsonl` (win rates on fixed seeds) and checkpoints to its directory; `runs/` is not committed. Training runs best on a Linux machine with an NVIDIA GPU: [docs/rl-memo.md](docs/rl-memo.md), sections 8 and 9.
+A run writes `metrics.jsonl` (one line per iteration), `evaluations.jsonl` (win rates on fixed seeds) and checkpoints to its directory; `runs/` is not committed. Training runs best on a Linux machine with an NVIDIA GPU: the step-by-step guide is [docs/training-on-ubuntu.md](docs/training-on-ubuntu.md), the measurements are in [docs/rl-memo.md](docs/rl-memo.md), sections 8 and 9.
 
 ### Playing in the browser
 

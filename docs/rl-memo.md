@@ -172,22 +172,9 @@ Noted on 05/12/2026, to do only once an agent plays well. None is started.
 - **Greedy is expensive as a training opponent.** On the M5 with 8 workers, pure self-play collects about 22,000 decisions per second. With greedy (`plan_depth=0`) in 5 % of the games it drops to 12,600, and at 15 % to 6,100. The default is 5 %. Evaluation tracks progress against greedy anyway.
 - **Evaluation** plays its most likely option, as against a human, on fixed seeds from `eval_seed`. The default is 400 games against `greedy:plan_depth=0` every 20 iterations. A full-strength `greedy` costs about 3 s per game for its side, so evaluate against it rarely (`--eval-opponent greedy`).
 
-**Running it on the Ubuntu machine.**
+**Running it on the Ubuntu machine.** The step-by-step guide, from installing the driver to playing against the result, is [training-on-ubuntu.md](training-on-ubuntu.md).
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh     # uv, if missing
-git clone <this repository> && cd ptcg-rl
-uv sync                                             # Linux wheels of PyTorch include CUDA
-uv run python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name())"
-uv run python scripts/train.py --run runs/smoke --iterations 3 --eval-every 3 --eval-games 64   # measures the machine
-uv run python scripts/train.py --run runs/first --workers 8
-```
-
-- The lock file pins PyTorch's CUDA 13 build for Linux, which needs a recent NVIDIA driver. `nvidia-smi` shows the highest CUDA version the driver supports. If it is below 13, update the driver, or install PyTorch from the PyTorch index for the CUDA version shown.
-- `--workers`: one per physical core, minus one for the main process. More workers make collection faster, but too many slow down the update on the same CPU.
-- Run long trainings in `tmux` or with `nohup`, and continue after an interruption with `--resume`.
-
-**A rough estimate of training time.** These are guesses built from measurements on the M5 and published hardware ratios, not measurements on the Ubuntu machine. The smoke run above prints the real `collect` and `update` seconds per iteration.
+**A rough estimate of training time.** These are guesses built from measurements on the M5 and published hardware ratios, not measurements on the Ubuntu machine. The smoke run of the guide (step 6) prints the real `collect` and `update` seconds per iteration.
 
 | | M5 (measured) | Ubuntu: i7 + RTX 3070 (estimated) |
 |---|---|---|
