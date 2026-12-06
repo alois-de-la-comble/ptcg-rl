@@ -1,13 +1,28 @@
 """The fixed vocabularies the network embeds: cards, attacks, effect sources, decision and option kinds.
 
-Index 0 always means "none" (and pads batches). Everything comes from the deck list and the card
-database, so the vocabularies change only if the deck does. An unknown name raises: a silent
-fallback would hide an engine change from the encoder.
+Index 0 always means "none" (and pads batches). An unknown name raises: a silent fallback would hide
+an engine change from the encoder.
+
+The card vocabularies (cards, attacks, effect sources, cards that can be attached as Energy) are kept in
+data/vocab.json, in a fixed order, and only ever grow at the end. So a card keeps its index when cards
+are added, and a checkpoint saves the names of its rows (`VOCABULARIES`): loaded with a larger
+vocabulary, its rows are moved to their names and the new names start from fresh weights
+(network.adapt_state). After adding cards to data/cards.json, append the new names with
+
+    uv run python -m ptcg_rl.rl.vocab
+
+The other vocabularies are rules, not cards, and live here. Add to them at the end only.
 """
 
 from __future__ import annotations
 
-from ptcg_rl.engine import card_db, load_deck
+import json
+
+from ptcg_rl.engine import card_db
+from ptcg_rl.engine.carddb import DATA_DIR
+
+VOCAB_FILE = DATA_DIR / "vocab.json"
+CARD_VOCABULARIES = ("cards", "attacks", "sources", "energy_cards")
 
 
 def _index(names) -> dict[str, int]:
@@ -15,19 +30,42 @@ def _index(names) -> dict[str, int]:
     return {name: index for index, name in enumerate(names, start=1)}
 
 
-DECK = load_deck()
-CARD_NAMES: tuple[str, ...] = tuple(sorted(set(DECK)))
+def _can_be_energy(card) -> bool:
+    return card.is_energy or card.name in ("Holon's Castform", "Holon's Voltorb")
+
+
+def card_pool_names() -> dict[str, list[str]]:
+    """The names each card vocabulary needs for the cards of data/cards.json, sorted."""
+    cards = list(card_db().values())
+    attacks = sorted({attack.name for card in cards for attack in card.attacks})
+    # What can ask a question: a Trainer or a card played as Energy (by card name), an attack, a Poké-Power.
+    # Decision.source is None for the game's own questions (main action, setup, promotion, mulligan draws,
+    # paying a retreat cost).
+    powers = {name for card in cards for name in (card.power, card.body) if name}
+    return {
+        "cards": sorted(card.name for card in cards),
+        "attacks": attacks,
+        "sources": sorted({*(card.name for card in cards), *attacks, *powers}),
+        "energy_cards": sorted(card.name for card in cards if _can_be_energy(card)),
+    }
+
+
+def _load(check: bool) -> dict[str, list[str]]:
+    saved = json.loads(VOCAB_FILE.read_text())
+    missing = {name: sorted(set(needed) - set(saved[name])) for name, needed in card_pool_names().items()}
+    missing = {name: names for name, names in missing.items() if names}
+    if missing and check:
+        raise KeyError(f"{VOCAB_FILE} lacks {missing}; append them with `uv run python -m ptcg_rl.rl.vocab`")
+    return saved
+
+
+_SAVED = _load(check=__name__ != "__main__")  # run as a script, it is here to append the missing names
+CARD_NAMES: tuple[str, ...] = tuple(_SAVED["cards"])
 CARDS = _index(CARD_NAMES)
-
-_definitions = [card_db()[name] for name in CARD_NAMES]
-ATTACK_NAMES: tuple[str, ...] = tuple(sorted({attack.name for card in _definitions for attack in card.attacks}))
-ATTACKS = _index(ATTACK_NAMES)
-
-# What can ask a question: a Trainer or a card played as Energy (by card name), an attack, a Poké-Power.
-# Decision.source is None for the game's own questions (main action, setup, promotion, mulligan draws,
-# paying a retreat cost).
-_POWER_NAMES = sorted({name for card in _definitions for name in (card.power, card.body) if name})
-SOURCES = _index(sorted({*CARD_NAMES, *ATTACK_NAMES, *_POWER_NAMES}))
+ATTACKS = _index(_SAVED["attacks"])
+SOURCES = _index(_SAVED["sources"])
+# Cards that can be attached as Energy, counted per Pokémon.
+ENERGY_CARDS = _index(_SAVED["energy_cards"])
 
 DECISION_KINDS = _index(
     [
@@ -53,12 +91,26 @@ OPTION_KINDS = _index(
 ZONES = _index(["active", "bench", "hand", "discard", "unseen", "prizes", "supporter", "limbo"])
 # The zone of a Holon Transceiver option (the only choice that names a zone).
 OPTION_ZONES = _index(["deck", "discard"])
-
-# Cards that can be attached as Energy, counted per Pokémon.
-ENERGY_CARDS = _index(sorted(name for name in CARD_NAMES if card_db()[name].is_energy or name in ("Holon's Castform", "Holon's Voltorb")))
 CONDITIONS = _index(["asleep", "confused", "paralyzed"])
 
 MAX_BENCH = 5  # positions 0 (Active) to 5 (Bench 5)
+
+# Every vocabulary a network embeds, by name, as saved in its checkpoints.
+VOCABULARIES: dict[str, dict[str, int]] = {
+    "cards": CARDS,
+    "attacks": ATTACKS,
+    "sources": SOURCES,
+    "energy_cards": ENERGY_CARDS,
+    "decision_kinds": DECISION_KINDS,
+    "option_kinds": OPTION_KINDS,
+    "zones": ZONES,
+    "option_zones": OPTION_ZONES,
+}
+
+
+def names(vocabulary: dict[str, int]) -> list[str]:
+    """The names of a vocabulary in index order (index 1 first)."""
+    return list(vocabulary)
 
 
 def lookup(vocabulary: dict[str, int], name: str | None) -> int:
@@ -68,4 +120,21 @@ def lookup(vocabulary: dict[str, int], name: str | None) -> int:
     try:
         return vocabulary[name]
     except KeyError:
-        raise KeyError(f"{name!r} is not in the vocabulary; did the deck or the engine change?") from None
+        raise KeyError(f"{name!r} is not in the vocabulary; did the card pool or the engine change?") from None
+
+
+def update_file() -> dict[str, list[str]]:
+    """Append to data/vocab.json the names the card pool needs and the file lacks. Returns what was added."""
+    saved = json.loads(VOCAB_FILE.read_text()) if VOCAB_FILE.exists() else {name: [] for name in CARD_VOCABULARIES}
+    added = {}
+    for name, needed in card_pool_names().items():
+        new = [entry for entry in needed if entry not in saved[name]]
+        saved[name] += new
+        if new:
+            added[name] = new
+    VOCAB_FILE.write_text(json.dumps(saved, indent=1, ensure_ascii=False) + "\n")
+    return added
+
+
+if __name__ == "__main__":
+    print(update_file() or "nothing to add")

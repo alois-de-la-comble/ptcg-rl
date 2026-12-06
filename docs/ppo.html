@@ -220,9 +220,10 @@
       <p>The network reads a set of <b>tokens</b> (vectors, one per thing on the table) plus a few global numbers. <code>rl/encode.py</code> turns the observation dictionary into this:</p>
       <div class="uml-grid">
         <div class="uml"><h5>Encoded <small>one observation</small></h5><ul>
-          <li>zones: (11, C+1) float <span class="cm"># card counts per zone</span></li>
+          <li>zones: (11, C) float <span class="cm"># card counts per zone</span></li>
           <li>token_ints: (T, 5) int <span class="cm"># card, base, zone, owner, position</span></li>
-          <li>token_floats: (T, F) float <span class="cm"># HP, damage, energy, conditions, flags</span></li>
+          <li>token_floats: (T, 14) float <span class="cm"># HP, damage, number of Energy, conditions, flags</span></li>
+          <li>token_energy: (T, E) float <span class="cm"># count of each Energy card attached</span></li>
           <li>globals: (29,) float <span class="cm"># turn, prizes, hand sizes…</span></li>
           <li>decision: (3,) int <span class="cm"># kind, source, subject pointer</span></li>
           <li>option_ints: (O, 5) int <span class="cm"># kind, card, attack, zone, target pointer</span></li>
@@ -234,11 +235,11 @@
           <li>option_mask: (B, O) bool</li></ul></div>
       </div>
       <ul>
-        <li><b>11 zone tokens,</b> always present, in a fixed order: my hand, discard, unseen cards, known prizes, Supporter zone, limbo; their known hand, discard, unseen cards, Supporter zone, limbo. Each holds the count of every card name (÷ 4) and the total (÷ 20). C is the number of distinct card names in the deck.</li>
+        <li><b>11 zone tokens,</b> always present, in a fixed order: my hand, discard, unseen cards, known prizes, Supporter zone, limbo; their known hand, discard, unseen cards, Supporter zone, limbo. Each holds the count of every card name (÷ 4). C is the number of card names in the vocabulary, E the number of cards that can be attached as Energy.</li>
         <li><b>One token per Pokémon in play</b> (T ≤ 12), with integer fields to embed and numbers to project.</li>
         <li><b>Pointers.</b> The network's sequence is <code>[summary, 11 zone tokens, Pokémon tokens]</code>. An option's target, or the decision's subject, is stored as an index into that sequence; 0 points at the summary and means "no target".</li>
         <li><b>Owners are relative:</b> 1 is "me", 2 is the opponent. The same network plays both seats, and its value always means "for the player deciding".</li>
-        <li><b>Fixed vocabularies</b> (<code>rl/vocab.py</code>) come from the decklist and the card database; index 0 is "none" and pads batches. An unknown name raises instead of mapping to 0: a silent fallback would hide an engine change from the network.</li>
+        <li><b>Fixed vocabularies</b> (<code>rl/vocab.py</code>): the card names, attacks and effect sources are listed in <code>data/vocab.json</code>, in an order that never changes; new cards go at the end. Index 0 is "none" and pads batches. An unknown name raises instead of mapping to 0: a silent fallback would hide an engine change from the network.</li>
       </ul>
       <p><b>Why a token per zone, not per card.</b> A token per card would be finer, but it roughly triples the number of tokens, and a transformer's cost grows with the square of the sequence length. The network runs at every decision of every training game, so collection speed decides.</p>
     </div>
@@ -252,7 +253,7 @@
         <div class="way chosen"><b>Score each legal option</b>Embed each option from its own fields, then give it one score with a small network that also reads the position. Works for 2 options or 30, and similar options share parameters.</div>
       </div>
       <div class="flowv">
-        <div class="stage"><b>1 · Embed</b>Pokémon token = <code>card + base + zone + owner + position</code> embeddings + <code>Linear(floats)</code>. Zone token = <code>Linear(counts) + zone + owner</code>. Summary = <code>Linear(globals) + decision kind + source</code>.</div>
+        <div class="stage"><b>1 · Embed</b>Pokémon token = <code>card + base + zone + owner + position</code> embeddings + <code>Linear(floats)</code> + <code>Σ count × energy[card]</code>. Zone token = <code>Σ count × zone_card[card]</code> + <code>Linear(total)</code> + <code>zone + owner</code>. Summary = <code>Linear(globals) + decision kind + source</code>.</div>
         <div class="arrow">↓</div>
         <div class="stage"><b>2 · Transformer encoder</b>3 layers, width 128, 4 heads, pre-norm, GELU. Every token attends to every other; padded Pokémon tokens are masked out.</div>
         <div class="arrow">↓</div>
@@ -271,6 +272,7 @@ options = self.option_norm(
 paired = torch.cat([options, summary.unsqueeze(1).expand_as(options)], dim=-1)
 logits = self.score(paired).squeeze(-1).masked_fill(~batch["option_mask"], float("-inf"))
 return Output(logits=logits, value=self.value(summary).squeeze(-1))</code></pre>
+      <p>Every table indexed by a card has one row per card name: <code>card</code>, <code>base</code>, <code>zone_card</code>, <code>energy</code>, <code>attack</code>, <code>source</code>. A checkpoint saves the names of its rows, so a checkpoint trained on 26 cards loads into a network for 40: each row moves to its name, and the 14 new cards start from fresh rows. The rest, about 97 % of the parameters, doesn't depend on the card pool.</p>
       <p>The card embedding table is shared between tokens and options, so "Absol ex on my Bench" and "Bench Absol ex" start from the same vector. The option's target is the <i>encoded</i> token it points to, so "attach to Rayquaza" knows everything the transformer worked out about that Rayquaza. This is the idea of pointer networks (Vinyals et al., 2015), and close to how DouZero describes each action by its features. About 700,000 parameters in all.</p>
     </div>
   </details>

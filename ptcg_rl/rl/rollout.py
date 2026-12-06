@@ -17,7 +17,7 @@ from .encode import Batch, collate
 from .env import Episode
 
 # Batch fields padded along axis 1, by the axis they share.
-_TOKEN_FIELDS = ("token_ints", "token_floats", "token_mask")
+_TOKEN_FIELDS = ("token_ints", "token_floats", "token_energy", "token_mask")
 _OPTION_FIELDS = ("option_ints", "option_floats", "option_mask")
 
 

@@ -30,7 +30,7 @@ from ptcg_rl.agents import make_agent
 from ptcg_rl.arena import play_game
 
 from .board import Board
-from .encode import Batch, collate, encode
+from .encode import Batch, collate, encode, upgrade_arrays
 from .network import NetConfig, PolicyValueNet, parameter_count
 from .rollout import Rollout, compact, concat, minibatch
 from .workers import CollectConfig, Collectors, OpponentMix, evaluate_against
@@ -131,7 +131,8 @@ def load_dataset(data_dir: str) -> Dataset:
         if path.name.endswith(".tmp.npz"):
             continue
         with np.load(path) as file:
-            batch = Batch(**{f.name: file[f.name] for f in fields(Batch)})
+            stored = {name: file[name] for name in file.files if name not in ("actions", "targets", "games")}
+            batch = Batch(**upgrade_arrays(stored))
             count = len(file["actions"])
             zeros = np.zeros(count, dtype=np.float32)
             parts.append(Rollout(batch, file["actions"].astype(np.int64), zeros, zeros, zeros, file["targets"]))

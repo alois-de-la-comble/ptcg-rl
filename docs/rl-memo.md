@@ -129,7 +129,7 @@ Options gained `attack` (the attack's name; `card` is the card it's printed on),
 
 | Module | What it does |
 |---|---|
-| `vocab.py` | Indices of cards, attacks, effect sources, decision and option kinds, zones. Unknown names raise. |
+| `vocab.py` | Indices of cards, attacks, effect sources, decision and option kinds, zones. The card vocabularies are in `data/vocab.json` and only grow at the end (section 11). Unknown names raise. |
 | `encode.py` | `encode(observation) -> Encoded`: one token per Pokémon in play, 11 zone tokens (card counts of hand, discard, unseen, known prizes, Supporter zone and limbo, per side), global numbers, the decision, and the options with a pointer to their target's token. `collate` pads a batch. About 26 µs per observation. |
 | `network.py` | `PolicyValueNet`: a transformer over [summary, zones, Pokémon], then an MLP scores each option against the summary (illegal ones get -inf), and a value head in [-1, 1]. Default 128 wide, 3 layers, 0.7M parameters. |
 | `env.py` | `GameBatch`: many games at once. Each seat is a `Learner` (answered in batch by a network) or an agent spec (answered inside). It records the learners' steps and returns finished games as `Episode`s with `outcome(player)`. |
@@ -158,6 +158,8 @@ Noted on 05/12/2026, to do only once an agent plays well. None is started.
 - **Show the opponent's moves in the browser.** When the opponent acts, show the card used for about 2 seconds with what it did. For moves between two Pokémon, show both with an arrow. For Cursed Eyes, that means where the counters came from, where they went, and how much damage moved. The same applies to an attack's damage on each target, Energy attachments, evolutions and retreats. This needs structured events from the engine (who, what, from, to, how much), not the text of the log.
 - **Duplicate evaluation.** Play each seed twice with the seats swapped, so both agents get the same starting hands and prizes. Today `play_match` swaps seats on consecutive seeds, so the deals differ, and luck widens the margins.
 - **A value that sees hidden cards (asymmetric critic).** The value is only used in training, so it may read both decks, the prizes and the opponent's hand. It then judges decisions with less luck in the lesson. Worth trying if training is slow because of noise.
+- **Computed features for options and Pokémon** (noted 06/12/2026). The network must work out from IDs what most turns hinge on: the damage an attack would do now after Weakness and Resistance, whether it Knocks Out, how many Energy each attack still misses. The heuristic computes these (`damage_to_active`, `missing_energy` in `heuristic/attacks.py`). Adding them to `option_floats` and the Pokémon tokens should speed learning, and they stay true for new cards. Needs a new clone, compared with the current one on the same evaluation seeds. Attacks with special effects must use the heuristic's special cases, or the feature misleads.
+- **Printed-card features** (HP, type, Weakness, stage, attack costs and damage) added to the card ID embedding. Little gain with 26 cards that all appear in every game; worth it once cards are added, so a new card starts from a meaningful vector instead of noise.
 
 ## 8. The PPO trainer and how long training should take
 
@@ -258,3 +260,18 @@ Left for later, if training is too slow:
 - A cheaper greedy heuristic.
 - Fewer snapshots per worker: forward batches split by opponent; 10 to 13 % of collection.
 - A faster encoder: at most 9 %.
+
+## 11. Checkpoints that survive a bigger card pool (06/12/2026)
+
+**Before**, every vocabulary was built from the deck list, sorted by name. Adding a card broke a checkpoint in two ways: the embedding tables and two linear layers changed size (`load_state_dict` failed), and the cards after it in alphabetical order moved one index, so even equal sizes would have given each card another card's row.
+
+**Now:**
+- `data/vocab.json` lists the card names, attacks, effect sources and cards that can be attached as Energy, in a fixed order. New names only go at the end: `uv run python -m ptcg_rl.rl.vocab` appends what `data/cards.json` needs. Importing the encoder raises if a name is missing.
+- The two layers whose inputs were indexed by card became tables with one row per name. `zone_counts = Linear(C + 1)` became `zone_card` (a row per card, weighted by its count) and `zone_total` (the zone's size). The attached Energy counts left `token_floats` for `energy`, a row per Energy card. A weighted sum of rows is what a linear layer on counts computes, so this is a change of storage, not of model.
+- A checkpoint saves its vocabularies (`"vocab"`). `PolicyValueNet.from_checkpoint` moves each row to its name in the current vocabularies (`adapt_state`); names it didn't know start from fresh rows. About 22,700 of the 711,000 parameters depend on the card pool; the transformer and the heads don't.
+- Older checkpoints (no `"vocab"`) load as before: their vocabularies were the first names of the current ones, and `_upgrade_layers` turns the two old linear layers into the new tables. Old teacher-game shards are converted on load (`encode.upgrade_arrays`), and arrays recorded with fewer cards get zero counts for the new ones.
+- Resuming a run whose checkpoint is older or has other vocabularies converts the weights and the snapshots, and restarts Adam's moments: they are stored by parameter order and shape, which changed.
+
+**Checked:** on 1,156 observations from 6 random games, the converted `runs/clone0`, `runs/warm-check` and `runs/mac-check` checkpoints give the same logits and values as before the change (largest difference 1e-5, same choices). On 3 shards of the old teacher games, the converted clone agrees with greedy 72.2 % of the time, as in its last training epoch (72.7 %).
+
+**What carries over when cards are added.** The weights load, and new cards start from fresh rows. The network has to learn the new cards from games, though: it knows a card by its row, not by what is printed on it. It has also only played the mirror match. Its general game sense (prizes, tempo, Energy on the board) should help; a new clone with greedy on the new card pool will still be needed. The printed-card features of section 7 would let a new card start from a meaningful vector.

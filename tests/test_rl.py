@@ -2,6 +2,8 @@
 
 import random
 
+import numpy as np
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -9,11 +11,11 @@ torch = pytest.importorskip("torch")
 from ptcg_rl.agents import RandomAgent, make_agent  # noqa: E402
 from ptcg_rl.arena import play_game  # noqa: E402
 from ptcg_rl.engine import Game, observe  # noqa: E402
-from ptcg_rl.rl.encode import FIRST_POKEMON, ZONE_TOKENS, collate, encode  # noqa: E402
+from ptcg_rl.rl.encode import FIRST_POKEMON, ZONE_TOKENS, collate, encode, upgrade_arrays  # noqa: E402
 from ptcg_rl.rl.env import GameBatch, Learner  # noqa: E402
-from ptcg_rl.rl.network import NetConfig, PolicyValueNet, to_tensors  # noqa: E402
+from ptcg_rl.rl.network import NetConfig, PolicyValueNet, adapt_state, to_tensors  # noqa: E402
 from ptcg_rl.rl.policy import PolicyAgent, act_on_requests  # noqa: E402
-from ptcg_rl.rl.vocab import SOURCES  # noqa: E402
+from ptcg_rl.rl.vocab import CARDS, SOURCES  # noqa: E402
 
 # Questions the game itself asks, not a card effect.
 GAME_KINDS = {"main", "setup_active", "setup_bench", "promote"}
@@ -75,9 +77,9 @@ def test_zone_tokens_count_the_cards():
     for observation, _ in random_observations(5):
         zones = encode(observation).zones
         unseen = ZONE_TOKENS.index((1, "unseen"))
-        assert round(zones[unseen, :-1].sum() * 4) == sum(observation["me"]["unseen_cards"].values())
+        assert round(zones[unseen].sum() * 4) == sum(observation["me"]["unseen_cards"].values())
         hand = ZONE_TOKENS.index((1, "hand"))
-        assert round(zones[hand, -1] * 20) == len(observation["me"]["hand"])
+        assert round(zones[hand].sum() * 4) == len(observation["me"]["hand"])
 
 
 def test_network_scores_only_legal_options():
@@ -91,6 +93,58 @@ def test_network_scores_only_legal_options():
     assert output.value.abs().max() <= 1
     restored = PolicyValueNet.from_checkpoint(net.checkpoint())
     assert torch.equal(restored(batch).logits, output.logits)
+
+
+def _legacy(net):
+    """The weights `net` would have had before data/vocab.json: two linear layers read the card counts."""
+    state = {name: tensor.clone() for name, tensor in net.state_dict().items()}
+    zone_card, total = state.pop("zone_card.weight"), state.pop("zone_total.weight")
+    state["zone_counts.weight"] = torch.cat([zone_card[1:].T, total], dim=1)
+    state["zone_counts.bias"] = state.pop("zone_total.bias")
+    floats, energy = state["token_floats.weight"], state.pop("energy.weight")
+    state["token_floats.weight"] = torch.cat([floats[:, :4], energy[1:].T, floats[:, 4:]], dim=1)
+    return state
+
+
+def test_checkpoints_from_before_the_vocabulary_file_load_unchanged():
+    torch.manual_seed(0)
+    items = [encode(observation) for observation, _ in random_observations(2)][:64]
+    net = PolicyValueNet(SMALL).eval()
+    batch = to_tensors(collate(items))
+    restored = PolicyValueNet.from_checkpoint({"config": net.checkpoint()["config"], "state": _legacy(net)}).eval()
+    assert torch.allclose(restored(batch).logits, net(batch).logits, atol=1e-5, equal_nan=True)
+
+
+def test_checkpoint_rows_follow_their_card_names():
+    torch.manual_seed(0)
+    saved, fresh = PolicyValueNet(SMALL), PolicyValueNet(SMALL)
+    checkpoint = saved.checkpoint()
+    # Saved before "Eevee" was added, with the cards in another order.
+    old_cards = [name for name in reversed(checkpoint["vocab"]["cards"]) if name != "Eevee"]
+    rows = [0] + [CARDS[name] for name in old_cards]
+    state = dict(checkpoint["state"])
+    for table in ("card.weight", "base.weight", "zone_card.weight"):
+        state[table] = state[table][rows]
+    vocab = checkpoint["vocab"] | {"cards": old_cards}
+    adapted = adapt_state(state, vocab, fresh.state_dict())
+    for table in ("card.weight", "zone_card.weight"):
+        for name in old_cards:
+            assert torch.equal(adapted[table][CARDS[name]], saved.state_dict()[table][CARDS[name]])
+        assert torch.equal(adapted[table][CARDS["Eevee"]], fresh.state_dict()[table][CARDS["Eevee"]])
+
+
+def test_recorded_arrays_from_before_the_vocabulary_file_are_upgraded():
+    items = [encode(observation) for observation, _ in random_observations(1)][:32]
+    batch = collate(items)
+    legacy = {name: getattr(batch, name) for name in batch.__slots__ if name != "token_energy"}
+    legacy["token_floats"] = np.concatenate([batch.token_floats[..., :4], batch.token_energy, batch.token_floats[..., 4:]], axis=-1)
+    legacy["zones"] = np.concatenate([batch.zones, batch.zones.sum(-1, keepdims=True) / 5], axis=-1)
+    upgraded = upgrade_arrays(legacy)
+    for name in batch.__slots__:
+        assert np.array_equal(upgraded[name], getattr(batch, name)), name
+    # Recorded with one card fewer: the missing last column counts 0.
+    narrow = upgrade_arrays({name: getattr(batch, name) for name in batch.__slots__} | {"zones": batch.zones[..., :-1]})
+    assert narrow["zones"].shape == batch.zones.shape and not narrow["zones"][..., -1].any()
 
 
 def _play_batch(net, seats, games, seed):

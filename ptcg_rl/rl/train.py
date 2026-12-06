@@ -21,7 +21,7 @@ from pathlib import Path
 import torch
 
 from .board import Board
-from .network import NetConfig, PolicyValueNet, parameter_count
+from .network import NetConfig, PolicyValueNet, adapt_state, current_vocab, parameter_count
 from .ppo import PPOConfig, make_scaler, update
 from .rollout import concat
 from .workers import CollectConfig, Collectors, CollectTask, OpponentMix, evaluate_against
@@ -104,12 +104,16 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
     scaler = make_scaler(config.ppo, device)
     start, snapshots = 1, {}
     if checkpoint is not None:
-        net.load_state_dict(checkpoint["state"])
-        optimizer.load_state_dict(checkpoint["optimizer"])
+        vocab, fresh = checkpoint.get("vocab"), _cpu_state(net)  # snapshots stay on the CPU for the workers
+        net.load_state_dict(adapt_state(checkpoint["state"], vocab, fresh))
+        if vocab == current_vocab():
+            optimizer.load_state_dict(checkpoint["optimizer"])
+        else:  # Adam's moments are stored by parameter order and shape, which changed
+            print("the checkpoint predates data/vocab.json or has other vocabularies: Adam's moments start again")
         if checkpoint.get("scaler") and scaler.is_enabled():
             scaler.load_state_dict(checkpoint["scaler"])
         start = checkpoint["iteration"] + 1
-        snapshots = checkpoint.get("snapshots", {})
+        snapshots = {name: adapt_state(state, vocab, fresh) for name, state in checkpoint.get("snapshots", {}).items()}
         print(f"resuming {run} at iteration {start}")
     (run / "config.json").write_text(json.dumps(asdict(config), indent=2))
 

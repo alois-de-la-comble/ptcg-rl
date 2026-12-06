@@ -1,8 +1,9 @@
 """The policy/value network: a small transformer over the tokens of an observation, which scores each option.
 
 1. Each Pokémon token is the sum of embeddings of its integer fields (card, Basic at the bottom of the
-   stack, zone, owner, position) and a projection of its numbers. Each zone token is the embedding of
-   its zone and owner plus a projection of its card counts.
+   stack, zone, owner, position), a projection of its numbers, and the vectors of its attached Energy
+   cards, weighted by their counts. Each zone token is the embedding of its zone and owner, plus the
+   vectors of the cards in it weighted by their counts, plus a projection of its total.
 2. A summary token is put first: the global numbers plus the decision's kind and source. The
    sequence is [summary, zone tokens, Pokémon tokens].
 3. A transformer encoder lets every token look at every other one.
@@ -13,18 +14,21 @@
 6. The value head reads the summary and predicts the outcome for the viewer, in [-1, 1].
 
 Card embeddings are shared between tokens and options, so "Absol ex on my Bench" and "Bench Absol ex"
-start from the same vector.
+start from the same vector. Cards in a zone and attached Energy have their own tables: a weighted sum
+of rows is what a linear layer on the counts computed before, but a row belongs to a card name, so a
+checkpoint can be loaded with more cards (`adapt_state`).
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 
 import torch
 from torch import nn
 
-from .encode import GLOBALS, OPTION_FLOATS, TOKEN_FLOATS, ZONE_FLOATS, ZONE_TOKENS, Batch
-from .vocab import ATTACKS, CARDS, DECISION_KINDS, MAX_BENCH, OPTION_KINDS, OPTION_ZONES, SOURCES, ZONES
+from .encode import GLOBALS, OPTION_FLOATS, TOKEN_FLOATS, ZONE_TOKENS, Batch
+from .vocab import ATTACKS, CARDS, DECISION_KINDS, ENERGY_CARDS, MAX_BENCH, OPTION_KINDS, OPTION_ZONES, SOURCES, VOCABULARIES, ZONES, names
 
 
 @dataclass(frozen=True)
@@ -60,7 +64,15 @@ class PolicyValueNet(nn.Module):
         self.owner = nn.Embedding(3, width, padding_idx=0)
         self.position = nn.Embedding(MAX_BENCH + 2, width, padding_idx=0)
         self.token_floats = nn.Linear(TOKEN_FLOATS, width)
-        self.zone_counts = nn.Linear(ZONE_FLOATS, width)
+        self.energy = nn.Embedding(len(ENERGY_CARDS) + 1, width, padding_idx=0)
+        self.zone_card = nn.Embedding(len(CARDS) + 1, width, padding_idx=0)
+        self.zone_total = nn.Linear(1, width)
+        # Started at the scale of the linear layers they replace, which read the counts and the total
+        # together, rather than at an embedding's N(0, 1).
+        _uniform(self.energy.weight, TOKEN_FLOATS + len(ENERGY_CARDS), padding_row=True)
+        _uniform(self.zone_card.weight, len(CARDS) + 1, padding_row=True)
+        _uniform(self.zone_total.weight, len(CARDS) + 1)
+        _uniform(self.zone_total.bias, len(CARDS) + 1)
         self.register_buffer("zone_ids", torch.tensor([ZONES[zone] for _, zone in ZONE_TOKENS]), persistent=False)
         self.register_buffer("zone_owners", torch.tensor([owner for owner, _ in ZONE_TOKENS]), persistent=False)
 
@@ -94,10 +106,17 @@ class PolicyValueNet(nn.Module):
             + self.owner(owner)
             + self.position(position)
             + self.token_floats(batch["token_floats"])
+            + batch["token_energy"] @ self.energy.weight[1:]  # Σ count / 4 × vector of the Energy card
         )
         decision_kind, source, subject = batch["decision"].unbind(-1)
         summary = self.globals(batch["globals"]) + self.decision_kind(decision_kind) + self.source(source)
-        zones = self.zone_counts(batch["zones"]) + self.zone(self.zone_ids) + self.owner(self.zone_owners)
+        counts = batch["zones"]  # count / 4 of each card
+        zones = (
+            counts @ self.zone_card.weight[1:]
+            + self.zone_total(counts.sum(-1, keepdim=True) / 5)  # number of cards / 20
+            + self.zone(self.zone_ids)
+            + self.owner(self.zone_owners)
+        )
         sequence = torch.cat([summary.unsqueeze(1), zones, pokemon], dim=1)  # (B, 1 + Z + T, W)
         size, always = sequence.shape[0], 1 + zones.shape[1]
         keep = torch.cat([torch.ones(size, always, dtype=torch.bool, device=sequence.device), batch["token_mask"]], dim=1)
@@ -118,13 +137,96 @@ class PolicyValueNet(nn.Module):
         return Output(logits=logits, value=self.value(summary).squeeze(-1))
 
     def checkpoint(self) -> dict:
-        return {"config": asdict(self.config), "state": self.state_dict()}
+        """The sizes, the weights and the names of the embedding rows."""
+        return {"config": asdict(self.config), "state": self.state_dict(), "vocab": current_vocab()}
 
     @classmethod
     def from_checkpoint(cls, checkpoint: dict) -> "PolicyValueNet":
+        """The network of a checkpoint, its embedding rows moved to the current vocabularies."""
         net = cls(NetConfig(**checkpoint["config"]))
-        net.load_state_dict(checkpoint["state"])
+        net.load_state_dict(adapt_state(checkpoint["state"], checkpoint.get("vocab"), net.state_dict()))
         return net
+
+
+# ---------------------------------------------------------------------------- loading older checkpoints
+
+# The embedding tables whose rows are names, by the vocabulary that names them.
+_TABLES = {
+    "card.weight": "cards",
+    "base.weight": "cards",
+    "zone_card.weight": "cards",
+    "attack.weight": "attacks",
+    "source.weight": "sources",
+    "energy.weight": "energy_cards",
+    "decision_kind.weight": "decision_kinds",
+    "option_kind.weight": "option_kinds",
+    "zone.weight": "zones",
+    "option_zone.weight": "option_zones",
+}
+
+
+def current_vocab() -> dict[str, list[str]]:
+    return {name: names(vocabulary) for name, vocabulary in VOCABULARIES.items()}
+
+
+def adapt_state(state: dict, vocab: dict[str, list[str]] | None, fresh: dict) -> dict:
+    """`state`, saved with the vocabularies `vocab`, as weights for the current vocabularies.
+
+    Each row of a table goes to the index of its name. Names the saved network didn't know keep their
+    row of `fresh` (a new network's weights); names the current vocabularies dropped are left out.
+    A checkpoint without `vocab` predates data/vocab.json: its vocabularies were the first names of the
+    current ones (they only grow at the end), and two of its layers had another form (`_upgrade_layers`).
+    """
+    state = _upgrade_layers(dict(state))
+    if vocab is None:
+        vocab = {}
+        for table, name in _TABLES.items():
+            rows = state[table].shape[0] - 1
+            if rows > len(VOCABULARIES[name]):
+                raise ValueError(f"{table} has {rows} rows, more than the {len(VOCABULARIES[name])} names of {name}")
+            vocab[name] = names(VOCABULARIES[name])[:rows]
+    for table, name in _TABLES.items():
+        saved, target = vocab[name], VOCABULARIES[name]
+        if saved == names(target):
+            continue
+        old, rows = state[table], fresh[table].clone()
+        rows[0] = old[0]
+        for index, entry in enumerate(saved, start=1):
+            if entry in target:
+                rows[target[entry]] = old[index]
+        state[table] = rows
+    return state
+
+
+def _upgrade_layers(state: dict) -> dict:
+    """Before data/vocab.json, zone counts and attached Energy went through linear layers.
+
+    `zone_counts` read [count / 4 of each card, total / 20]: its column for a card becomes that card's
+    row of `zone_card`, its last column and bias become `zone_total`. `token_floats` read the attached
+    Energy counts after its first 4 inputs: those columns become the rows of `energy`. The network
+    computes exactly what it did.
+    """
+    if "zone_counts.weight" not in state:
+        return state
+    weight, bias = state.pop("zone_counts.weight"), state.pop("zone_counts.bias")
+    padding = weight.new_zeros(1, weight.shape[0])
+    state["zone_card.weight"] = torch.cat([padding, weight[:, :-1].T])
+    state["zone_total.weight"] = weight[:, -1:].clone()
+    state["zone_total.bias"] = bias
+    floats = state["token_floats.weight"]
+    energy_cards = floats.shape[1] - TOKEN_FLOATS
+    state["energy.weight"] = torch.cat([padding, floats[:, 4 : 4 + energy_cards].T])
+    state["token_floats.weight"] = torch.cat([floats[:, :4], floats[:, 4 + energy_cards :]], dim=1)
+    return state
+
+
+def _uniform(parameter: torch.Tensor, fan_in: int, *, padding_row: bool = False) -> None:
+    """The initialisation of nn.Linear for `fan_in` inputs. An embedding's row 0 ("none") stays zero."""
+    bound = 1 / math.sqrt(fan_in)
+    with torch.no_grad():
+        parameter.uniform_(-bound, bound)
+        if padding_row:
+            parameter[0] = 0
 
 
 def _gather(encoded: torch.Tensor, index: torch.Tensor) -> torch.Tensor:

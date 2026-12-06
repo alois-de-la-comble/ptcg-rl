@@ -2,10 +2,15 @@
 
 An observation becomes tokens plus a few global numbers:
 - one token per zone that holds cards: hand, discard, unseen cards, known prizes, Supporter zone,
-  limbo, for each side. Its numbers are the count of each card name in it. There are always ZONE_TOKENS
-  of them, in a fixed order, so they need no padding;
+  limbo, for each side. Its numbers are the count of each card name in it (the network turns them into
+  a sum of card vectors). There are always ZONE_TOKENS of them, in a fixed order, so they need no padding;
 - one token per Pokémon in play, with its card, the Basic at the bottom of its stack, its owner, its
-  position, and numbers (HP left, damage, attached Energy by card, conditions, turn flags).
+  position, numbers (HP left, damage, number of Energy, conditions, turn flags), and the count of each
+  Energy card attached to it.
+
+Arrays indexed by card name (zone counts, attached Energy) are as wide as their vocabulary. The
+vocabularies only grow at the end, so an array recorded with fewer cards is padded with zeros
+(`upgrade_arrays`).
 
 A token per card instead of per zone would be finer, but it triples the number of tokens, and the
 network's cost grows with it.
@@ -29,7 +34,6 @@ from ptcg_rl.engine.game import PRIZES
 
 from .vocab import (
     ATTACKS,
-    CARD_NAMES,
     CARDS,
     CONDITIONS,
     DECISION_KINDS,
@@ -57,14 +61,12 @@ ZONE_TOKENS = (
     (OPPONENT, "supporter"),
     (OPPONENT, "limbo"),
 )
-ZONE_FLOATS = len(CARD_NAMES) + 1  # count of each card name / 4, then the total / 20
 FIRST_POKEMON = 1 + len(ZONE_TOKENS)  # sequence index of the first Pokémon token
 
 # Integer fields of a Pokémon token, embedded by the network.
 TOKEN_INTS = ("card", "base", "zone", "owner", "position")
-# Float fields of a Pokémon token.
-_ENERGY_OFFSET = 4
-_CONDITION_OFFSET = _ENERGY_OFFSET + len(ENERGY_CARDS) + 1
+# Float fields of a Pokémon token: HP, damage, HP left, stack size, number of Energy, conditions, flags.
+_CONDITION_OFFSET = 5
 TOKEN_FLOATS = _CONDITION_OFFSET + len(CONDITIONS) + 6
 DECISION_INTS = ("kind", "source", "subject")
 OPTION_INTS = ("kind", "card", "attack", "zone", "target")
@@ -75,9 +77,10 @@ OPTION_FLOATS = 4
 class Encoded:
     """One observation as arrays. T Pokémon tokens, O options."""
 
-    zones: np.ndarray  # (len(ZONE_TOKENS), ZONE_FLOATS) float32
+    zones: np.ndarray  # (len(ZONE_TOKENS), len(CARDS)) float32, count of each card / 4
     token_ints: np.ndarray  # (T, len(TOKEN_INTS)) int64
     token_floats: np.ndarray  # (T, TOKEN_FLOATS) float32
+    token_energy: np.ndarray  # (T, len(ENERGY_CARDS)) float32, count of each attached Energy card / 4
     globals: np.ndarray  # (GLOBALS,) float32
     decision: np.ndarray  # (len(DECISION_INTS),) int64
     option_ints: np.ndarray  # (O, len(OPTION_INTS)) int64
@@ -98,6 +101,7 @@ def encode(observation: dict) -> Encoded:
 
     token_ints: list[tuple[int, ...]] = []
     token_floats: list[list[float]] = []
+    token_energy: list[list[float]] = []
     pointer: dict[tuple[int, int], int] = {}  # (absolute owner, position) -> sequence index
 
     for owner, side, absolute in ((ME, me, viewer), (OPPONENT, opponent, 1 - viewer)):
@@ -115,6 +119,10 @@ def encode(observation: dict) -> Encoded:
                 )
             )
             token_floats.append(_pokemon_floats(pokemon, turn))
+            energy = [0.0] * len(ENERGY_CARDS)
+            for name in pokemon["energies"]:
+                energy[ENERGY_CARDS[name] - 1] += 0.25
+            token_energy.append(energy)
 
     zone_counts = (
         Counter(me["hand"]),
@@ -129,11 +137,10 @@ def encode(observation: dict) -> Encoded:
         Counter(opponent["supporter_zone"]),
         Counter(opponent["limbo"]),
     )
-    zones = np.zeros((len(ZONE_TOKENS), ZONE_FLOATS), dtype=np.float32)
+    zones = np.zeros((len(ZONE_TOKENS), len(CARDS)), dtype=np.float32)
     for row, counts in enumerate(zone_counts):
         for name, count in counts.items():
             zones[row, CARDS[name] - 1] = count / 4
-        zones[row, -1] = sum(counts.values()) / 20
 
     subject = decision.get("subject")
     option_ints, option_floats = [], []
@@ -161,6 +168,7 @@ def encode(observation: dict) -> Encoded:
         zones=zones,
         token_ints=np.array(token_ints, dtype=np.int64).reshape(-1, len(TOKEN_INTS)),
         token_floats=np.array(token_floats, dtype=np.float32).reshape(-1, TOKEN_FLOATS),
+        token_energy=np.array(token_energy, dtype=np.float32).reshape(-1, len(ENERGY_CARDS)),
         globals=np.array(_global_floats(observation), dtype=np.float32),
         decision=np.array(
             [
@@ -182,9 +190,7 @@ def _pokemon_floats(pokemon: dict, turn: int) -> list[float]:
     floats[1] = damage / 100
     floats[2] = max(0, hp - damage) / 100
     floats[3] = len(pokemon["stack"]) / 3
-    for name in pokemon["energies"]:
-        floats[_ENERGY_OFFSET + ENERGY_CARDS[name] - 1] += 0.25
-    floats[_ENERGY_OFFSET + len(ENERGY_CARDS)] = len(pokemon["energies"]) / 5
+    floats[4] = len(pokemon["energies"]) / 5
     if pokemon["condition"] is not None:
         floats[_CONDITION_OFFSET + CONDITIONS[pokemon["condition"]] - 1] = 1.0
     flags_at = _CONDITION_OFFSET + len(CONDITIONS)
@@ -235,9 +241,10 @@ def _global_floats(observation: dict) -> list[float]:
 class Batch:
     """Encoded observations padded to the same numbers of Pokémon tokens (T) and options (O)."""
 
-    zones: np.ndarray  # (B, len(ZONE_TOKENS), ZONE_FLOATS)
+    zones: np.ndarray  # (B, len(ZONE_TOKENS), len(CARDS))
     token_ints: np.ndarray  # (B, T, len(TOKEN_INTS)); padding is all zeros
     token_floats: np.ndarray  # (B, T, TOKEN_FLOATS)
+    token_energy: np.ndarray  # (B, T, len(ENERGY_CARDS))
     token_mask: np.ndarray  # (B, T) bool, True for real tokens
     globals: np.ndarray  # (B, GLOBALS)
     decision: np.ndarray  # (B, len(DECISION_INTS))
@@ -254,6 +261,7 @@ def collate(items: list[Encoded]) -> Batch:
         zones=np.stack([item.zones for item in items]),
         token_ints=np.zeros((size, tokens, len(TOKEN_INTS)), dtype=np.int64),
         token_floats=np.zeros((size, tokens, TOKEN_FLOATS), dtype=np.float32),
+        token_energy=np.zeros((size, tokens, len(ENERGY_CARDS)), dtype=np.float32),
         token_mask=np.zeros((size, tokens), dtype=bool),
         globals=np.stack([item.globals for item in items]),
         decision=np.stack([item.decision for item in items]),
@@ -265,9 +273,34 @@ def collate(items: list[Encoded]) -> Batch:
         count = len(item.token_ints)
         batch.token_ints[row, :count] = item.token_ints
         batch.token_floats[row, :count] = item.token_floats
+        batch.token_energy[row, :count] = item.token_energy
         batch.token_mask[row, :count] = True
         count = item.options
         batch.option_ints[row, :count] = item.option_ints
         batch.option_floats[row, :count] = item.option_floats
         batch.option_mask[row, :count] = True
     return batch
+
+
+def upgrade_arrays(arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Batch arrays recorded by an earlier version of the encoder, in the current layout.
+
+    - Before data/vocab.json, a zone ended with its total / 20 (the network now sums the counts), and
+      the attached Energy counts sat inside token_floats, after the first 4 numbers.
+    - Recorded with fewer cards, the arrays indexed by card name are narrower: the cards added since go
+      at the end, with a count of 0.
+    """
+    arrays = dict(arrays)
+    if "token_energy" not in arrays:
+        floats = arrays["token_floats"]
+        energy_cards = floats.shape[-1] - TOKEN_FLOATS
+        arrays["token_energy"] = floats[..., 4 : 4 + energy_cards]
+        arrays["token_floats"] = np.concatenate([floats[..., :4], floats[..., 4 + energy_cards :]], axis=-1)
+        arrays["zones"] = arrays["zones"][..., :-1]
+    for name, width in (("zones", len(CARDS)), ("token_energy", len(ENERGY_CARDS))):
+        missing = width - arrays[name].shape[-1]
+        if missing < 0:
+            raise ValueError(f"{name} has {arrays[name].shape[-1]} columns, more than the {width} names of the vocabulary")
+        if missing:
+            arrays[name] = np.pad(arrays[name], [(0, 0)] * (arrays[name].ndim - 1) + [(0, missing)])
+    return arrays
