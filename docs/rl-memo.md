@@ -170,7 +170,7 @@ Noted on 05/12/2026, to do only once an agent plays well. None is started.
 **Choices worth knowing.**
 - **Games in flight.** Workers keep their games running across updates, so no game is cut short. Each step keeps the log-probability of the policy that played it. The cost is staleness: with `workers × games_in_flight` games in flight, a game spans about `workers × games_in_flight × 90 / decisions_per_iteration` updates. The defaults (8 × 64 games, 65,536 decisions) give about 0.7. The log prints it as "lag".
 - **Greedy is expensive as a training opponent.** On the M5 with 8 workers, pure self-play collects about 22,000 decisions per second. With greedy (`plan_depth=0`) in 5 % of the games it drops to 12,600, and at 15 % to 6,100. The default is 5 %. Evaluation tracks progress against greedy anyway.
-- **Evaluation** plays its most likely option, as against a human, on fixed seeds from `eval_seed`. The default is 400 games against `greedy:plan_depth=0` every 20 iterations. A full-strength `greedy` costs about 3 s per game for its side, so evaluate against it rarely (`--eval-opponent greedy`).
+- **Evaluation** plays its most likely option, as against a human, on fixed seeds from `eval_seed`. The default is 400 games against `greedy:plan_depth=0` every 50 iterations (checkpoints every 20). A full-strength `greedy` costs about 3 s per game for its side, so evaluate against it rarely (`--eval-opponent greedy`).
 
 **Running it on the Ubuntu machine.** The step-by-step guide, from installing the driver to playing against the result, is [training-on-ubuntu.md](training-on-ubuntu.md).
 
@@ -233,3 +233,28 @@ What the numbers say:
 - **NaN from a leftover minibatch.** The PPO update cut each epoch into minibatches of 4,096 plus a leftover. A leftover of one step normalizes its advantages with an undefined standard deviation, which gives NaN and ruins the weights. Minibatches are now of equal sizes (`np.array_split`).
 - **`--resume` with snapshots on a GPU.** The checkpoint was loaded onto the GPU, so its snapshots went to the CPU workers as GPU tensors and failed. It is now loaded on the CPU; the network and the optimizer move their own state.
 - **MPS out of memory after 21 iterations** (the cache of every minibatch shape reached 8 GB). The cache is now emptied after each update on MPS. CUDA's allocator reuses blocks better; watch `nvidia-smi` in the first hour anyway.
+
+## 10. Speedups before the Ubuntu run (06/12/2026)
+
+A profile of the loop on the M5 (CPU workers, MPS update) found collection and the update about equal on the 3070, run one after the other:
+- **Collection:** greedy's thinking is 46 % of a worker's time for 5 % of the games, the network forward 33 %, encoding 10 %. Sending data between processes is negligible.
+- **Update:** about 480 ms per minibatch of 4,096, 90 % of it in the encoder. Building minibatches and copying them to the GPU is about 1 %.
+
+Changes:
+
+| Change | Measured on the M5 | Changes training? |
+|---|---|---|
+| Workers fill one shared count of decisions, instead of a fixed share each (`CollectTask.shared`) | collection 8.3 s → 6.2 s per iteration (−25 %): fast workers make up for slow ones instead of waiting | Which worker plays how much depends on timing. `--reproducible` restores fixed shares |
+| The anchor's probabilities are computed once per update for the whole batch, not once per minibatch | anchor overhead 35 % → 9 % of the update | No: the clone is frozen |
+| fp16 autocast and a GradScaler for the update on a GPU (`PPOConfig.amp`, `--no-amp`) | 1.3 times faster on MPS (512 → 400 ms per minibatch); more expected on tensor cores, and half the activation memory | KL and gradient norm equal to 4 digits; losses stay in fp32 |
+| Evaluation every 50 iterations instead of 20; checkpoints still every 20 | evaluation 10 to 25 % of wall time → 4 to 10 % | No |
+
+**Bug fixed: workers sampled moves with torch's global generator, which each spawned process seeds at random.** So the same `--seed` never replayed the same games. Each worker now has its own generator, seeded from the run's seed and the worker's index.
+
+Not done, measured as not worth it: `torch.compile` for worker inference (9 % faster, 11 s to compile per worker), pinned memory (about 1 ms per minibatch), more games in flight (the forward cost per decision is already flat from 16 games), bf16 on the CPU (8 times slower).
+
+Left for later, if training is too slow:
+- Overlap collection with the update: saves the shorter phase, 35 to 40 %, but games then use a network one update older.
+- A cheaper greedy heuristic.
+- Fewer snapshots per worker: forward batches split by opponent; 10 to 13 % of collection.
+- A faster encoder: at most 9 %.

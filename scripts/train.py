@@ -35,6 +35,8 @@ def main() -> None:
     parser.add_argument("--decisions", type=int, default=defaults.decisions_per_iteration, help="decisions per iteration")
     parser.add_argument("--device", default=defaults.device, help="auto, cuda, cpu or mps")
     parser.add_argument("--seed", type=int, default=defaults.seed)
+    parser.add_argument("--reproducible", action="store_true", help="fixed share of decisions per worker: same seed, same games (slower)")
+    parser.add_argument("--no-amp", action="store_true", help="full precision (fp32) for the update on the GPU")
     parser.add_argument("--width", type=int, default=net.width)
     parser.add_argument("--layers", type=int, default=net.layers)
     parser.add_argument("--learning-rate", type=float, default=ppo.learning_rate)
@@ -47,6 +49,7 @@ def main() -> None:
         "--opponent", action="append", metavar="SPEC=SHARE",
         help='an agent opponent and its share of games, repeatable (default: "greedy:plan_depth=0=0.05"); "none" for none',
     )
+    parser.add_argument("--checkpoint-every", type=int, default=defaults.checkpoint_every)
     parser.add_argument("--eval-every", type=int, default=defaults.eval_every)
     parser.add_argument("--eval-games", type=int, default=defaults.eval_games)
     parser.add_argument("--eval-opponent", action="append", help=f"repeatable (default: {', '.join(defaults.eval_opponents)})")
@@ -62,13 +65,15 @@ def main() -> None:
         games_in_flight=args.games_in_flight,
         decisions_per_iteration=args.decisions,
         net=NetConfig(width=args.width, layers=args.layers),
-        ppo=PPOConfig(learning_rate=args.learning_rate, epochs=args.epochs, minibatch=args.minibatch, entropy_weight=args.entropy),
+        ppo=PPOConfig(learning_rate=args.learning_rate, epochs=args.epochs, minibatch=args.minibatch, entropy_weight=args.entropy, amp=not args.no_amp),
         mix=OpponentMix(self_play=args.self_play, snapshots=args.snapshot_share, agents=agents),
+        checkpoint_every=args.checkpoint_every,
         eval_every=args.eval_every,
         eval_games=args.eval_games,
         eval_opponents=tuple(args.eval_opponent or defaults.eval_opponents),
         device=args.device,
         seed=args.seed,
+        reproducible=args.reproducible,
         init=args.init,
         anchor_weight=args.anchor,
         anchor_iterations=args.anchor_iterations,

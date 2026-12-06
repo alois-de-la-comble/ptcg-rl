@@ -139,7 +139,7 @@ In tmux:
 uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt --workers 8 --iterations 1000 2>&1 | tee -a runs/warm.log
 ```
 
-- **What happens.** Each iteration plays about 65,000 decisions (about 600 games) and then updates the network once. Opponents: 75 % itself, 20 % its past copies, 5 % `greedy:plan_depth=0`. Every 20 iterations, it plays 400 evaluation games against `greedy:plan_depth=0` and saves a checkpoint.
+- **What happens.** Each iteration plays about 65,000 decisions (about 600 games) and then updates the network once. Opponents: 75 % itself, 20 % its past copies, 5 % `greedy:plan_depth=0`. It saves a checkpoint every 20 iterations, and every 50 it plays 400 evaluation games against `greedy:plan_depth=0`.
 - **The anchor.** For the first 200 iterations, the loss also pays for drifting away from the clone, less and less (the `anchor` and `kl` at the end of each line). After that, only wins and losses count.
 - **Stopping and continuing.** `Ctrl+C` stops it. To continue from the last checkpoint (at most 20 iterations lost), repeat the command with `--resume` in place of `--init runs/clone/latest.pt`. To train longer, give a larger `--iterations` with `--resume`.
 
@@ -166,8 +166,8 @@ The charts come in groups:
 
 | Group | What is in it |
 |---|---|
-| `eval` | Win rate against each evaluation opponent, every 20 iterations: the curve that counts |
-| `ppo` | The update: `approx_kl`, `clip_fraction`, `explained_variance`, `entropy`, the losses, and `anchor_kl` and `anchor_weight` while the anchor is on |
+| `eval` | Win rate against each evaluation opponent, every 50 iterations: the curve that counts |
+| `ppo` | The update: `approx_kl`, `clip_fraction`, `explained_variance`, `entropy`, the losses, and `anchor_kl` and `anchor_weight` while the anchor is on, `skipped_steps` (see Troubleshooting) |
 | `games` | Training games: win rate per opponent, turns, deck-out and draw shares, policy lag |
 | `speed` | Seconds to collect and to update, decisions per second |
 | `clone` | The cloning run: loss and agreement per epoch, on training and held-out games |
@@ -238,5 +238,6 @@ uv run python scripts/play.py --agent policy:checkpoint=iteration_001000.pt
 - **`torch.cuda.is_available()` is `False`.** Check `nvidia-smi` first. If it shows CUDA below 13 and no newer driver is offered, install a PyTorch built for your CUDA version from the [PyTorch site](https://pytorch.org/get-started/locally/) inside the project environment, for example `uv pip install torch --index-url https://download.pytorch.org/whl/cu126`. A later `uv sync` will put the CUDA 13 build back, so run commands with `uv run --no-sync` afterwards.
 - **Out of memory while cloning.** Record fewer games, or delete some `shard_*.npz` files: `fit` trains on whatever shards are in the directory.
 - **CUDA out of memory during PPO.** Lower `--minibatch` (default 4,096), for example to 2,048.
+- **Half precision.** On a GPU, the update runs the network in fp16 (about 1.3 times faster on a Mac, more on an RTX card). A step whose fp16 gradients overflow is skipped and the scale adjusts; `ppo/skipped_steps` should be near 0 after the first iterations. If it stays high, or the losses turn NaN, add `--no-amp`.
 - **The machine is unresponsive during training.** Use fewer `--workers`.
-- **Exact replays.** Games depend only on their seed. Python randomizes string hashing per process, so set `PYTHONHASHSEED=0` if you need two runs to match decision for decision.
+- **Exact replays.** By default the workers share one count of decisions per iteration, so how many games each plays depends on timing (25 % faster collection). To make two runs with the same `--seed` match decision for decision, add `--reproducible` and set `PYTHONHASHSEED=0` (Python randomizes string hashing per process).

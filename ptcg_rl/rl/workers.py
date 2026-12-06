@@ -57,9 +57,13 @@ class CollectConfig:
 class CollectTask:
     iteration: int
     weights: dict  # state_dict of the current network
-    decisions: int  # recorded decisions to gather, per worker
+    decisions: int  # recorded decisions to gather: by all workers together if `shared`, else by each
     pool: list[str]  # names of the snapshots that may be drawn
     added: dict[str, dict]  # snapshot states the workers don't have yet
+    # Shared: every worker plays until all of them together recorded `decisions`, so the fast ones make
+    # up for the slow ones instead of waiting for them (the busiest worker took 1.3 to 1.6 times the
+    # average with fixed shares). Not shared: each records its own share, and a run replays exactly.
+    shared: bool = True
 
 
 @dataclass
@@ -81,11 +85,14 @@ class GameSummary:
 class _Worker:
     """The state of one worker process."""
 
-    def __init__(self, index: int, config: CollectConfig):
+    def __init__(self, index: int, config: CollectConfig, recorded=None):
         torch.set_num_threads(1)
         self.index = index
         self.config = config
         self.rng = random.Random(config.seed * 7919 + index)
+        # The sampling of moves: seeded, so that a run with the same seed plays the same games.
+        self.generator = torch.Generator().manual_seed(config.seed * 7919 + index)
+        self.recorded = recorded  # decisions recorded by all workers in this iteration (multiprocessing.Value)
         self.nets: dict[str, PolicyValueNet] = {CURRENT: PolicyValueNet(config.net).eval()}
         self.pool: list[str] = []
         self.iteration = 0
@@ -119,10 +126,15 @@ class _Worker:
 
         episodes: list[Episode] = []
         recorded = 0
-        while recorded < task.decisions:
+        shared = task.shared and self.recorded is not None
+        while (self.recorded.value if shared else recorded) < task.decisions:
             for episode in self._play_once(self.games, sample=True):
                 episodes.append(episode)
-                recorded += sum(len(steps) for steps in episode.steps.values())
+                steps = sum(len(steps) for steps in episode.steps.values())
+                recorded += steps
+                if shared:
+                    with self.recorded.get_lock():
+                        self.recorded.value += steps
         config = self.config
         rollout = rollout_from_episodes(episodes, gamma=config.gamma, lam=config.lam, draw_reward=config.draw_reward)
         ages = [task.iteration - step.extras["iteration"] for episode in episodes for steps in episode.steps.values() for step in steps]
@@ -150,13 +162,14 @@ class _Worker:
         requests = games.requests()
         if not requests:
             return []
+        options = {"sample": sample, "generator": self.generator} if sample else {"sample": False}
         actions = [0] * len(requests)
         extras: list[dict] = [{}] * len(requests)
         groups: dict[str, list[int]] = {}
         for position, request in enumerate(requests):
             groups.setdefault(request.learner.name, []).append(position)
         for name, positions in groups.items():
-            group_actions, group_extras = act_on_requests(self.nets[name], [requests[p] for p in positions], sample=sample)
+            group_actions, group_extras = act_on_requests(self.nets[name], [requests[p] for p in positions], **options)
             for position, action, extra in zip(positions, group_actions, group_extras):
                 actions[position] = int(action)
                 extras[position] = extra | {"iteration": self.iteration}
@@ -191,8 +204,8 @@ def _summary(episode: Episode) -> GameSummary:
     return GameSummary(opponent, episode.outcome(seat), turns, reason)
 
 
-def _worker_main(index: int, connection, config: CollectConfig) -> None:
-    worker = _Worker(index, config)
+def _worker_main(index: int, connection, config: CollectConfig, recorded) -> None:
+    worker = _Worker(index, config, recorded)
     while True:
         task = connection.recv()
         if task is None:
@@ -209,12 +222,13 @@ class Collectors:
     """A fixed set of worker processes. Every task goes to every worker; results come back in worker order."""
 
     def __init__(self, workers: int, config: CollectConfig):
-        self.local = _Worker(0, config) if workers == 0 else None
-        self.connections, self.processes = [], []
         context = multiprocessing.get_context("spawn")
+        self.recorded = context.Value("q", 0)  # the shared count of a CollectTask
+        self.local = _Worker(0, config, self.recorded) if workers == 0 else None
+        self.connections, self.processes = [], []
         for index in range(workers):
             parent, child = context.Pipe()
-            process = context.Process(target=_worker_main, args=(index, child, config), daemon=True)
+            process = context.Process(target=_worker_main, args=(index, child, config, self.recorded), daemon=True)
             process.start()
             self.connections.append(parent)
             self.processes.append(process)
@@ -224,6 +238,8 @@ class Collectors:
         return max(1, len(self.processes))
 
     def run(self, task) -> list:
+        if isinstance(task, CollectTask):
+            self.recorded.value = 0
         if self.local is not None:
             return [self.local.collect(task) if isinstance(task, CollectTask) else self.local.evaluate(task)]
         for connection in self.connections:

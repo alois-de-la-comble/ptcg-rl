@@ -22,7 +22,7 @@ import torch
 
 from .board import Board
 from .network import NetConfig, PolicyValueNet, parameter_count
-from .ppo import PPOConfig, update
+from .ppo import PPOConfig, make_scaler, update
 from .rollout import concat
 from .workers import CollectConfig, Collectors, CollectTask, OpponentMix, evaluate_against
 
@@ -42,12 +42,17 @@ class TrainConfig:
     mix: OpponentMix = field(default_factory=OpponentMix)
     snapshot_every: int = 10  # iterations between two snapshots added to the opponent pool
     max_snapshots: int = 20
-    eval_every: int = 20
+    checkpoint_every: int = 20  # a stopped run loses at most this many iterations
+    # Evaluation games are mostly greedy's thinking: every 20 iterations they took 10 to 25 % of the time.
+    eval_every: int = 50
     eval_games: int = 400  # in total, split among the workers
     eval_opponents: tuple[str, ...] = ("greedy:plan_depth=0",)
     eval_seed: int = 10**15  # far from the training seeds
     device: str = "auto"
     seed: int = 0
+    # True: each worker records a fixed share of the decisions, so a run with the same seed replays the
+    # same games. False (faster): the workers fill one shared count, and who plays how much depends on timing.
+    reproducible: bool = False
     # Warm start (ptcg_rl/rl/clone.py): begin from a cloned network, whose sizes replace `net`, and keep
     # the policy near it with anchor_weight × KL(cloned || current), fading linearly to 0 over
     # anchor_iterations. The anchor keeps PPO from unlearning greedy's play while the value is noisy.
@@ -96,10 +101,13 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
     if anchor is not None:
         net.load_state_dict(anchor.state_dict())
     optimizer = torch.optim.Adam(net.parameters(), lr=config.ppo.learning_rate, eps=1e-5)
+    scaler = make_scaler(config.ppo, device)
     start, snapshots = 1, {}
     if checkpoint is not None:
         net.load_state_dict(checkpoint["state"])
         optimizer.load_state_dict(checkpoint["optimizer"])
+        if checkpoint.get("scaler") and scaler.is_enabled():
+            scaler.load_state_dict(checkpoint["scaler"])
         start = checkpoint["iteration"] + 1
         snapshots = checkpoint.get("snapshots", {})
         print(f"resuming {run} at iteration {start}")
@@ -128,9 +136,10 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
             task = CollectTask(
                 iteration=iteration,
                 weights=_cpu_state(net),
-                decisions=math.ceil(config.decisions_per_iteration / collectors.count),
+                decisions=math.ceil(config.decisions_per_iteration / (collectors.count if config.reproducible else 1)),
                 pool=list(snapshots),
                 added=added,
+                shared=not config.reproducible,
             )
             results = collectors.run(task)
             collected = time.perf_counter()
@@ -142,6 +151,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                 seed=config.seed * 100003 + iteration,
                 anchor=anchor if anchor_weight > 0 else None,  # once faded, no extra forward pass
                 anchor_weight=anchor_weight,
+                scaler=scaler,
             )
             updated = time.perf_counter()
             if device.type == "mps":
@@ -156,7 +166,8 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                 "games": len(summaries),
                 "collect_seconds": round(collected - began, 2),
                 "update_seconds": round(updated - collected, 2),
-                "policy_lag": sum(lag for _, _, lag in results) / len(results),
+                # Weighted by the steps of each worker: with a shared count, they record different numbers.
+                "policy_lag": sum(lag * len(r) for r, _, lag in results if r is not None) / len(rollout),
                 "anchor_weight": round(anchor_weight, 4),
                 **_game_stats(summaries),
                 **{name: round(value, 5) for name, value in stats.items()},
@@ -171,8 +182,9 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                 while len(snapshots) > config.max_snapshots:
                     snapshots.pop(next(iter(snapshots)))
             last = iteration == config.iterations
+            if iteration % config.checkpoint_every == 0 or iteration % config.eval_every == 0 or last:
+                _save(run, net, optimizer, scaler, iteration, snapshots, config)
             if iteration % config.eval_every == 0 or last:
-                _save(run, net, optimizer, iteration, snapshots, config)
                 _evaluate(run, collectors, net, iteration, config, board)
 
 
@@ -203,9 +215,10 @@ def _line(record: dict) -> str:
     )
 
 
-def _save(run: Path, net, optimizer, iteration: int, snapshots: dict, config: TrainConfig) -> None:
+def _save(run: Path, net, optimizer, scaler, iteration: int, snapshots: dict, config: TrainConfig) -> None:
     checkpoint = net.checkpoint() | {
         "optimizer": optimizer.state_dict(),
+        "scaler": scaler.state_dict() if scaler.is_enabled() else None,
         "iteration": iteration,
         "snapshots": snapshots,
         "train_config": asdict(config),

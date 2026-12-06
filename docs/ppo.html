@@ -751,7 +751,7 @@ uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt</code
 # Σ over legal options of p_anchor × (log p_anchor − log p_net); illegal options count 0
 anchor_kl = (anchor_log_probs.exp() * (anchor_log_probs - log_probs).masked_fill(~legal, 0.0)).sum(-1).mean()
 loss = loss + anchor_weight * anchor_kl</code></pre>
-      <p>It is computed on the positions of the current batch, those the trained policy actually reaches, with the clone frozen. The weight falls linearly, <code>0.5 × max(0, 1 − (iteration − 1) / 200)</code>.</p>
+      <p>It is computed on the positions of the current batch, those the trained policy actually reaches. The clone is frozen, so its probabilities are computed once per update for the whole batch, not again at every epoch. The weight falls linearly, <code>0.5 × max(0, 1 − (iteration − 1) / 200)</code>.</p>
     </div>
   </details>
 

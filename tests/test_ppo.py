@@ -96,6 +96,32 @@ def test_collection_and_evaluation_in_process():
         assert sorted(seed for seed, _ in results) == [123, 124, 125]
 
 
+def test_collection_replays_exactly_with_the_same_seed():
+    config = CollectConfig(net=SMALL, mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}), games_in_flight=4, seed=3)
+    torch.manual_seed(0)
+    state = PolicyValueNet(SMALL).state_dict()
+
+    def actions():
+        with Collectors(0, config) as collectors:
+            [(rollout, _, _)] = collectors.run(CollectTask(1, state, 200, [], {}))
+        torch.rand(5)  # the global generator moves on; the workers' sampling must not depend on it
+        return rollout.actions
+
+    assert np.array_equal(actions(), actions())
+
+
+def test_workers_fill_one_shared_count_of_decisions():
+    config = CollectConfig(net=SMALL, mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}), games_in_flight=2)
+    state = PolicyValueNet(SMALL).state_dict()
+    with Collectors(2, config) as collectors:
+        results = collectors.run(CollectTask(1, state, 400, [], {}))
+        recorded = sum(len(rollout) for rollout, _, _ in results if rollout is not None)
+        assert recorded >= 400 and collectors.recorded.value == recorded
+        # Not shared: each worker records its own share.
+        results = collectors.run(CollectTask(2, state, 150, [], {}, shared=False))
+        assert all(len(rollout) >= 150 for rollout, _, _ in results)
+
+
 def test_training_writes_metrics_and_a_playable_checkpoint(tmp_path):
     config = TrainConfig(
         run_dir=str(tmp_path / "run"),

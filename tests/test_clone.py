@@ -11,7 +11,7 @@ from ptcg_rl.agents import make_agent  # noqa: E402
 from ptcg_rl.rl.clone import CloneConfig, RecordConfig, clone, load_dataset, record_teacher_games  # noqa: E402
 from ptcg_rl.rl.network import NetConfig, PolicyValueNet  # noqa: E402
 from ptcg_rl.rl.policy import PolicyAgent  # noqa: E402
-from ptcg_rl.rl.ppo import PPOConfig, update  # noqa: E402
+from ptcg_rl.rl.ppo import PPOConfig, _anchor_log_probs, update  # noqa: E402
 from ptcg_rl.rl.rollout import minibatch  # noqa: E402
 from ptcg_rl.rl.train import TrainConfig, train  # noqa: E402
 from ptcg_rl.rl.workers import OpponentMix  # noqa: E402
@@ -79,6 +79,15 @@ def test_the_anchor_keeps_the_policy_near_the_clone(games):
             return (reference.exp() * (reference - current).masked_fill(~legal, 0.0)).sum(-1).mean().item()
 
     assert drift(5.0) < drift(0.0) / 2
+
+    # The anchor's probabilities, computed once for the whole rollout, are those of a direct forward pass.
+    computed_once = _anchor_log_probs(anchor, rollout, PPOConfig(minibatch=64), "cpu", amp=False)
+    index = np.arange(10, 90)
+    part, _ = minibatch(rollout, index, "cpu")
+    with torch.no_grad():
+        direct = torch.log_softmax(anchor(part).logits, -1)
+    legal = part["option_mask"]
+    assert torch.allclose(computed_once[index, : legal.shape[1]][legal], direct[legal], atol=1e-5)
 
 
 def test_a_warm_started_run_begins_from_the_clone_and_fades_the_anchor(games, tmp_path):
