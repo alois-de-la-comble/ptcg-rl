@@ -29,6 +29,7 @@ import torch
 from ptcg_rl.agents import make_agent
 from ptcg_rl.arena import play_game
 
+from .board import Board
 from .encode import Batch, collate, encode
 from .network import NetConfig, PolicyValueNet, parameter_count
 from .rollout import Rollout, compact, concat, minibatch
@@ -188,6 +189,7 @@ def clone(config: CloneConfig) -> dict:
     )
 
     metrics = {}
+    board = Board(run)
     with open(run / "clone.jsonl", "a") as log:
         for epoch in range(1, config.epochs + 1):
             began = time.perf_counter()
@@ -217,6 +219,7 @@ def clone(config: CloneConfig) -> dict:
             }
             log.write(json.dumps(metrics) + "\n")
             log.flush()
+            board.scalars(epoch, "clone", metrics)
             print(
                 f"epoch {epoch:>2}  train loss {metrics['train_policy_loss']:.3f}  agrees {metrics['train_accuracy']:.1%}  |  "
                 f"held out: loss {metrics['policy_loss']:.3f}  agrees {metrics['accuracy']:.1%}  "
@@ -232,7 +235,9 @@ def clone(config: CloneConfig) -> dict:
             for opponent in config.eval_opponents:
                 record = evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games)
                 file.write(json.dumps(record) + "\n")
+                board.evaluation(config.epochs, record)  # at the last epoch, on the same charts as PPO's
                 metrics[f"win_rate[{opponent}]"] = record["win_rate"]
+    board.close()
     return metrics
 
 

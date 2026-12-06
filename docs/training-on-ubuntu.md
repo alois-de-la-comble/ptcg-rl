@@ -150,6 +150,30 @@ How long to train is the open question. A reasonable plan:
 
 ## 8. Watching it train
 
+**TensorBoard** draws every number of the log as a curve, one point per iteration, and puts all runs under `runs/` on the same charts. Start it on the Ubuntu machine, in a second tmux window (`Ctrl+B` then `C`; switch windows with `Ctrl+B` then a window number):
+
+```bash
+uv run tensorboard --logdir runs
+```
+
+It only listens locally. From your own computer, forward its port through SSH and open http://127.0.0.1:6006:
+
+```bash
+ssh -L 6006:127.0.0.1:6006 <user>@<ubuntu-machine>
+```
+
+The charts come in groups:
+
+| Group | What is in it |
+|---|---|
+| `eval` | Win rate against each evaluation opponent, every 20 iterations: the curve that counts |
+| `ppo` | The update: `approx_kl`, `clip_fraction`, `explained_variance`, `entropy`, the losses, and `anchor_kl` and `anchor_weight` while the anchor is on |
+| `games` | Training games: win rate per opponent, turns, deck-out and draw shares, policy lag |
+| `speed` | Seconds to collect and to update, decisions per second |
+| `clone` | The cloning run: loss and agreement per epoch, on training and held-out games |
+
+Type a pattern in "Filter tags" to see a few charts together, for example `eval|kl|explained`. A resumed run continues its curves from the checkpoint. The same numbers are in `metrics.jsonl` and `evaluations.jsonl`, for analysis.
+
 **The log**, in tmux or with `tail -f runs/warm.log`. Healthy values (from [ppo.html](ppo.html), section 8):
 
 | Column | Healthy | Worrying |
@@ -193,10 +217,10 @@ OMP_NUM_THREADS=1 uv run python scripts/simulate.py --agents policy:checkpoint=r
 uv run python scripts/play.py --agent policy:checkpoint=runs/warm/latest.pt
 ```
 
-Then, on your own computer, forward its port through SSH and open http://127.0.0.1:8000:
+Then, on your own computer, forward its port through SSH and open http://127.0.0.1:8000. One SSH connection can forward TensorBoard too:
 
 ```bash
-ssh -L 8000:127.0.0.1:8000 <user>@<ubuntu-machine>
+ssh -L 8000:127.0.0.1:8000 -L 6006:127.0.0.1:6006 <user>@<ubuntu-machine>
 ```
 
 **On your own computer.** Copy a checkpoint over and play it there. `iteration_XXXXXX.pt` files hold only the network (a few MB); `latest.pt` also holds the optimizer and past copies.

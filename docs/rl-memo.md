@@ -165,7 +165,7 @@ Noted on 05/12/2026, to do only once an agent plays well. None is started.
 - `rollout.py` computes GAE per player trajectory and stores the steps padded, in int16 and float16.
 - `ppo.py` runs the update: clipped loss over the legal options, value loss, entropy bonus, and an early stop when the KL from the playing policy passes 0.05.
 - `workers.py` collects in worker processes and draws an opponent per game from an `OpponentMix` (self-play, a past snapshot, or an agent spec). It also plays evaluation games.
-- `train.py` runs the loop and writes `metrics.jsonl`, `evaluations.jsonl` and checkpoints. A checkpoint is also an agent: `policy:checkpoint=runs/<name>/latest.pt`.
+- `train.py` runs the loop and writes `metrics.jsonl`, `evaluations.jsonl`, TensorBoard curves (`board.py`; `uv run tensorboard --logdir runs`) and checkpoints. A checkpoint is also an agent: `policy:checkpoint=runs/<name>/latest.pt`.
 
 **Choices worth knowing.**
 - **Games in flight.** Workers keep their games running across updates, so no game is cut short. Each step keeps the log-probability of the policy that played it. The cost is staleness: with `workers × games_in_flight` games in flight, a game spans about `workers × games_in_flight × 90 / decisions_per_iteration` updates. The defaults (8 × 64 games, 65,536 decisions) give about 0.7. The log prints it as "lag".

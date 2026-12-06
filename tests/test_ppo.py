@@ -122,3 +122,21 @@ def test_training_writes_metrics_and_a_playable_checkpoint(tmp_path):
     config.iterations = 3
     train(config, resume=True)  # picks up at iteration 3
     assert json.loads((run / "metrics.jsonl").read_text().splitlines()[-1])["iteration"] == 3
+
+
+def test_training_writes_tensorboard_curves_and_restarts_them_on_resume(tmp_path):
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
+    config = TrainConfig(
+        run_dir=str(tmp_path / "run"), iterations=2, workers=0, games_in_flight=4, decisions_per_iteration=300, net=SMALL,
+        ppo=PPOConfig(minibatch=128, epochs=1), mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}),
+        eval_every=2, eval_games=2, eval_opponents=("random",), device="cpu",
+    )
+    train(config)
+    config.iterations = 3
+    train(config, resume=True)
+    events = EventAccumulator(str(tmp_path / "run"))
+    events.Reload()
+    tags = set(events.Tags()["scalars"])
+    assert {"ppo/approx_kl", "ppo/explained_variance", "games/turns", "speed/decisions_per_second", "eval/win_rate/random"} <= tags
+    assert [event.step for event in events.Scalars("ppo/approx_kl")] == [1, 2, 3]

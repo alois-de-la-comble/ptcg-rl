@@ -11,6 +11,7 @@ A run lives in one directory:
 from __future__ import annotations
 
 import json
+from contextlib import closing
 import math
 import time
 from collections import Counter, defaultdict
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import torch
 
+from .board import Board
 from .network import NetConfig, PolicyValueNet, parameter_count
 from .ppo import PPOConfig, update
 from .rollout import concat
@@ -116,7 +118,8 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         f"{parameter_count(net) / 1e6:.2f}M parameters, update on {device}, "
         f"{config.workers} workers × {config.games_in_flight} games, {config.decisions_per_iteration} decisions per iteration"
     )
-    with Collectors(config.workers, collect_config) as collectors, open(run / "metrics.jsonl", "a") as metrics_file:
+    board = Board(run, first_step=start)
+    with Collectors(config.workers, collect_config) as collectors, open(run / "metrics.jsonl", "a") as metrics_file, closing(board):
         sent_snapshots: set[str] = set()
         for iteration in range(start, config.iterations + 1):
             began = time.perf_counter()
@@ -160,6 +163,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
             }
             metrics_file.write(json.dumps(record) + "\n")
             metrics_file.flush()
+            board.iteration(iteration, record)
             print(_line(record), flush=True)
 
             if iteration % config.snapshot_every == 0:
@@ -169,7 +173,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
             last = iteration == config.iterations
             if iteration % config.eval_every == 0 or last:
                 _save(run, net, optimizer, iteration, snapshots, config)
-                _evaluate(run, collectors, net, iteration, config)
+                _evaluate(run, collectors, net, iteration, config, board)
 
 
 def _game_stats(summaries) -> dict:
@@ -211,9 +215,10 @@ def _save(run: Path, net, optimizer, iteration: int, snapshots: dict, config: Tr
     torch.save(net.checkpoint(), run / f"iteration_{iteration:06d}.pt")  # small: network only
 
 
-def _evaluate(run: Path, collectors: Collectors, net, iteration: int, config: TrainConfig) -> None:
+def _evaluate(run: Path, collectors: Collectors, net, iteration: int, config: TrainConfig, board: Board) -> None:
     weights = _cpu_state(net)
     with open(run / "evaluations.jsonl", "a") as file:
         for opponent in config.eval_opponents:
             record = {"iteration": iteration} | evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games)
             file.write(json.dumps(record) + "\n")
+            board.evaluation(iteration, record)

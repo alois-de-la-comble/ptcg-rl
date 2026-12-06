@@ -75,7 +75,7 @@ uv run python scripts/train.py --run runs/warm --resume         # continue a run
 uv run python scripts/bench_rl.py --games 300 --batch 128      # self-play collection throughput
 ```
 
-A run writes `metrics.jsonl` (one line per iteration), `evaluations.jsonl` (win rates on fixed seeds) and checkpoints to its directory; `runs/` is not committed. Training runs best on a Linux machine with an NVIDIA GPU: the step-by-step guide is [docs/training-on-ubuntu.md](docs/training-on-ubuntu.md), the measurements are in [docs/rl-memo.md](docs/rl-memo.md), sections 8 and 9.
+A run writes `metrics.jsonl` (one line per iteration), `evaluations.jsonl` (win rates on fixed seeds), TensorBoard curves (`uv run tensorboard --logdir runs`) and checkpoints to its directory; `runs/` is not committed. Training runs best on a Linux machine with an NVIDIA GPU: the step-by-step guide is [docs/training-on-ubuntu.md](docs/training-on-ubuntu.md), the measurements are in [docs/rl-memo.md](docs/rl-memo.md), sections 8 and 9.
 
 ### Playing in the browser
 
@@ -126,7 +126,7 @@ ptcg_rl/heuristic/  position model from an observation, attack estimates, evalua
 ptcg_rl/heuristic_v1/  frozen copy of the first heuristic
 ptcg_rl/heuristic_v2/  frozen copy of the second heuristic, the reference for improvements
 ptcg_rl/arena.py play_game (with an optional per-decision hook), play_match (parallel, reproducible), summarize
-ptcg_rl/rl/      vocab.py, encode.py (observation -> arrays), network.py (policy/value transformer), env.py (batched games, trajectories), policy.py (sampling, PolicyAgent), rollout.py (GAE, training arrays), ppo.py (the update), workers.py (collection processes), train.py (the loop), clone.py (warm start: greedy's games, behaviour cloning)
+ptcg_rl/rl/      vocab.py, encode.py (observation -> arrays), network.py (policy/value transformer), env.py (batched games, trajectories), policy.py (sampling, PolicyAgent), rollout.py (GAE, training arrays), ppo.py (the update), workers.py (collection processes), train.py (the loop), clone.py (warm start: greedy's games, behaviour cloning), board.py (TensorBoard curves)
 ptcg_rl/web/     play against an agent: session.py (game, undo, export), server.py (JSON API), static/ (page)
 tests/           one or more tests per card and per rule, plus agents, matches and the web session
 scripts/play.py  web interface to play against an agent

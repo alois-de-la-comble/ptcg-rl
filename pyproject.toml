@@ -10,6 +10,7 @@ dev = ["pytest>=8"]
 # The neural network and its training (phase 5). The engine and the heuristic need none of it.
 rl = [
     "numpy>=2.5.5",
+    "tensorboard>=2.20",
     "torch>=2.15.0",
 ]
 
