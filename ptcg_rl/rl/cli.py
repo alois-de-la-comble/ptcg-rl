@@ -38,6 +38,7 @@ def _stage_flags(parser, stage: str, *, prefix: bool):
     option("eval-seed", type=int)
     for name in ("width", "layers", "heads", "feedforward", "dropout"):
         option(name, f"net.{name}", type=float if name == "dropout" else int)
+    option("computed-features", "net.computed_features", action=argparse.BooleanOptionalAction)
     optimizer = "ppo." if stage == "train" else ""
     for name in ("epochs", "minibatch", "learning_rate", "max_grad_norm", "value_weight"):
         option(name.replace("_", "-"), optimizer + name, type=int if name in ("epochs", "minibatch") else float)

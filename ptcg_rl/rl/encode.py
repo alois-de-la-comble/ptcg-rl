@@ -8,6 +8,9 @@ An observation becomes tokens plus a few global numbers:
   position, numbers (HP left, damage, number of Energy, conditions, turn flags), and the count of each
   attached card, including Trainers.
 
+Pokémon tokens and options also get numbers the heuristic computes: damage, Knock Outs, missing Energy
+(features.py). They come last in token_floats and option_floats (TOKEN_FEATURES, OPTION_FEATURES).
+
 Arrays indexed by card name (zone counts, attached Energy) are as wide as their vocabulary. The
 vocabularies only grow at the end, so an array recorded with fewer cards is padded with zeros
 (`upgrade_arrays`).
@@ -31,7 +34,10 @@ from dataclasses import dataclass
 import numpy as np
 
 from ptcg_rl.engine.game import PRIZES
+from ptcg_rl.heuristic.position import position_from_observation
 
+from .features import OPTION_FEATURES as _OPTION_FEATURE_COUNT
+from .features import POKEMON_FEATURES, option_features, pokemon_features
 from .vocab import (
     ATTACHED_CARDS,
     ATTACKS,
@@ -66,14 +72,20 @@ FIRST_POKEMON = 1 + len(ZONE_TOKENS)  # sequence index of the first Pokémon tok
 
 # Integer fields of a Pokémon token, embedded by the network.
 TOKEN_INTS = ("card", "base", "zone", "owner", "position")
-# Float fields of a Pokémon token: HP, damage, HP left, stack size, number of Energy, conditions, flags.
+# Float fields of a Pokémon token: HP, damage, HP left, stack size, number of Energy, conditions, flags,
+# then the computed features.
 _CONDITION_OFFSET = 5
 LEGACY_TOKEN_FLOATS = _CONDITION_OFFSET + len(CONDITIONS) + 6
 SLOT_FLAGS = ("power_used", "no_retreat", "no_attack")
-TOKEN_FLOATS = LEGACY_TOKEN_FLOATS + len(SLOT_FLAGS)
+BASE_TOKEN_FLOATS = LEGACY_TOKEN_FLOATS + len(SLOT_FLAGS)
+TOKEN_FLOATS = BASE_TOKEN_FLOATS + POKEMON_FEATURES
+TOKEN_FEATURES = slice(BASE_TOKEN_FLOATS, TOKEN_FLOATS)
 DECISION_INTS = ("kind", "source", "subject")
 OPTION_INTS = ("kind", "card", "attack", "zone", "target")
-OPTION_FLOATS = 4
+# Count, target is mine, target is Active, target is on the Bench, then the computed features.
+BASE_OPTION_FLOATS = 4
+OPTION_FLOATS = BASE_OPTION_FLOATS + _OPTION_FEATURE_COUNT
+OPTION_FEATURES = slice(BASE_OPTION_FLOATS, OPTION_FLOATS)
 
 
 @dataclass(slots=True)
@@ -101,27 +113,29 @@ def encode(observation: dict) -> Encoded:
         raise ValueError("the observation has no pending decision for its player")
     viewer, turn = observation["player"], observation["turn"]
     me, opponent = observation["me"], observation["opponent"]
+    position = position_from_observation(observation)
 
     token_ints: list[tuple[int, ...]] = []
     token_floats: list[list[float]] = []
     token_energy: list[list[float]] = []
     pointer: dict[tuple[int, int], int] = {}  # (absolute owner, position) -> sequence index
 
-    for owner, side, absolute in ((ME, me, viewer), (OPPONENT, opponent, 1 - viewer)):
+    for owner, side, model in ((ME, me, position.me), (OPPONENT, opponent, position.opponent)):
         in_play = [] if side["active"] is None else [(0, side["active"])]
         in_play += [(index + 1, pokemon) for index, pokemon in enumerate(side["bench"])]
-        for position, pokemon in in_play:
-            pointer[(absolute, position)] = FIRST_POKEMON + len(token_ints)
+        # model.pokemon is the heuristic's copy of the same Pokémon, in the same order.
+        for (slot, pokemon), modelled in zip(in_play, model.pokemon, strict=True):
+            pointer[(model.index, slot)] = FIRST_POKEMON + len(token_ints)
             token_ints.append(
                 (
                     lookup(CARDS, pokemon["name"]),
                     lookup(CARDS, pokemon["stack"][0]),
-                    ZONES["active"] if position == 0 else ZONES["bench"],
+                    ZONES["active"] if slot == 0 else ZONES["bench"],
                     owner,
-                    position + 1,
+                    slot + 1,
                 )
             )
-            token_floats.append(_pokemon_floats(pokemon, turn))
+            token_floats.append(_pokemon_floats(pokemon, turn) + pokemon_features(modelled, position, model))
             energy = [0.0] * len(ATTACHED_CARDS)
             for name in (*pokemon["energies"], *pokemon["attached"]):
                 energy[ATTACHED_CARDS[name] - 1] += 0.25
@@ -165,6 +179,7 @@ def encode(observation: dict) -> Encoded:
                 float(target is not None and target[0] == viewer),
                 float(target is not None and target[1] == 0),
                 float(target is not None and target[1] > 0),
+                *option_features(option, position),
             ]
         )
 
@@ -188,7 +203,7 @@ def encode(observation: dict) -> Encoded:
 
 
 def _pokemon_floats(pokemon: dict, turn: int) -> list[float]:
-    floats = [0.0] * TOKEN_FLOATS
+    floats = [0.0] * BASE_TOKEN_FLOATS
     hp, damage = pokemon["hp"], pokemon["damage"]
     floats[0] = hp / 100
     floats[1] = damage / 100
@@ -315,30 +330,33 @@ def merge(batches: list[Batch]) -> Batch:
 
 
 def upgrade_arrays(arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
-    """Batch arrays recorded by an earlier version of the encoder, in the current layout.
+    """Batch arrays recorded with fewer cards, in the current layout: the cards added since go at the
+    end of the arrays indexed by card name, with a count of 0.
 
-    - Before data/vocab.json, a zone ended with its total / 20 (the network now sums the counts), and
-      the attached Energy counts sat inside token_floats, after the first 4 numbers.
-    - Recorded with fewer cards, the arrays indexed by card name are narrower: the cards added since go
-      at the end, with a count of 0.
+    Arrays from an older encoder (before data/vocab.json or before the computed features) lack numbers
+    that can't be rebuilt from the arrays: the games must be recorded again.
     """
     arrays = dict(arrays)
     old_layout = arrays["zones"].shape[-2] == len(ZONE_TOKENS) - 1
-    if "token_energy" not in arrays:
-        floats = arrays["token_floats"]
-        energy_cards = floats.shape[-1] - (LEGACY_TOKEN_FLOATS if old_layout else TOKEN_FLOATS)
-        arrays["token_energy"] = floats[..., 4 : 4 + energy_cards]
-        arrays["token_floats"] = np.concatenate([floats[..., :4], floats[..., 4 + energy_cards :]], axis=-1)
-        arrays["zones"] = arrays["zones"][..., :-1]
+    expected = TOKEN_FLOATS - len(SLOT_FLAGS) if old_layout else TOKEN_FLOATS
+    if (
+        "token_energy" not in arrays
+        or arrays["token_floats"].shape[-1] != expected
+        or arrays["option_floats"].shape[-1] != OPTION_FLOATS
+    ):
+        raise ValueError("these games were recorded by an older encoder, without the computed features: record them again")
     # The private top-of-deck zone was appended before the Pokémon tokens.
     # Older training batches point one token earlier. Zero always means no target.
     if old_layout:
+        # Pre-Flygon computed features follow the original Pokémon fields directly.
+        floats = arrays["token_floats"]
+        arrays["token_floats"] = np.insert(floats, [LEGACY_TOKEN_FLOATS] * len(SLOT_FLAGS), 0, axis=-1)
         arrays["zones"] = np.pad(arrays["zones"], [(0, 0)] * (arrays["zones"].ndim - 2) + [(0, 1), (0, 0)])
         for field, column in (("decision", 2), ("option_ints", 4)):
             arrays[field] = arrays[field].copy()
             pointers = arrays[field][..., column]
             pointers[pointers > 0] += 1
-    for name, width in (("zones", len(CARDS)), ("token_energy", len(ATTACHED_CARDS)), ("token_floats", TOKEN_FLOATS)):
+    for name, width in (("zones", len(CARDS)), ("token_energy", len(ATTACHED_CARDS))):
         missing = width - arrays[name].shape[-1]
         if missing < 0:
             raise ValueError(f"{name} has {arrays[name].shape[-1]} columns, more than the {width} names of the vocabulary")
