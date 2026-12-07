@@ -222,12 +222,12 @@
         <div class="uml"><h5>Encoded <small>one observation</small></h5><ul>
           <li>zones: (11, C) float <span class="cm"># card counts per zone</span></li>
           <li>token_ints: (T, 5) int <span class="cm"># card, base, zone, owner, position</span></li>
-          <li>token_floats: (T, 14) float <span class="cm"># HP, damage, number of Energy, conditions, flags</span></li>
+          <li>token_floats: (T, 20) float <span class="cm"># HP, damage, number of Energy, conditions, flags, computed</span></li>
           <li>token_energy: (T, E) float <span class="cm"># count of each Energy card attached</span></li>
           <li>globals: (29,) float <span class="cm"># turn, prizes, hand sizes…</span></li>
           <li>decision: (3,) int <span class="cm"># kind, source, subject pointer</span></li>
           <li>option_ints: (O, 5) int <span class="cm"># kind, card, attack, zone, target pointer</span></li>
-          <li>option_floats: (O, 4) float</li></ul></div>
+          <li>option_floats: (O, 9) float <span class="cm"># count, target side, computed</span></li></ul></div>
         <div class="uml"><h5>Batch <small>collate(list[Encoded])</small></h5><ul>
           <li>same fields, stacked: (B, …)</li>
           <li>padded to the largest T and O</li>
@@ -237,6 +237,7 @@
       <ul>
         <li><b>11 zone tokens,</b> always present, in a fixed order: my hand, discard, unseen cards, known prizes, Supporter zone, limbo; their known hand, discard, unseen cards, Supporter zone, limbo. Each holds the count of every card name (÷ 4). C is the number of card names in the vocabulary, E the number of cards that can be attached as Energy.</li>
         <li><b>One token per Pokémon in play</b> (T ≤ 12), with integer fields to embed and numbers to project.</li>
+        <li><b>Computed numbers</b> (<code>rl/features.py</code>): what the heuristic would compute, so the network doesn't have to rebuild it from card IDs. Per Pokémon: the Energy it still needs for an attack, the damage it can do to the other Active now and once powered, whether that Knocks Out, and the same threat the other way. Per attack option: damage to the Defending Pokémon, Knock Outs and prizes. Per Energy attachment: how much closer the Pokémon gets to attacking, and whether it can then attack.</li>
         <li><b>Pointers.</b> The network's sequence is <code>[summary, 11 zone tokens, Pokémon tokens]</code>. An option's target, or the decision's subject, is stored as an index into that sequence; 0 points at the summary and means "no target".</li>
         <li><b>Owners are relative:</b> 1 is "me", 2 is the opponent. The same network plays both seats, and its value always means "for the player deciding".</li>
         <li><b>Fixed vocabularies</b> (<code>rl/vocab.py</code>): the card names, attacks and effect sources are listed in <code>data/vocab.json</code>, in an order that never changes; new cards go at the end. Index 0 is "none" and pads batches. An unknown name raises instead of mapping to 0: a silent fallback would hide an engine change from the network.</li>

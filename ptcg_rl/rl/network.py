@@ -27,7 +27,7 @@ from dataclasses import asdict, dataclass
 import torch
 from torch import nn
 
-from .encode import GLOBALS, OPTION_FLOATS, TOKEN_FLOATS, ZONE_TOKENS, Batch
+from .encode import BASE_TOKEN_FLOATS, GLOBALS, OPTION_FEATURES, OPTION_FLOATS, TOKEN_FEATURES, TOKEN_FLOATS, ZONE_TOKENS, Batch
 from .vocab import ATTACKS, CARDS, DECISION_KINDS, ENERGY_CARDS, MAX_BENCH, OPTION_KINDS, OPTION_ZONES, SOURCES, VOCABULARIES, ZONES, names
 
 
@@ -40,6 +40,9 @@ class NetConfig:
     heads: int = 4
     feedforward: int = 4  # feed-forward width, as a multiple of `width`
     dropout: float = 0.0  # PPO generally does without
+    # False: the numbers the heuristic computes (features.py) are read as 0, as if the network didn't
+    # have them. For comparisons; a network trained without them must play without them.
+    computed_features: bool = True
 
 
 @dataclass(slots=True)
@@ -73,6 +76,11 @@ class PolicyValueNet(nn.Module):
         _uniform(self.zone_card.weight, len(CARDS) + 1, padding_row=True)
         _uniform(self.zone_total.weight, len(CARDS) + 1)
         _uniform(self.zone_total.bias, len(CARDS) + 1)
+        keep_tokens, keep_options = torch.ones(TOKEN_FLOATS), torch.ones(OPTION_FLOATS)
+        if not config.computed_features:
+            keep_tokens[TOKEN_FEATURES], keep_options[OPTION_FEATURES] = 0, 0
+        self.register_buffer("keep_token_floats", keep_tokens, persistent=False)
+        self.register_buffer("keep_option_floats", keep_options, persistent=False)
         self.register_buffer("zone_ids", torch.tensor([ZONES[zone] for _, zone in ZONE_TOKENS]), persistent=False)
         self.register_buffer("zone_owners", torch.tensor([owner for owner, _ in ZONE_TOKENS]), persistent=False)
 
@@ -105,7 +113,7 @@ class PolicyValueNet(nn.Module):
             + self.zone(zone)
             + self.owner(owner)
             + self.position(position)
-            + self.token_floats(batch["token_floats"])
+            + self.token_floats(batch["token_floats"] * self.keep_token_floats)
             + batch["token_energy"] @ self.energy.weight[1:]  # Σ count / 4 × vector of the Energy card
         )
         decision_kind, source, subject = batch["decision"].unbind(-1)
@@ -129,7 +137,7 @@ class PolicyValueNet(nn.Module):
             + self.card(option_card)
             + self.attack(attack)
             + self.option_zone(option_zone)
-            + self.option_floats(batch["option_floats"])
+            + self.option_floats(batch["option_floats"] * self.keep_option_floats)
             + self.target(_gather_many(encoded, target))
         )
         paired = torch.cat([options, summary.unsqueeze(1).expand_as(options)], dim=-1)
@@ -165,6 +173,10 @@ _TABLES = {
 }
 
 
+# Linear layers whose inputs may grow at the end (the computed features were added this way).
+_GROWING_INPUTS = ("token_floats.weight", "option_floats.weight")
+
+
 def current_vocab() -> dict[str, list[str]]:
     return {name: names(vocabulary) for name, vocabulary in VOCABULARIES.items()}
 
@@ -176,8 +188,14 @@ def adapt_state(state: dict, vocab: dict[str, list[str]] | None, fresh: dict) ->
     row of `fresh` (a new network's weights); names the current vocabularies dropped are left out.
     A checkpoint without `vocab` predates data/vocab.json: its vocabularies were the first names of the
     current ones (they only grow at the end), and two of its layers had another form (`_upgrade_layers`).
+    Numbers added at the end of a token's or an option's inputs get zero weights: the loaded network
+    computes what it did and learns to use them in training.
     """
     state = _upgrade_layers(dict(state))
+    for name in _GROWING_INPUTS:  # inputs added since: their columns start at 0, so they change nothing
+        missing = fresh[name].shape[1] - state[name].shape[1]
+        if missing > 0:
+            state[name] = torch.cat([state[name], state[name].new_zeros(state[name].shape[0], missing)], dim=1)
     if vocab is None:
         vocab = {}
         for table, name in _TABLES.items():
@@ -214,7 +232,7 @@ def _upgrade_layers(state: dict) -> dict:
     state["zone_total.weight"] = weight[:, -1:].clone()
     state["zone_total.bias"] = bias
     floats = state["token_floats.weight"]
-    energy_cards = floats.shape[1] - TOKEN_FLOATS
+    energy_cards = floats.shape[1] - BASE_TOKEN_FLOATS  # inputs then: 4 numbers, the Energy cards, 10 numbers
     state["energy.weight"] = torch.cat([padding, floats[:, 4 : 4 + energy_cards].T])
     state["token_floats.weight"] = torch.cat([floats[:, :4], floats[:, 4 + energy_cards :]], dim=1)
     return state

@@ -158,7 +158,7 @@ Noted on 05/12/2026, to do only once an agent plays well. None is started.
 - **Show the opponent's moves in the browser.** When the opponent acts, show the card used for about 2 seconds with what it did. For moves between two Pokémon, show both with an arrow. For Cursed Eyes, that means where the counters came from, where they went, and how much damage moved. The same applies to an attack's damage on each target, Energy attachments, evolutions and retreats. This needs structured events from the engine (who, what, from, to, how much), not the text of the log.
 - **Duplicate evaluation.** Play each seed twice with the seats swapped, so both agents get the same starting hands and prizes. Today `play_match` swaps seats on consecutive seeds, so the deals differ, and luck widens the margins.
 - **A value that sees hidden cards (asymmetric critic).** The value is only used in training, so it may read both decks, the prizes and the opponent's hand. It then judges decisions with less luck in the lesson. Worth trying if training is slow because of noise.
-- **Computed features for options and Pokémon** (noted 06/12/2026). The network must work out from IDs what most turns hinge on: the damage an attack would do now after Weakness and Resistance, whether it Knocks Out, how many Energy each attack still misses. The heuristic computes these (`damage_to_active`, `missing_energy` in `heuristic/attacks.py`). Adding them to `option_floats` and the Pokémon tokens should speed learning, and they stay true for new cards. Needs a new clone, compared with the current one on the same evaluation seeds. Attacks with special effects must use the heuristic's special cases, or the feature misleads.
+- **Computed features for options and Pokémon**: done, section 12.
 - **Printed-card features** (HP, type, Weakness, stage, attack costs and damage) added to the card ID embedding. Little gain with 26 cards that all appear in every game; worth it once cards are added, so a new card starts from a meaningful vector instead of noise.
 
 ## 8. The PPO trainer and how long training should take
@@ -269,9 +269,47 @@ Left for later, if training is too slow:
 - `data/vocab.json` lists the card names, attacks, effect sources and cards that can be attached as Energy, in a fixed order. New names only go at the end: `uv run python -m ptcg_rl.rl.vocab` appends what `data/cards.json` needs. Importing the encoder raises if a name is missing.
 - The two layers whose inputs were indexed by card became tables with one row per name. `zone_counts = Linear(C + 1)` became `zone_card` (a row per card, weighted by its count) and `zone_total` (the zone's size). The attached Energy counts left `token_floats` for `energy`, a row per Energy card. A weighted sum of rows is what a linear layer on counts computes, so this is a change of storage, not of model.
 - A checkpoint saves its vocabularies (`"vocab"`). `PolicyValueNet.from_checkpoint` moves each row to its name in the current vocabularies (`adapt_state`); names it didn't know start from fresh rows. About 22,700 of the 711,000 parameters depend on the card pool; the transformer and the heads don't.
-- Older checkpoints (no `"vocab"`) load as before: their vocabularies were the first names of the current ones, and `_upgrade_layers` turns the two old linear layers into the new tables. Old teacher-game shards are converted on load (`encode.upgrade_arrays`), and arrays recorded with fewer cards get zero counts for the new ones.
+- Older checkpoints (no `"vocab"`) load as before: their vocabularies were the first names of the current ones, and `_upgrade_layers` turns the two old linear layers into the new tables. Teacher-game shards recorded with fewer cards get zero counts for the new ones (`encode.upgrade_arrays`). Shards from before the computed features (section 12) can't be completed and must be recorded again.
 - Resuming a run whose checkpoint is older or has other vocabularies converts the weights and the snapshots, and restarts Adam's moments: they are stored by parameter order and shape, which changed.
 
 **Checked:** on 1,156 observations from 6 random games, the converted `runs/clone0`, `runs/warm-check` and `runs/mac-check` checkpoints give the same logits and values as before the change (largest difference 1e-5, same choices). On 3 shards of the old teacher games, the converted clone agrees with greedy 72.2 % of the time, as in its last training epoch (72.7 %).
 
 **What carries over when cards are added.** The weights load, and new cards start from fresh rows. The network has to learn the new cards from games, though: it knows a card by its row, not by what is printed on it. It has also only played the mirror match. Its general game sense (prizes, tempo, Energy on the board) should help; a new clone with greedy on the new card pool will still be needed. The printed-card features of section 7 would let a new card start from a meaningful vector.
+
+## 12. Computed features: the heuristic's numbers as inputs (07/12/2026)
+
+**Why.** From card IDs alone, the network must learn for every attacker and defender what an attack does after Weakness and Resistance, whether it Knocks Out, and how many Energy it still needs. Greedy decides from exactly these numbers. `rl/features.py` computes them with the heuristic's own functions (`heuristic/attacks.py`) and appends them to the inputs:
+
+| Where | Numbers |
+|---|---|
+| Each Pokémon in play, against the other Active | Energy still needed for its cheapest attack; damage it can do now, and whether that Knocks Out; damage once powered; damage the other Active can do to it now (as if it were Active), and whether that Knocks it Out |
+| Attack option | damage to the Defending Pokémon, Knock Outs, prizes they give (best target when the attack chooses one) |
+| Energy attachment | how many fewer Energy the Pokémon then needs for an attack, and whether it can then attack |
+
+They ignore what the heuristic ignores (Special Conditions that stop an attack, effects beyond damage) and never read hidden cards. They are appended at the end of `token_floats` and `option_floats`, so older checkpoints load with zero weights on them and play exactly as before. `NetConfig.computed_features=False` reads them as 0, for comparisons (`scripts/clone.py fit --no-computed-features`).
+
+**The experiment.** 4,000 games of `greedy:plan_depth=0` recorded once (425,529 decisions, `runs/greedy0f-games`), then two clones with the same settings and seed as `runs/clone0` (8 epochs, minibatch 1,024, MPS), with and without the features. Evaluation: 405 games against `greedy:plan_depth=0` on the same deals.
+
+| | Without (`runs/clone-nofeat`) | With (`runs/clone-feat`) |
+|---|---|---|
+| Held-out agreement with greedy | 70.9 % | 72.7 % |
+| Held-out cross-entropy | 0.770 | 0.724 |
+| Win rate against greedy | 34.6 % ± 4.6 | **44.0 % ± 4.8** |
+
+`runs/clone0`, trained before the features on games recorded the same way, won 35.6 %: the two clones without features agree. The gain is about 9 points of win rate, roughly 2.7 standard errors, from one training seed per arm.
+
+Held-out agreement by the option greedy chose (decisions with more than one option): the gain is where the features speak.
+
+| Greedy chose | Decisions | With | Without |
+|---|---|---|---|
+| retreat | 447 | 51.2 % | 43.2 % |
+| attach | 3,110 | 60.2 % | 55.6 % |
+| attack | 2,412 | 79.3 % | 75.4 % |
+| end turn | 945 | 77.0 % | 74.2 % |
+| card, trainer, target, basic, evolve, … | 14,838 | +0.7 point on average | |
+
+So the win rate gains more than the overall agreement: the features fix few decisions, but those decide games (which attack, which Pokémon to power, when to retreat).
+
+**Cost.** Encoding went from 26 to 86 µs per decision, most of it in the per-Pokémon damage and threat. Recording greedy's games took 7 % longer (greedy dominates there). In PPO collection, where encoding was about 10 % of a worker's time, expect about 20 % slower collection until the features are cached: the same Pokémon pairs come back at every decision of a turn, as the heuristic's own memos exploit.
+
+**Decision.** The features are on by default. Start PPO from a clone with features; on the Ubuntu run, re-record the teacher games (the old shards lack the features and are refused).

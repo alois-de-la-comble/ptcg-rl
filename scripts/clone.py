@@ -35,6 +35,8 @@ def main() -> None:
     fit.add_argument("--learning-rate", type=float, default=clone_defaults.learning_rate)
     fit.add_argument("--width", type=int, default=net.width)
     fit.add_argument("--layers", type=int, default=net.layers)
+    fit.add_argument("--no-computed-features", action="store_true", help="read the heuristic's numbers as 0 (for comparisons)")
+    fit.add_argument("--seed", type=int, default=clone_defaults.seed)
     fit.add_argument("--device", default=clone_defaults.device, help="auto, cuda, cpu or mps")
     fit.add_argument("--workers", type=int, default=clone_defaults.workers, help="processes for the evaluation games")
     fit.add_argument("--eval-games", type=int, default=clone_defaults.eval_games, help="0 to skip the evaluation")
@@ -50,7 +52,7 @@ def main() -> None:
             CloneConfig(
                 data_dir=args.data,
                 run_dir=args.run,
-                net=NetConfig(width=args.width, layers=args.layers),
+                net=NetConfig(width=args.width, layers=args.layers, computed_features=not args.no_computed_features),
                 epochs=args.epochs,
                 minibatch=args.minibatch,
                 learning_rate=args.learning_rate,
@@ -58,6 +60,7 @@ def main() -> None:
                 eval_games=args.eval_games,
                 eval_opponents=tuple(args.eval_opponent or clone_defaults.eval_opponents),
                 device=args.device,
+                seed=args.seed,
             )
         )
 

@@ -11,11 +11,11 @@ torch = pytest.importorskip("torch")
 from ptcg_rl.agents import RandomAgent, make_agent  # noqa: E402
 from ptcg_rl.arena import play_game  # noqa: E402
 from ptcg_rl.engine import Game, observe  # noqa: E402
-from ptcg_rl.rl.encode import FIRST_POKEMON, ZONE_TOKENS, collate, encode, upgrade_arrays  # noqa: E402
+from ptcg_rl.rl.encode import FIRST_POKEMON, OPTION_FEATURES, TOKEN_FEATURES, ZONE_TOKENS, collate, encode, upgrade_arrays  # noqa: E402
 from ptcg_rl.rl.env import GameBatch, Learner  # noqa: E402
 from ptcg_rl.rl.network import NetConfig, PolicyValueNet, adapt_state, to_tensors  # noqa: E402
 from ptcg_rl.rl.policy import PolicyAgent, act_on_requests  # noqa: E402
-from ptcg_rl.rl.vocab import CARDS, SOURCES  # noqa: E402
+from ptcg_rl.rl.vocab import CARDS, OPTION_KINDS, SOURCES  # noqa: E402
 
 # Questions the game itself asks, not a card effect.
 GAME_KINDS = {"main", "setup_active", "setup_bench", "promote"}
@@ -96,8 +96,11 @@ def test_network_scores_only_legal_options():
 
 
 def _legacy(net):
-    """The weights `net` would have had before data/vocab.json: two linear layers read the card counts."""
+    """The weights `net` would have had before data/vocab.json: two linear layers read the card counts,
+    and there were no computed features (`net` must give them zero weights)."""
     state = {name: tensor.clone() for name, tensor in net.state_dict().items()}
+    state["token_floats.weight"] = state["token_floats.weight"][:, : TOKEN_FEATURES.start]
+    state["option_floats.weight"] = state["option_floats.weight"][:, : OPTION_FEATURES.start]
     zone_card, total = state.pop("zone_card.weight"), state.pop("zone_total.weight")
     state["zone_counts.weight"] = torch.cat([zone_card[1:].T, total], dim=1)
     state["zone_counts.bias"] = state.pop("zone_total.bias")
@@ -110,6 +113,9 @@ def test_checkpoints_from_before_the_vocabulary_file_load_unchanged():
     torch.manual_seed(0)
     items = [encode(observation) for observation, _ in random_observations(2)][:64]
     net = PolicyValueNet(SMALL).eval()
+    with torch.no_grad():
+        net.token_floats.weight[:, TOKEN_FEATURES] = 0
+        net.option_floats.weight[:, OPTION_FEATURES] = 0
     batch = to_tensors(collate(items))
     restored = PolicyValueNet.from_checkpoint({"config": net.checkpoint()["config"], "state": _legacy(net)}).eval()
     assert torch.allclose(restored(batch).logits, net(batch).logits, atol=1e-5, equal_nan=True)
@@ -133,18 +139,45 @@ def test_checkpoint_rows_follow_their_card_names():
         assert torch.equal(adapted[table][CARDS["Eevee"]], fresh.state_dict()[table][CARDS["Eevee"]])
 
 
-def test_recorded_arrays_from_before_the_vocabulary_file_are_upgraded():
+def test_recorded_arrays_get_zero_counts_for_cards_added_since():
     items = [encode(observation) for observation, _ in random_observations(1)][:32]
     batch = collate(items)
-    legacy = {name: getattr(batch, name) for name in batch.__slots__ if name != "token_energy"}
-    legacy["token_floats"] = np.concatenate([batch.token_floats[..., :4], batch.token_energy, batch.token_floats[..., 4:]], axis=-1)
-    legacy["zones"] = np.concatenate([batch.zones, batch.zones.sum(-1, keepdims=True) / 5], axis=-1)
-    upgraded = upgrade_arrays(legacy)
-    for name in batch.__slots__:
-        assert np.array_equal(upgraded[name], getattr(batch, name)), name
-    # Recorded with one card fewer: the missing last column counts 0.
-    narrow = upgrade_arrays({name: getattr(batch, name) for name in batch.__slots__} | {"zones": batch.zones[..., :-1]})
+    arrays = {name: getattr(batch, name) for name in batch.__slots__}
+    assert all(np.array_equal(value, arrays[name]) for name, value in upgrade_arrays(arrays).items())
+    narrow = upgrade_arrays(arrays | {"zones": batch.zones[..., :-1]})  # recorded with one card fewer
     assert narrow["zones"].shape == batch.zones.shape and not narrow["zones"][..., -1].any()
+    with pytest.raises(ValueError, match="record them again"):  # recorded without the computed features
+        upgrade_arrays(arrays | {"option_floats": batch.option_floats[..., :4]})
+
+
+def test_computed_features_describe_attacks_and_attachments():
+    seen_knock_out = seen_enabling = False
+    for observation, _ in random_observations(30):
+        encoded = encode(observation)
+        for (kind, *_), floats in zip(encoded.option_ints, encoded.option_floats):
+            features = floats[OPTION_FEATURES]
+            if kind == OPTION_KINDS["attack"]:
+                assert features[0] >= 0 and features[3:].sum() == 0
+                seen_knock_out |= features[1] > 0
+            elif kind == OPTION_KINDS["attach"]:
+                assert features[:3].sum() == 0
+                seen_enabling |= features[4] > 0
+            else:
+                assert not features.any()
+        assert (encoded.token_floats[:, TOKEN_FEATURES] >= 0).all()
+    assert seen_knock_out and seen_enabling
+
+
+def test_a_network_without_computed_features_ignores_them():
+    torch.manual_seed(0)
+    items = [encode(observation) for observation, _ in random_observations(1)][:32]
+    net = PolicyValueNet(NetConfig(width=32, layers=1, heads=2, computed_features=False)).eval()
+    batch = to_tensors(collate(items))
+    scrambled = dict(batch, token_floats=batch["token_floats"].clone(), option_floats=batch["option_floats"].clone())
+    scrambled["token_floats"][..., TOKEN_FEATURES] = 7.0
+    scrambled["option_floats"][..., OPTION_FEATURES] = 7.0
+    assert torch.equal(net(batch).logits, net(scrambled).logits)
+    assert not PolicyValueNet.from_checkpoint(net.checkpoint()).config.computed_features
 
 
 def _play_batch(net, seats, games, seed):
