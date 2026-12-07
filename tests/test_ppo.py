@@ -110,6 +110,23 @@ def test_collection_replays_exactly_with_the_same_seed():
     assert np.array_equal(actions(), actions())
 
 
+def test_a_snapshot_dropped_from_the_pool_finishes_its_games():
+    config = CollectConfig(net=SMALL, mix=OpponentMix(self_play=0.0, snapshots=1.0, agents={}), games_in_flight=4)
+    state = PolicyValueNet(SMALL).state_dict()
+    with Collectors(0, config) as collectors:
+        worker = collectors.local
+        collectors.run(CollectTask(1, state, 10, ["snapshot:1"], {"snapshot:1": state}))
+        assert "snapshot:1" in worker.games.learner_names()  # games against it go on
+        # The pool moves on while those games still run (this raised a KeyError on "snapshot:1").
+        collectors.run(CollectTask(2, state, 10, ["snapshot:2"], {"snapshot:2": state}))
+        iteration = 3
+        while "snapshot:1" in worker.games.learner_names():
+            collectors.run(CollectTask(iteration, state, 50, ["snapshot:2"], {}))
+            iteration += 1
+        collectors.run(CollectTask(iteration, state, 10, ["snapshot:2"], {}))
+        assert set(worker.nets) == {"current", "snapshot:2"}
+
+
 def test_workers_fill_one_shared_count_of_decisions():
     config = CollectConfig(net=SMALL, mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}), games_in_flight=2)
     state = PolicyValueNet(SMALL).state_dict()

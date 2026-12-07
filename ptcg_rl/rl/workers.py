@@ -120,7 +120,10 @@ class _Worker:
             net = PolicyValueNet(self.config.net).eval()
             net.load_state_dict(state)
             self.nets[name] = net
-        for name in [name for name in self.nets if name != CURRENT and name not in task.pool]:
+        # A snapshot that left the pool is no longer drawn, but games that began against it go on from
+        # the previous iteration: its network stays until the last of them ends.
+        playing = self.games.learner_names()
+        for name in [name for name in self.nets if name != CURRENT and name not in task.pool and name not in playing]:
             del self.nets[name]
         self.pool = list(task.pool)
 

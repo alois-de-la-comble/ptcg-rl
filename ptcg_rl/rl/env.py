@@ -126,6 +126,10 @@ class GameBatch:
     def done(self) -> bool:
         return all(slot is None for slot in self.slots)
 
+    def learner_names(self) -> set[str]:
+        """Names of the networks that the games still running will ask to play."""
+        return {seat.name for slot in self.slots if slot is not None for seat in slot.seats if isinstance(seat, Learner)}
+
     # ------------------------------------------------------------------------ internals
 
     def _start(self) -> _Slot | None:
