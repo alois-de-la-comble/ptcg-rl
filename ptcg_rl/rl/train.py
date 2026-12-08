@@ -108,6 +108,8 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         net.load_state_dict(adapt_state(checkpoint["state"], vocab, fresh))
         if vocab == current_vocab():
             optimizer.load_state_dict(checkpoint["optimizer"])
+            for group in optimizer.param_groups:  # the state dict brings back the saved rate: --learning-rate wins
+                group["lr"] = config.ppo.learning_rate
         else:  # Adam's moments are stored by parameter order and shape, which changed
             print("the checkpoint predates data/vocab.json or has other vocabularies: Adam's moments start again")
         if checkpoint.get("scaler") and scaler.is_enabled():

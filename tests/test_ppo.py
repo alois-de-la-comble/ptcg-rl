@@ -183,3 +183,17 @@ def test_training_writes_tensorboard_curves_and_restarts_them_on_resume(tmp_path
     tags = set(events.Tags()["scalars"])
     assert {"ppo/approx_kl", "ppo/explained_variance", "games/turns", "speed/decisions_per_second", "eval/win_rate/random"} <= tags
     assert [event.step for event in events.Scalars("ppo/approx_kl")] == [1, 2, 3]
+
+
+def test_resume_uses_the_configured_learning_rate_not_the_saved_one(tmp_path):
+    config = TrainConfig(
+        run_dir=str(tmp_path / "run"), iterations=1, workers=0, games_in_flight=4, decisions_per_iteration=300, net=SMALL,
+        ppo=PPOConfig(minibatch=128, epochs=1, learning_rate=3e-4), mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}),
+        eval_every=2, eval_games=2, eval_opponents=("random",), device="cpu",
+    )
+    train(config)
+    config.iterations, config.ppo.learning_rate = 2, 1e-4
+    train(config, resume=True)
+    checkpoint = torch.load(tmp_path / "run" / "latest.pt", map_location="cpu", weights_only=False)
+    assert checkpoint["iteration"] == 2
+    assert [group["lr"] for group in checkpoint["optimizer"]["param_groups"]] == [1e-4]
