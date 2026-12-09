@@ -490,9 +490,11 @@ function render(view, { animate = false } = {}) {
   document.getElementById("undo").disabled = !view.can_undo;
   document.getElementById("reveal").checked = page.reveal;
   document.getElementById("show-choices").checked = page.showChoices;
-  if (view.phase === "over" && !page.gameOverShown) {
+  // Once the replay is over, and after the last Knock Out or damage has played.
+  if (view.phase === "over" && !page.gameOverShown && !page.replaying) {
     page.gameOverShown = true;
-    showGameOver();
+    const playing = document.querySelector("#effects > *");
+    setTimeout(() => { if (page.view?.phase === "over") showGameOver(); }, playing ? 1900 : 0);
   }
 }
 
@@ -504,6 +506,9 @@ function renderStatus() {
   else parts.push(`turn <b>${view.turn}</b> · <b>${playerLabel(view.current)}</b>`);
   parts.push(`you are P${view.human}`);
   document.getElementById("status").innerHTML = parts.join(" · ");
+  document.getElementById("matchup").textContent = view.deck === view.agent_deck
+    ? `${deckLabel(view.deck)} mirror`
+    : `${deckLabel(view.deck)} vs ${deckLabel(view.agent_deck)}`;
 }
 
 function renderBoard() {
@@ -725,7 +730,9 @@ function showGameOver() {
 
 async function showExport() {
   const exported = await api("/api/export");
-  const json = JSON.stringify({ seed: exported.seed, human: exported.human, agent: exported.agent, history: exported.history });
+  const json = JSON.stringify({
+    seed: exported.seed, human: exported.human, agent: exported.agent, deck: exported.deck, agent_deck: exported.agent_deck, history: exported.history,
+  });
   const copyButton = (text) => h("button", {
     onclick: async () => {
       try { await navigator.clipboard.writeText(text); toast("Copied"); } catch { toast("Copy failed: select the text instead"); }
@@ -744,7 +751,7 @@ function showLoad() {
         let game;
         try { game = JSON.parse(area.value); } catch { return toast("This is not valid JSON"); }
         closeModal();
-        act("/api/load", game);
+        act("/api/load", game).then(syncControls);
       },
     }, "Load")));
 }
@@ -752,7 +759,57 @@ function showLoad() {
 function newGame() {
   const seed = document.getElementById("seed-input").value;
   const human = Number(document.getElementById("seat-input").value);
-  act("/api/new", { seed: seed === "" ? null : Number(seed), human, agent: page.view?.agent || "random" });
+  const agent = document.getElementById("agent-input").value || page.view?.agent || "random";
+  if (agent.startsWith("policy:model=")) toast("Loading the model (downloaded the first time)…");
+  act("/api/new", {
+    seed: seed === "" ? null : Number(seed), human, agent,
+    deck: document.getElementById("deck-input").value, agent_deck: document.getElementById("agent-deck-input").value,
+  });
+}
+
+// ------------------------------------------------------------------ matchup and opponent
+
+function deckLabel(name) {
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : "";
+}
+
+// The decks, the built-in agents and the published models with the matchups each one plays.
+async function loadOptions() {
+  page.options = await api("/api/options");
+  for (const id of ["deck-input", "agent-deck-input"]) {
+    document.getElementById(id).replaceChildren(...page.options.decks.map((deck) => h("option", { value: deck }, deckLabel(deck))));
+  }
+}
+
+// The opponents that can play the chosen matchup: a built-in agent plays any deck, a published model
+// only the sides data/models.json lists for it. `keep` stays selected when it can still play.
+function fillOpponents(keep) {
+  if (!page.options) return;
+  const deck = document.getElementById("deck-input").value;
+  const agentDeck = document.getElementById("agent-deck-input").value;
+  const choices = page.options.agents.map((name) => ({ value: name, label: name }));
+  for (const model of page.options.models) {
+    if (model.plays.some((side) => side.deck === agentDeck && side.against === deck)) {
+      choices.push({ value: `policy:model=${model.id}`, label: `${model.id} (trained)`, title: model.notes });
+    }
+  }
+  // An agent from the command line (a local checkpoint, settings) plays any deck too.
+  if (keep && !keep.startsWith("policy:model=") && !choices.some((choice) => choice.value === keep)) {
+    choices.push({ value: keep, label: keep });
+  }
+  const select = document.getElementById("agent-input");
+  select.replaceChildren(...choices.map((choice) => h("option", { value: choice.value, title: choice.title || null }, choice.label)));
+  select.value = choices.some((choice) => choice.value === keep) ? keep : choices[0].value;
+}
+
+// The controls of the next game, set to the current one.
+function syncControls() {
+  const view = page.view;
+  if (!view) return;
+  document.getElementById("seat-input").value = String(view.human);
+  document.getElementById("deck-input").value = view.deck;
+  document.getElementById("agent-deck-input").value = view.agent_deck;
+  fillOpponents(view.agent);
 }
 
 // ------------------------------------------------------------------ card preview on hover
@@ -781,6 +838,9 @@ function setupPreview() {
 
 function setup() {
   document.getElementById("new-game").addEventListener("click", newGame);
+  for (const id of ["deck-input", "agent-deck-input"]) {
+    document.getElementById(id).addEventListener("change", () => fillOpponents(document.getElementById("agent-input").value));
+  }
   document.getElementById("undo").addEventListener("click", () => act("/api/undo"));
   document.getElementById("export").addEventListener("click", showExport);
   document.getElementById("load").addEventListener("click", showLoad);
@@ -831,8 +891,9 @@ function setup() {
   setup();
   try {
     page.cards = await api("/api/cards");
+    await loadOptions();
     await refresh();
-    document.getElementById("seat-input").value = String(page.view.human);
+    syncControls();
   } catch (error) {
     toast("Cannot reach the server: " + error.message);
   }
