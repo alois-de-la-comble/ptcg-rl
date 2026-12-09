@@ -10,7 +10,8 @@
     POST /api/load    {seed, history, human?, agent?}
 
 Every POST answers with the new view. After /api/play and /api/new it also carries "replay": the
-board after each of the agent's moves since then, for the page to show them one by one.
+board after each of the agent's moves since then, for the page to show them one by one, and
+after /api/play "warning": the agent's verdict when it thinks the move was a blunder (or null).
 Only the standard library is used: one local player needs nothing more.
 """
 
@@ -77,6 +78,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 session = self.server.session
                 view = session.view(reveal=reveal)
                 view["replay"] = session.replay_view(reveal=reveal) if moved else []
+                view["warning"] = session.warning if moved and url.path == "/api/play" else None
                 self._send_json(view)
         except (ValueError, KeyError, TypeError, IllegalAction) as error:
             self._send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)

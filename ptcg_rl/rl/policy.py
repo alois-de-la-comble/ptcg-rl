@@ -79,3 +79,12 @@ class PolicyAgent(Agent):
     def choose(self, observation: dict) -> int:
         actions, _, _ = act(self.net, [encode(observation)], sample=self.sample, temperature=self.temperature, generator=self.generator)
         return int(actions[0])
+
+    @torch.inference_mode()
+    def assess(self, observation: dict) -> tuple[list[float], float]:
+        """(probability of each option, value) for any player's observation, under temperature 1.
+
+        The web page uses it to judge the human's moves (Professor Oak's warnings)."""
+        output = self.net(to_tensors(collate([encode(observation)]), "cpu"))
+        probabilities = torch.softmax(output.logits[0], dim=-1)[: len(observation["decision"]["options"])]
+        return probabilities.tolist(), float(output.value[0])

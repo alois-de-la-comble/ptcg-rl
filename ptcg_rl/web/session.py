@@ -4,6 +4,9 @@ The session answers the agent's decisions itself, so that between two requests t
 waits on the human (or is over). It keeps a checkpoint at every human decision to undo moves, and
 turns the game into JSON views for the page. It also keeps the board after each of the agent's
 moves since the human's last one, so that the page can replay them one by one.
+
+When the agent can judge moves (a trained network has `assess`), the session also asks it about
+each of the human's moves, and keeps a warning for the page when the move looks like a blunder.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from __future__ import annotations
 import copy
 import random
 from dataclasses import InitVar, dataclass, field
+from typing import ClassVar
 
 from ..agents import Agent, make_agent
 from ..engine import Game, card_db, observe
@@ -60,6 +64,12 @@ class Session:
     trail: list[TrailEntry] = field(default_factory=list)
     checkpoints: list[Checkpoint] = field(default_factory=list)
     replay: list[Frame] = field(default_factory=list)  # the human's last move, then the agent's moves since
+    warning: dict | None = None  # the agent's verdict on the human's last move, when it was a blunder
+
+    # A move is a blunder when the agent gives it less than WARN_BELOW while it gives another move at
+    # least CONFIDENT: it is sure there is a better one, not hesitating between many.
+    WARN_BELOW: ClassVar[float] = 0.05
+    CONFIDENT: ClassVar[float] = 0.5
 
     history: InitVar[list[int] | None] = None  # moves to replay first, from an export
 
@@ -89,17 +99,24 @@ class Session:
         if decision is None or decision.player != self.human:
             raise ValueError("it is not your decision")
         self.replay = []
+        self.warning = self._judge(decision, index)
         event = self._event(decision, index, None) if self.game.phase == "play" else None
         self._answer(index)
         if event is not None:  # the board after the human's own move comes first
             self.replay.append(Frame(event, self._board_view(reveal=False), self._board_view(reveal=True)))
         self._let_agent_play()
 
+    def can_undo(self) -> bool:
+        return len(self.checkpoints) >= 2 or (self.game.done and bool(self.checkpoints))
+
     def undo(self) -> bool:
-        """Go back to the human's previous decision. Returns False when there is none."""
-        if len(self.checkpoints) < 2:
+        """Go back to the human's previous decision. Returns False when there is none.
+
+        Once the game is over, the previous decision is the last one: it has no checkpoint after it."""
+        if not self.can_undo():
             return False
-        self.checkpoints.pop()
+        if not self.game.done:
+            self.checkpoints.pop()
         checkpoint = self.checkpoints[-1]
         history = self.game.history[: checkpoint.steps]
         self.game = Game(seed=self.seed)
@@ -108,7 +125,26 @@ class Session:
         self.agent = copy.deepcopy(checkpoint.agent)
         del self.trail[checkpoint.trail_length :]
         self.replay = []
+        self.warning = None
         return True
+
+    def _judge(self, decision: Decision, index: int) -> dict | None:
+        """A warning when the agent thinks the human's option `index` is a blunder, else None."""
+        assess = getattr(self.agent, "assess", None)
+        if assess is None or len(decision.options) < 2:
+            return None
+        probabilities, value = assess(observe(self.game, self.human))
+        best = max(range(len(probabilities)), key=probabilities.__getitem__)
+        if best == index or probabilities[index] >= self.WARN_BELOW or probabilities[best] < self.CONFIDENT:
+            return None
+        return {
+            "prompt": decision.prompt,
+            "chosen": decision.options[index].label,
+            "chosen_probability": probabilities[index],
+            "best": decision.options[best].label,
+            "best_probability": probabilities[best],
+            "value": value,  # the agent's estimate of the outcome for the human before the move, in [-1, 1]
+        }
 
     def _answer(self, index: int) -> None:
         decision = self.game.pending
@@ -180,7 +216,7 @@ class Session:
         return {
             **self._board_view(reveal=reveal),
             "steps": len(game.history),
-            "can_undo": len(self.checkpoints) >= 2,
+            "can_undo": self.can_undo(),
             "decision": None
             if decision is None or decision.player != self.human
             else {

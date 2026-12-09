@@ -267,3 +267,27 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
   .slot { transition: none; }
   .callout, .played-card, .damage.bump { animation: none; }
 }
+
+/* ---------------------------------------------------------------- Professor Oak */
+.oak {
+  position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, 0.35);
+  display: flex; align-items: flex-end; gap: 0; padding: 0 16px; animation: fade-in 0.2s ease-out;
+}
+.oak img { height: min(70vh, 460px); flex: none; display: block; animation: oak-in 0.35s ease-out; filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.4)); }
+.oak-bubble {
+  position: relative; align-self: flex-end; margin-bottom: calc(min(70vh, 460px) * 0.6); margin-left: 4px; max-width: 380px;
+  background: var(--surface); color: var(--text); border-radius: 14px; padding: 14px 16px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  animation: pop-in 0.25s 0.15s ease-out both;
+}
+.oak-bubble::before {  /* the tail, toward the professor */
+  content: ""; position: absolute; left: -10px; bottom: 26px; border: 10px solid transparent; border-left: 0; border-right-color: var(--surface);
+}
+.oak-bubble strong { font-size: 17px; display: block; margin-bottom: 6px; }
+.oak-bubble p { margin: 0 0 8px; }
+.oak-bubble .oak-prompt { color: var(--muted); font-size: 13px; }
+.oak-bubble .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes oak-in { from { transform: translateX(-60%); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-width: 700px) { .oak img { height: 40vh; } .oak-bubble { margin-bottom: 24vh; } }
+@media (prefers-reduced-motion: reduce) { .oak, .oak img, .oak-bubble { animation: none; } }

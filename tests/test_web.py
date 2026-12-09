@@ -155,3 +155,55 @@ def test_the_replay_shows_attacks_next_to_the_attacker():
                 return
             session.play(len(session.game.pending.options) - 1)
     pytest.fail("the random agent never attacked")
+
+
+class Judge:
+    """Wraps an agent with an `assess` that is sure the first option is best."""
+
+    def __init__(self, agent):
+        self.agent = agent
+
+    def choose(self, observation):
+        return self.agent.choose(observation)
+
+    def assess(self, observation):
+        count = len(observation["decision"]["options"])
+        return [0.96] + [0.04 / (count - 1)] * (count - 1), 0.25
+
+
+def test_a_blunder_against_a_judging_agent_leaves_a_warning():
+    session = Session(9, 0, "random")
+    play_until_main(session)
+    session.agent = Judge(session.agent)
+    session.play(0)  # the move it likes: no warning
+    assert session.warning is None
+    play_until_main(session)
+    decision = session.game.pending
+    last = len(decision.options) - 1
+    session.play(last)
+    warning = session.warning
+    assert warning["chosen"] == decision.options[last].label and warning["best"] == decision.options[0].label
+    assert warning["chosen_probability"] < Session.WARN_BELOW <= Session.CONFIDENT <= warning["best_probability"]
+    steps = len(session.game.history)
+    assert session.undo() and session.game.pending.options == decision.options and session.warning is None
+    assert len(session.game.history) < steps
+
+
+def test_no_warning_without_a_judging_agent():
+    session = Session(9, 0, "random")
+    play_until_main(session)
+    session.play(len(session.game.pending.options) - 1)
+    assert session.warning is None
+
+
+def test_undo_after_the_game_ends_goes_back_to_the_last_decision():
+    for seed in range(30):
+        session = Session(seed, 0, "random")
+        while not session.game.done:
+            before = (list(session.game.history), session.game.pending.options)
+            session.play(len(session.game.pending.options) - 1)
+        if not session.checkpoints:
+            continue
+        assert session.view()["can_undo"] and session.undo()
+        assert (session.game.history, session.game.pending.options) == before
+        return

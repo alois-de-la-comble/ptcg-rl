@@ -61,6 +61,12 @@ async function act(path, body = {}, { markLog = false } = {}) {
       page.damage = null;  // another game, or rewound: nothing to animate
       closeModal();
     }
+    if (view.warning && (await askOak(view.warning)) === "undo") {
+      page.logMark = null;
+      page.damage = null;
+      render(await api("/api/undo", {}));
+      return;
+    }
     await replay(view);
     render(view, { animate: sameGame || view.replay?.length > 0 });
   } catch (error) {
@@ -76,6 +82,44 @@ async function act(path, body = {}, { markLog = false } = {}) {
 
 async function refresh() {
   render(await api(`/api/state?reveal=${page.reveal ? 1 : 0}`));
+}
+
+// ------------------------------------------------------------------ Professor Oak
+
+function percent(probability) {
+  return probability < 0.01 ? "under 1%" : `${Math.round(100 * probability)}%`;
+}
+
+// The trained opponent thinks the human's last move is a blunder: Professor Oak says so before the
+// opponent replies. Resolves "undo" (back to that decision) or "dismiss" (go on).
+function askOak(warning) {
+  return new Promise((resolve) => {
+    const done = (answer) => {
+      document.removeEventListener("keydown", onKey, true);
+      overlay.remove();
+      resolve(answer);
+    };
+    const onKey = (event) => {
+      if (event.key !== "Escape" && event.key !== "u" && event.key !== "Enter") return;
+      event.preventDefault();
+      event.stopPropagation();
+      done(event.key === "Escape" ? "dismiss" : "undo");
+    };
+    const undo = h("button", { class: "primary", onclick: () => done("undo") }, "Undo");
+    const overlay = h("div", { class: "oak", role: "alertdialog", "aria-label": "Professor Oak" },
+      h("img", { src: "oak.png", alt: "Professor Oak" }),
+      h("div", { class: "oak-bubble" },
+        h("strong", {}, "Hold on! Are you sure?"),
+        warning.prompt ? h("p", { class: "oak-prompt" }, warning.prompt) : null,
+        h("p", {}, "You chose ", h("b", {}, warning.chosen), `. The model gives that move ${percent(warning.chosen_probability)}.`),
+        h("p", {}, "It would have played ", h("b", {}, warning.best), ` (${percent(warning.best_probability)}).`),
+        h("div", { class: "row" },
+          h("button", { onclick: () => done("dismiss"), title: "Esc" }, "Dismiss"),
+          undo)));
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(overlay);
+    undo.focus();
+  });
 }
 
 // ------------------------------------------------------------------ the opponent's moves, one by one

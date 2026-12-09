@@ -194,3 +194,13 @@ def test_policy_agent_plays_through_the_arena(tmp_path):
     assert isinstance(agent, PolicyAgent) and agent.sample
     with pytest.raises(ValueError):
         make_agent("policy")
+
+
+def test_policy_agent_assesses_a_decision():
+    agent = PolicyAgent(PolicyValueNet(SMALL))
+    game = Game(seed=4)
+    while game.pending.kind != "main":
+        game.step(0)
+    probabilities, value = agent.assess(observe(game, game.pending.player))
+    assert len(probabilities) == len(game.pending.options)
+    assert abs(sum(probabilities) - 1) < 1e-5 and -1 <= value <= 1
