@@ -1,11 +1,13 @@
-"""Build docs/search-index.js: the list of docs and their sections, for the home page and its search.
+"""Build the docs home page's lists and its search index from the docs themselves.
 
     uv run python scripts/build_docs_index.py
 
-Run it after adding or changing a doc (tests/test_docs.py fails until the index is current). A new
-doc also needs an entry in DOCS below, and can be added to the TASKS it helps with.
+Run it after adding or changing a doc (tests/test_docs.py fails until both are current). A new doc
+also needs an entry in DOCS below, and can be added to the TASKS it helps with.
 
-The index is a script, not JSON, so that docs/index.html also works when opened from the disk.
+It writes the paths by task and the list of every doc into docs/index.html itself, so that they show
+in any viewer, even one that runs no script. The search needs docs/search-index.js: a script, not
+JSON, so that the page also searches when opened from the disk.
 HTML docs are split at their <section id=...> elements, Markdown docs at their ## and ### headings.
 Markdown docs open on GitHub, which renders them; their anchors follow GitHub's rule.
 """
@@ -15,11 +17,13 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
 INDEX = DOCS_DIR / "search-index.js"
+HOME = DOCS_DIR / "index.html"
 GITHUB = "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/"
 
 # kind: learn (tutorials and explainers), do (step-by-step guides), look up (reference),
@@ -82,6 +86,13 @@ DOCS = [
         "kind": "notes",
         "icon": "📈",
     },
+]
+
+KINDS = [
+    ("learn", "Learn", "Tutorials and explainers: why things work the way they do, with examples from the deck."),
+    ("do", "Do", "Step-by-step guides."),
+    ("look up", "Look up", "Reference."),
+    ("notes", "Design notes and measurements", "Written as the work went: decisions, experiments and their numbers."),
 ]
 
 # What a reader may want to do, and where to go, in order. Links are doc files with an optional
@@ -302,10 +313,62 @@ def render(index: dict) -> str:
     )
 
 
+# ------------------------------------------------------------------------------------ home page
+
+
+def tasks_html(index: dict) -> str:
+    cards = []
+    for task in index["tasks"]:
+        steps = "".join(f'<li><a href="{escape(url)}">{escape(label)}</a></li>' for label, url in task["steps"])
+        cards.append(
+            f'      <div class="card task"><span class="icon" aria-hidden="true">{task["icon"]}</span>'
+            f'<h4>{escape(task["title"])}</h4><p>{escape(task["summary"])}</p><ol>{steps}</ol></div>'
+        )
+    return '    <div class="grid">\n' + "\n".join(cards) + "\n    </div>"
+
+
+def catalogue_html(index: dict) -> str:
+    groups = []
+    for kind, title, about in KINDS:
+        cards = []
+        for doc in (doc for doc in index["docs"] if doc["kind"] == kind):
+            pills = [f'<span class="pill">{doc["minutes"]} min read</span>']
+            if doc["language"] == "fr":
+                pills.append('<span class="pill fr">en français</span>')
+            if doc["file"].endswith(".md"):
+                pills.append('<span class="pill">on GitHub</span>')
+            parts = [s for s in index["sections"] if s["doc"] == doc["file"] and s["url"] != doc["url"]]
+            items = "".join(f'<li><a href="{escape(s["url"])}">{escape(s["heading"])}</a></li>' for s in parts)
+            sections = f'<details><summary>{len(parts)} sections</summary><ul>{items}</ul></details>' if parts else ""
+            cards.append(
+                f'        <div class="card doc"><span class="icon" aria-hidden="true">{doc["icon"]}</span>'
+                f'<h4><a href="{escape(doc["url"])}">{escape(doc["title"])}</a></h4><p>{escape(doc["summary"])}</p>'
+                f'<div class="meta">{"".join(pills)}</div>{sections}</div>'
+            )
+        if cards:
+            groups.append(
+                f'    <h3>{escape(title)}</h3>\n    <p class="sub">{escape(about)}</p>\n'
+                '    <div class="grid">\n' + "\n".join(cards) + "\n    </div>"
+            )
+    return "\n".join(groups)
+
+
+def render_home(index: dict, page: str) -> str:
+    """The home page with its generated parts replaced."""
+    for name, html in (("tasks", tasks_html(index)), ("catalogue", catalogue_html(index))):
+        pattern = re.compile(rf"(<!-- generated:{name} [^>]*-->\n).*?(\s*<!-- /generated:{name} -->)", re.S)
+        if not pattern.search(page):
+            raise ValueError(f"docs/index.html has no generated:{name} markers")
+        page = pattern.sub(lambda match: match.group(1) + html + match.group(2), page)
+    return page
+
+
 def main() -> None:
     index = build()
     INDEX.write_text(render(index))
-    print(f"{INDEX.relative_to(DOCS_DIR.parent)}: {len(index['docs'])} docs, {len(index['sections'])} sections")
+    HOME.write_text(render_home(index, HOME.read_text()))
+    print(f"{INDEX.relative_to(DOCS_DIR.parent)} and {HOME.relative_to(DOCS_DIR.parent)}: "
+          f"{len(index['docs'])} docs, {len(index['sections'])} sections")
 
 
 if __name__ == "__main__":

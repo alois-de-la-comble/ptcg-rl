@@ -10,9 +10,18 @@ builder = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(builder)
 
 
-def test_the_search_index_is_current():
+def test_the_search_index_and_the_home_page_are_current():
     """After changing a doc: uv run python scripts/build_docs_index.py"""
-    assert builder.INDEX.read_text() == builder.render(builder.build())
+    index = builder.build()
+    assert builder.INDEX.read_text() == builder.render(index)
+    home = builder.HOME.read_text()
+    assert home == builder.render_home(index, home)
+
+
+def test_the_home_page_lists_every_doc_without_a_script():
+    home = re.sub(r"<script.*?</script>", "", builder.HOME.read_text(), flags=re.S)
+    for doc in builder.DOCS:
+        assert f'href="{builder.doc_url(doc["file"])}"' in home, doc["file"]
 
 
 def test_every_doc_is_listed():
