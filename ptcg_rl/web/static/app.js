@@ -157,7 +157,7 @@ function togglePause() {
 // Draws the board after each move of `view.replay` with a pause between them, the last move
 // included (it is often a choice that follows an attack), unless it only ends the turn or is the
 // human's own: then the caller's final view shows it. The human's own move gets a short pause, and
-// is drawn even last when it ends a search, to show what was found.
+// no spotlight or picked cards: the human just made it.
 async function replay(view) {
   const frames = view.replay || [];
   if (!frames.length || !page.replayPause) return;
@@ -167,9 +167,8 @@ async function replay(view) {
       if (page.skip) break;
       const event = frame.event;
       const mine = event.player === view.human;
-      const endsOwnSearch = mine && event.selection?.done && ["search", "choose_card"].includes(event.selection.kind);
-      if (index === frames.length - 1 && (event.kind === "end_turn" || (mine && !endsOwnSearch))) break;
-      if (!event.selection) hideSelection();
+      if (index === frames.length - 1 && (event.kind === "end_turn" || mine)) break;
+      if (mine || !event.selection) hideSelection();
       page.replaying = frame;
       if (!mine && event.highlight) {
         renderDecision();
@@ -188,7 +187,7 @@ async function replay(view) {
         log: view.log.slice(0, frame.board.log_length), trail: view.trail.slice(0, frame.board.trail_length),
       }, { animate: true });
       if (chosen) checkPokemon(`[data-uid="${chosen}"]`);
-      if (event.selection) showSelection(event.selection, event.kind === "card");
+      if (event.selection && !mine) showSelection(event.selection, event.kind === "card");
       await pause(mine ? page.replayPause / 2 : page.replayPause);
     }
   } finally {
