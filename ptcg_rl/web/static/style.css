@@ -222,8 +222,6 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 /* ---------------------------------------------------------------- the opponent's moves, replayed */
 .decision .replay-move { font-weight: 600; }
 .decision .row { display: flex; gap: 8px; justify-content: flex-end; }
-.picked { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.picked-card { position: relative; animation: pop-in 0.25s ease-out; }
 .check {
   position: absolute; right: -6px; bottom: -6px; width: 26px; height: 26px; border-radius: 50%; z-index: 3;
   background: #16a34a; color: #fff; font-weight: 800; font-size: 16px; display: flex; align-items: center; justify-content: center;
@@ -250,6 +248,21 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .played-card img { width: 100%; border-radius: 12px; display: block; }
 .played-card .card { width: 100%; }
 .played-card .caption { background: var(--surface); color: var(--text); border-radius: 8px; padding: 6px 12px; text-align: center; display: flex; flex-direction: column; }
+.selection { position: fixed; display: flex; flex-direction: column; align-items: center; gap: 10px; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.5)); }
+.selection-cards { display: flex; gap: 14px; }
+.selection-card { position: relative; }
+.selection-card.new { animation: pop-in 0.3s ease-out; }
+.selection-card img { width: 100%; border-radius: 10px; display: block; }
+.selection-card .card { width: 100%; }
+.selection-card .check { width: 34px; height: 34px; font-size: 20px; right: -8px; bottom: -8px; }
+.selection-card:not(.new) .check { animation: none; }
+.selection .caption {
+  background: var(--surface); color: var(--text); border-radius: 8px; padding: 6px 14px; text-align: center;
+  display: flex; flex-direction: column; border: 2px solid transparent;
+}
+.selection .caption small { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.selection.done .caption { border-color: #16a34a; animation: pop-in 0.3s ease-out; }
+.selection.done .caption strong { color: #16a34a; }
 .damage-pop {
   position: fixed; transform: translate(-50%, -50%); font: 800 30px/1 system-ui, sans-serif; color: #fff;
   -webkit-text-stroke: 1.5px rgba(0, 0, 0, 0.6); text-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);

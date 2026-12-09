@@ -155,24 +155,22 @@ function togglePause() {
 }
 
 // Draws the board after each move of `view.replay` with a pause between them, the last move
-// included (it is often a choice that follows an attack), unless it is the human's own or only ends
-// the turn: then the caller's final view shows it. The human's own move gets a short pause.
+// included (it is often a choice that follows an attack), unless it only ends the turn or is the
+// human's own: then the caller's final view shows it. The human's own move gets a short pause, and
+// is drawn even last when it ends a search, to show what was found.
 async function replay(view) {
   const frames = view.replay || [];
   if (!frames.length || !page.replayPause) return;
   page.skip = false;
-  let picked = [];  // the cards chosen so far for the effect being resolved
   try {
     for (const [index, frame] of frames.entries()) {
       if (page.skip) break;
       const event = frame.event;
       const mine = event.player === view.human;
-      if (index === frames.length - 1 && (mine || event.kind === "end_turn")) break;
-      const previous = frames[index - 1]?.event;
-      const sameEffect = previous && previous.kind === "card" && previous.player === event.player &&
-        previous.decision === event.decision && previous.source === event.source;
-      picked = event.kind !== "card" ? [] : [...(sameEffect ? picked : []), event.card];
-      page.replaying = { ...frame, picked };
+      const endsOwnSearch = mine && event.selection?.done && ["search", "choose_card"].includes(event.selection.kind);
+      if (index === frames.length - 1 && (event.kind === "end_turn" || (mine && !endsOwnSearch))) break;
+      if (!event.selection) hideSelection();
+      page.replaying = frame;
       if (!mine && event.highlight) {
         renderDecision();
         await spotlight(event);
@@ -190,14 +188,59 @@ async function replay(view) {
         log: view.log.slice(0, frame.board.log_length), trail: view.trail.slice(0, frame.board.trail_length),
       }, { animate: true });
       if (chosen) checkPokemon(`[data-uid="${chosen}"]`);
+      if (event.selection) showSelection(event.selection, event.kind === "card");
       await pause(mine ? page.replayPause / 2 : page.replayPause);
     }
   } finally {
     clearSpotlight();
+    hideSelection();
     page.replaying = null;
     page.paused = page.holding = false;
     page.wake = null;
   }
+}
+
+// The part of the board on screen: overlays go in its middle.
+function boardOnScreen() {
+  const board = document.getElementById("board").getBoundingClientRect();
+  const top = Math.max(board.top, 0);
+  const bottom = Math.min(board.bottom, window.innerHeight);
+  return { left: board.left, width: board.width, top, bottom, height: bottom - top };
+}
+
+function centerOnBoard(element) {
+  const area = boardOnScreen();
+  element.style.left = `${area.left + area.width / 2 - element.offsetWidth / 2}px`;
+  element.style.top = `${Math.max(8, area.top + area.height / 2 - element.offsetHeight / 2)}px`;
+}
+
+const SELECTION_TITLES = { search: "Search", choose_card: "Choice", discard: "Discard", discard_energy: "Discard" };
+
+// The cards an effect picked so far, big in the middle of the board, each with a check mark; once
+// it is done (the last card it may pick, or it stopped), a "Done" stamp.
+function showSelection(selection, added) {
+  hideSelection();
+  const { cards, done } = selection;
+  const area = boardOnScreen();
+  const width = Math.max(90, Math.min(cards.length > 2 ? 140 : 180, ((area.height - 120) * 63) / 88));
+  const status = done ? (cards.length ? "✓ Done" : "✓ Done · nothing chosen") : "Choosing…";
+  const who = selection.player === page.view.human ? "You" : playerLabel(selection.player);
+  const element = h("div", { class: `selection ${done ? "done" : ""}` },
+    h("div", { class: "selection-cards" }, cards.map((name, index) => {
+      const info = page.cards[name];
+      return h("div", { class: `selection-card ${added && index === cards.length - 1 ? "new" : ""}`, style: `width:${width}px` },
+        info ? h("img", { src: info.image, alt: name }) : h("div", { class: "card" }, h("span", { class: "fallback" }, name)),
+        h("span", { class: "check" }, "✓"));
+    })),
+    h("div", { class: "caption" },
+      h("small", {}, [who, selection.source, SELECTION_TITLES[selection.kind]].filter(Boolean).join(" · ")),
+      h("strong", {}, status)));
+  document.getElementById("effects").append(element);
+  centerOnBoard(element);
+}
+
+function hideSelection() {
+  document.querySelector("#effects .selection")?.remove();
 }
 
 // A check mark on the Pokémon of the board matching `selector`, until the board is drawn again.
@@ -229,18 +272,14 @@ async function spotlight(event) {
     callout.style.top = `${rect.top + rect.height / 2 - callout.offsetHeight / 2}px`;
     callout.style.left = toRight ? `${rect.right + rect.width * 0.3 + 12}px` : `${rect.left - rect.width * 0.3 - callout.offsetWidth - 12}px`;
   } else if (event.card) {
-    const board = document.getElementById("board").getBoundingClientRect();
     const info = page.cards[event.card];
     const shown = h("div", { class: `played-card ${event.highlight}` },
       info ? h("img", { src: info.image, alt: event.card }) : h("div", { class: "card" }, h("span", { class: "fallback" }, event.card)),
       h("div", { class: "caption" }, h("small", {}, `${playerLabel(event.player)} · ${kind}`), h("strong", {}, event.title)));
     // In the middle of the part of the board on screen, small enough to fit in it.
-    const top = Math.max(board.top, 0);
-    const bottom = Math.min(board.bottom, window.innerHeight);
-    shown.style.width = `${Math.max(120, Math.min(220, ((bottom - top - 90) * 63) / 88))}px`;
+    shown.style.width = `${Math.max(120, Math.min(220, ((boardOnScreen().height - 90) * 63) / 88))}px`;
     layer.append(shown);
-    shown.style.left = `${board.left + board.width / 2 - shown.offsetWidth / 2}px`;
-    shown.style.top = `${Math.max(8, (top + bottom) / 2 - shown.offsetHeight / 2)}px`;
+    centerOnBoard(shown);
   }
   await pause(page.replayPause * 0.75);
   clearSpotlight();
@@ -626,8 +665,6 @@ function renderDecision() {
     const who = event.player === view.human ? "You" : playerLabel(event.player);
     box.replaceChildren(h("h2", {}, `${who} · turn ${view.turn}${page.paused ? " · paused" : ""}`),
       h("p", { class: "prompt replay-move" }, eventText(event)),
-      page.replaying.picked.length ? h("div", { class: "picked" }, page.replaying.picked.map((name) =>
-        h("div", { class: "picked-card" }, cardFace(name), h("span", { class: "check" }, "✓")))) : null,
       h("div", { class: "row" },
         h("button", { onclick: togglePause, title: "Pause or resume the opponent's moves (Space)" }, page.paused ? "Resume ▶" : "Pause ❚❚"),
         h("button", { onclick: skipReplay, title: "Show the end of the turn now (Esc)" }, "Skip ▸▸")));
@@ -790,7 +827,8 @@ function fillOpponents(keep) {
   const choices = page.options.agents.map((name) => ({ value: name, label: name }));
   for (const model of page.options.models) {
     if (model.plays.some((side) => side.deck === agentDeck && side.against === deck)) {
-      choices.push({ value: `policy:model=${model.id}`, label: `${model.id} (trained)`, title: model.notes });
+      const by = model.author ? ` by ${model.author}` : "";
+      choices.push({ value: `policy:model=${model.id}`, label: `${model.id} (trained${by})`, title: model.notes });
     }
   }
   // An agent from the command line (a local checkpoint, settings) plays any deck too.

@@ -65,11 +65,13 @@ class Session:
     checkpoints: list[Checkpoint] = field(default_factory=list)
     replay: list[Frame] = field(default_factory=list)  # the human's last move, then the agent's moves since
     warning: dict | None = None  # the agent's verdict on the human's last move, when it was a blunder
+    picking: dict | None = field(default=None, init=False, repr=False)  # the effect picking cards one question at a time, see _picked
 
     # A move is a blunder when the agent gives it less than WARN_BELOW while it gives another move at
     # least CONFIDENT: it is sure there is a better one, not hesitating between many.
     WARN_BELOW: ClassVar[float] = 0.05
     CONFIDENT: ClassVar[float] = 0.5
+    PICKS: ClassVar[set[str]] = {"search", "choose_card", "discard", "discard_energy"}  # decisions that pick cards
 
     history: InitVar[list[int] | None] = None  # moves to replay first, from an export
 
@@ -102,7 +104,9 @@ class Session:
         self.warning = self._judge(decision, index)
         event = self._event(decision, index, None) if self.game.phase == "play" else None
         self._answer(index)
+        picked = self._picked(decision, index)
         if event is not None:  # the board after the human's own move comes first
+            event["selection"] = picked
             self.replay.append(Frame(event, self._board_view(reveal=False), self._board_view(reveal=True)))
         self._let_agent_play()
 
@@ -126,7 +130,34 @@ class Session:
         del self.trail[checkpoint.trail_length :]
         self.replay = []
         self.warning = None
+        self.picking = None
         return True
+
+    def _picked(self, decision: Decision, index: int) -> dict | None:
+        """After answering `decision` with `index`: when it picks cards, the cards its effect picked so
+        far, and whether it is done (it asks nothing more: the last card it may pick, or it stopped)."""
+        option = decision.options[index]
+        key = (decision.player, decision.source, decision.kind)
+        if decision.kind not in self.PICKS or option.kind not in ("card", "skip"):
+            self.picking = None
+            return None
+        if self.picking is None or self.picking["key"] != key:
+            self.picking = {"key": key, "cards": []}
+        if option.kind == "card":
+            self.picking["cards"].append(option.card)
+        pending = self.game.pending
+        done = pending is None or (pending.player, pending.source, pending.kind) != key
+        selection = {
+            "player": decision.player,
+            "source": decision.source,
+            "kind": decision.kind,
+            "cards": list(self.picking["cards"]),
+            "done": done,
+            "stopped": option.kind == "skip",
+        }
+        if done:
+            self.picking = None
+        return selection
 
     def _judge(self, decision: Decision, index: int) -> dict | None:
         """A warning when the agent thinks the human's option `index` is a blunder, else None."""
@@ -162,12 +193,14 @@ class Session:
             index = self.agent.choose(observe(self.game, decision.player))
             event = self._event(decision, index, played) if self.game.phase == "play" else None
             self._answer(index)
+            picked = self._picked(decision, index)
             option = decision.options[index]
             if option.kind == "play_basic":
                 played = (decision.player, len(self.game.players[decision.player].bench))
             elif option.kind == "evolve":
                 played = option.target
             if event is not None:
+                event["selection"] = picked
                 self.replay.append(Frame(event, self._board_view(reveal=False), self._board_view(reveal=True)))
         if not self.game.done:
             self.checkpoints.append(Checkpoint(len(self.game.history), len(self.trail), copy.deepcopy(self.agent)))

@@ -207,3 +207,26 @@ def test_undo_after_the_game_ends_goes_back_to_the_last_decision():
         assert session.view()["can_undo"] and session.undo()
         assert (session.game.history, session.game.pending.options) == before
         return
+
+
+def test_the_replay_follows_the_cards_an_effect_picks_until_it_is_done():
+    runs = 0
+    for seed in range(6):
+        if runs:
+            break
+        session = Session(seed, 0, "greedy:reply=1")
+        while not session.game.done:
+            decision = session.game.pending
+            session.play(decision.find(kind="end_turn") if decision.has(kind="end_turn") else 0)
+            selections = [frame["event"].get("selection") for frame in session.replay_view()]
+            for previous, selection in zip([None, *selections], selections):
+                if selection is None:
+                    continue
+                same = previous is not None and not previous["done"]
+                if same:  # the same effect goes on: its cards add up
+                    assert (previous["source"], previous["kind"]) == (selection["source"], selection["kind"])
+                    assert selection["cards"][: len(previous["cards"])] == previous["cards"]
+                else:
+                    assert len(selection["cards"]) <= 1
+                runs += selection["done"] and len(selection["cards"]) > 1
+    assert runs, "no effect picked several cards"
