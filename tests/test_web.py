@@ -124,3 +124,34 @@ def test_server_round_trip():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_the_replay_shows_the_humans_move_then_each_agent_move():
+    session = Session(9, 0, "random")
+    play_until_main(session)
+    session.play(session.game.pending.find(kind="end_turn"))
+    frames = session.replay_view()
+    assert frames[0]["event"]["player"] == 0 and frames[0]["event"]["kind"] == "end_turn"
+    assert len(frames) > 2 and all(frame["event"]["player"] == 1 for frame in frames[1:])
+    lengths = [frame["board"]["log_length"] for frame in frames]
+    assert lengths == sorted(lengths) and lengths[-1] == len(session.game.log)
+    assert frames[-1]["board"]["trail_length"] == len(session.trail)
+    assert all(frame["board"]["players"][1]["hand"] is None for frame in frames)  # hidden stays hidden
+    assert session.replay_view(reveal=True)[-1]["board"]["players"][1]["hand"] is not None
+    final = session.view()
+    assert {key: final[key] for key in frames[-1]["board"] if key in final} == {key: value for key, value in frames[-1]["board"].items() if key in final}
+    session.undo()
+    assert session.replay_view() == []
+
+
+def test_the_replay_shows_attacks_next_to_the_attacker():
+    for seed in range(20):
+        session = Session(seed, 0, "random")
+        while not session.game.done:
+            attacks = [frame["event"] for frame in session.replay_view() if frame["event"]["highlight"] == "attack"]
+            if attacks and attacks[-1]["player"] == 1:
+                event = attacks[-1]
+                assert event["actor"] == (1, 0) and event["title"] in event["label"]
+                return
+            session.play(len(session.game.pending.options) - 1)
+    pytest.fail("the random agent never attacked")

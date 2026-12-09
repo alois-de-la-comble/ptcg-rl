@@ -2,7 +2,8 @@
 
 The session answers the agent's decisions itself, so that between two requests the game always
 waits on the human (or is over). It keeps a checkpoint at every human decision to undo moves, and
-turns the game into JSON views for the page.
+turns the game into JSON views for the page. It also keeps the board after each of the agent's
+moves since the human's last one, so that the page can replay them one by one.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from dataclasses import InitVar, dataclass, field
 
 from ..agents import Agent, make_agent
 from ..engine import Game, card_db, observe
+from ..engine.decisions import Decision
 from ..engine.carddb import DATA_DIR
 from ..engine.state import PlayerState, PokemonSlot
 
@@ -37,6 +39,18 @@ class TrailEntry:
 
 
 @dataclass
+class Frame:
+    """The board right after one of the agent's moves, for the page to replay the agent's turn.
+
+    Both boards are built when the move is made (the game moves on): `hidden` keeps the human's
+    view, `revealed` shows every card. Neither carries the log: the page cuts the final one."""
+
+    event: dict
+    hidden: dict
+    revealed: dict
+
+
+@dataclass
 class Session:
     seed: int
     human: int  # seat of the human player
@@ -45,6 +59,7 @@ class Session:
     agent: Agent = field(init=False)
     trail: list[TrailEntry] = field(default_factory=list)
     checkpoints: list[Checkpoint] = field(default_factory=list)
+    replay: list[Frame] = field(default_factory=list)  # the human's last move, then the agent's moves since
 
     history: InitVar[list[int] | None] = None  # moves to replay first, from an export
 
@@ -73,7 +88,11 @@ class Session:
         decision = self.game.pending
         if decision is None or decision.player != self.human:
             raise ValueError("it is not your decision")
+        self.replay = []
+        event = self._event(decision, index, None) if self.game.phase == "play" else None
         self._answer(index)
+        if event is not None:  # the board after the human's own move comes first
+            self.replay.append(Frame(event, self._board_view(reveal=False), self._board_view(reveal=True)))
         self._let_agent_play()
 
     def undo(self) -> bool:
@@ -88,6 +107,7 @@ class Session:
             self.game.step(index)
         self.agent = copy.deepcopy(checkpoint.agent)
         del self.trail[checkpoint.trail_length :]
+        self.replay = []
         return True
 
     def _answer(self, index: int) -> None:
@@ -97,12 +117,59 @@ class Session:
         self.game.step(index)
 
     def _let_agent_play(self) -> None:
-        """Answer the agent's decisions until the human has to decide or the game is over."""
+        """Answer the agent's decisions until the human has to decide or the game is over.
+
+        Each move after the setup leaves a Frame in `replay`."""
+        played: tuple[int, int] | None = None  # the Pokémon the agent last put into play, whose Poké-Power may follow
         while not self.game.done and self.game.pending.player != self.human:
-            seat = self.game.pending.player
-            self._answer(self.agent.choose(observe(self.game, seat)))
+            decision = self.game.pending
+            index = self.agent.choose(observe(self.game, decision.player))
+            event = self._event(decision, index, played) if self.game.phase == "play" else None
+            self._answer(index)
+            option = decision.options[index]
+            if option.kind == "play_basic":
+                played = (decision.player, len(self.game.players[decision.player].bench))
+            elif option.kind == "evolve":
+                played = option.target
+            if event is not None:
+                self.replay.append(Frame(event, self._board_view(reveal=False), self._board_view(reveal=True)))
         if not self.game.done:
             self.checkpoints.append(Checkpoint(len(self.game.history), len(self.trail), copy.deepcopy(self.agent)))
+
+    def _event(self, decision: Decision, index: int, played: tuple[int, int] | None) -> dict:
+        """What the page says about one move. `highlight` marks the agent's moves it shows big:
+        an attack and a Poké-Power next to the Pokémon (`actor`), a Supporter as its card."""
+        option = decision.options[index]
+        event = {
+            "player": decision.player,
+            "decision": decision.kind,
+            "prompt": decision.prompt,
+            "source": decision.source,
+            "kind": option.kind,
+            "label": option.label,
+            "card": option.card,
+            "target": option.target,
+            "highlight": None,
+            "title": None,
+            "actor": None,
+        }
+        if option.kind == "attack":
+            _, attack = option.value
+            event.update(highlight="attack", title=attack.name, actor=(decision.player, 0))
+        elif option.kind == "use" and decision.kind == "use_power":
+            slot = self._slot_at(played)
+            event.update(highlight="power", title=decision.source, actor=played if slot else None, card=slot.name if slot else None)
+        elif option.kind == "play_trainer" and card_db()[option.card].is_supporter:
+            event.update(highlight="supporter", title=option.card)
+        return event
+
+    def _slot_at(self, position: tuple[int, int] | None) -> PokemonSlot | None:
+        if position is None:
+            return None
+        player = self.game.players[position[0]]
+        if position[1] == 0:
+            return player.active
+        return player.bench[position[1] - 1] if position[1] <= len(player.bench) else None
 
     # ------------------------------------------------------------------ views
 
@@ -111,22 +178,9 @@ class Session:
         game = self.game
         decision = game.pending
         return {
-            "seed": self.seed,
-            "human": self.human,
-            "agent": self.agent_name,
-            "reveal": reveal,
+            **self._board_view(reveal=reveal),
             "steps": len(game.history),
             "can_undo": len(self.checkpoints) >= 2,
-            "phase": game.phase,
-            "turn": game.turn,
-            "current": game.current,
-            "first_player": game.first_player,
-            "winner": game.winner,
-            "end_reason": game.end_reason,
-            "stadium": None if game.stadium is None else {"name": game.stadium.name, "owner": game.stadium.owner},
-            "limbo": [card.name for card in game.limbo],
-            "bench_limit": game.bench_limit(),
-            "players": [self._side_view(player, reveal) for player in game.players],
             "decision": None
             if decision is None or decision.player != self.human
             else {
@@ -139,6 +193,32 @@ class Session:
             },
             "log": list(game.log),
             "trail": [entry.__dict__ for entry in self.trail],
+        }
+
+    def replay_view(self, *, reveal: bool = False) -> list[dict]:
+        """The human's last move and the agent's moves since: [{event, board}], oldest first. A board is
+        a view without the decision and the log, with the lengths of the log and trail at that moment."""
+        return [{"event": frame.event, "board": frame.revealed if reveal else frame.hidden} for frame in self.replay]
+
+    def _board_view(self, *, reveal: bool) -> dict:
+        game = self.game
+        return {
+            "seed": self.seed,
+            "human": self.human,
+            "agent": self.agent_name,
+            "reveal": reveal,
+            "phase": game.phase,
+            "turn": game.turn,
+            "current": game.current,
+            "first_player": game.first_player,
+            "winner": game.winner,
+            "end_reason": game.end_reason,
+            "stadium": None if game.stadium is None else {"name": game.stadium.name, "owner": game.stadium.owner},
+            "limbo": [card.name for card in game.limbo],
+            "bench_limit": game.bench_limit(),
+            "players": [self._side_view(player, reveal) for player in game.players],
+            "log_length": len(game.log),
+            "trail_length": len(self.trail),
         }
 
     def _side_view(self, player: PlayerState, reveal: bool) -> dict:
@@ -199,6 +279,7 @@ def _slot_view(slot: PokemonSlot | None, position: tuple[int, int], turn: int) -
     definition = slot.definition
     return {
         "position": position,
+        "uid": slot.stack[0].uid,  # follows the Pokémon when it moves (retreat, promotion) or evolves
         "name": slot.name,
         "stack": [card.name for card in slot.stack],
         "hp": definition.hp,

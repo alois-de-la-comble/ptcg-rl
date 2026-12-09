@@ -10,6 +10,12 @@ const page = {
   logMark: null,      // log length before the human's last move: later lines are highlighted
   busy: false,
   gameOverShown: false,
+  replayPause: readSetting("replayPause", 2000),  // ms between two of the opponent's moves; 0 shows them at once
+  replaying: null,    // the move being replayed: {event}, while the opponent's moves are shown one by one
+  skip: false,        // the user asked to see the end of the replay now
+  wake: null,         // ends the current pause early
+  damage: null,       // Pokémon uid -> damage on the board drawn last, to animate what changed
+  refreshAfter: false,
 };
 
 const HAND_KINDS = new Set(["play_basic", "evolve", "attach", "play_trainer", "card"]);
@@ -49,20 +55,170 @@ async function act(path, body = {}, { markLog = false } = {}) {
     const view = await api(path, body);
     page.logMark = markLog ? before : null;
     page.filter = null;
-    if (path !== "/api/play") {
+    const sameGame = path === "/api/play";
+    if (!sameGame) {
       page.gameOverShown = false;
+      page.damage = null;  // another game, or rewound: nothing to animate
       closeModal();
     }
-    render(view);
+    await replay(view);
+    render(view, { animate: sameGame || view.replay?.length > 0 });
   } catch (error) {
     toast(error.message);
   } finally {
     page.busy = false;
+    if (page.refreshAfter) {
+      page.refreshAfter = false;
+      refresh();
+    }
   }
 }
 
 async function refresh() {
   render(await api(`/api/state?reveal=${page.reveal ? 1 : 0}`));
+}
+
+// ------------------------------------------------------------------ the opponent's moves, one by one
+
+function pause(ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    page.wake = () => { clearTimeout(timer); resolve(); };
+  });
+}
+
+function skipReplay() {
+  page.skip = true;
+  page.wake?.();
+}
+
+// Draws the board after each move of `view.replay` with a pause between them. The last board is the
+// final view, which the caller draws. The human's own move (the first one, if any) only gets a short pause.
+async function replay(view) {
+  const frames = view.replay || [];
+  if (frames.length < 2 || !page.replayPause) return;
+  page.skip = false;
+  try {
+    for (const frame of frames.slice(0, -1)) {
+      if (page.skip) break;
+      const mine = frame.event.player === view.human;
+      page.replaying = frame;
+      if (!mine && frame.event.highlight) {
+        renderDecision();
+        await spotlight(frame.event);
+        if (page.skip) break;
+      }
+      render({
+        ...view, ...frame.board, decision: null, can_undo: false,
+        log: view.log.slice(0, frame.board.log_length), trail: view.trail.slice(0, frame.board.trail_length),
+      }, { animate: true });
+      await pause(mine ? page.replayPause / 2 : page.replayPause);
+    }
+  } finally {
+    clearSpotlight();
+    page.replaying = null;
+    page.wake = null;
+  }
+}
+
+function eventText(event) {
+  if (event.decision === "main" || !event.prompt) return event.label;
+  return `${event.prompt.replace(/[.:?]\s*$/, "")}: ${event.label}`;
+}
+
+// Shows a move big before its result: the Pokémon that attacks or uses a Poké-Power, with the name
+// next to it, or the Supporter card in the middle of the board.
+async function spotlight(event) {
+  const layer = document.getElementById("effects");
+  const slot = event.actor && document.querySelector(`.slot[data-position="${positionKey(event.actor)}"]`);
+  const kind = { attack: "Attack", power: "Poké-Power", supporter: "Supporter" }[event.highlight];
+  if (slot) {
+    slot.classList.add("spotlight");
+    const rect = slot.querySelector(".card").getBoundingClientRect();
+    const callout = h("div", { class: `callout ${event.highlight}` }, h("small", {}, kind), h("strong", {}, event.title));
+    layer.append(callout);
+    const toRight = rect.right + rect.width * 0.35 + 220 < window.innerWidth;
+    callout.style.top = `${rect.top + rect.height / 2 - callout.offsetHeight / 2}px`;
+    callout.style.left = toRight ? `${rect.right + rect.width * 0.3 + 12}px` : `${rect.left - rect.width * 0.3 - callout.offsetWidth - 12}px`;
+  } else if (event.card) {
+    const board = document.getElementById("board").getBoundingClientRect();
+    const info = page.cards[event.card];
+    const shown = h("div", { class: `played-card ${event.highlight}` },
+      info ? h("img", { src: info.image, alt: event.card }) : h("div", { class: "card" }, h("span", { class: "fallback" }, event.card)),
+      h("div", { class: "caption" }, h("small", {}, `${playerLabel(event.player)} · ${kind}`), h("strong", {}, event.title)));
+    // In the middle of the part of the board on screen, small enough to fit in it.
+    const top = Math.max(board.top, 0);
+    const bottom = Math.min(board.bottom, window.innerHeight);
+    shown.style.width = `${Math.max(120, Math.min(220, ((bottom - top - 90) * 63) / 88))}px`;
+    layer.append(shown);
+    shown.style.left = `${board.left + board.width / 2 - shown.offsetWidth / 2}px`;
+    shown.style.top = `${Math.max(8, (top + bottom) / 2 - shown.offsetHeight / 2)}px`;
+  }
+  await pause(page.replayPause * 0.75);
+  clearSpotlight();
+}
+
+function clearSpotlight() {
+  for (const element of document.querySelectorAll(".spotlight")) element.classList.remove("spotlight");
+  for (const element of document.querySelectorAll("#effects .callout, #effects .played-card")) element.remove();
+}
+
+function damageByPokemon(view) {
+  const damage = new Map();
+  for (const side of view.players) {
+    for (const slot of [side.active, ...side.bench]) if (slot) damage.set(slot.uid, slot.damage);
+  }
+  return damage;
+}
+
+// Damage that appears grows out of the Pokémon; damage that moves (a loss and a gain of the same
+// size in one move) flies from one Pokémon to the other; healed damage floats away in green.
+function animateDamage(before, after) {
+  const changes = [];
+  for (const [uid, damage] of after) {
+    if (before.has(uid) && before.get(uid) !== damage) changes.push({ uid, delta: damage - before.get(uid) });
+  }
+  for (const loss of changes.filter((change) => change.delta < 0)) {
+    const gain = changes.find((change) => change.delta === -loss.delta && !change.paired);
+    if (!gain) continue;
+    loss.paired = gain.paired = true;
+    flyDamage(loss.uid, gain.uid, gain.delta);
+  }
+  for (const change of changes) {
+    if (!change.paired) popDamage(change.uid, change.delta);
+    if (change.delta > 0) document.querySelector(`.slot[data-uid="${change.uid}"] .damage`)?.classList.add("bump");
+  }
+}
+
+function slotCenter(uid) {
+  const card = document.querySelector(`.slot[data-uid="${uid}"] .card`);
+  if (!card) return null;
+  const rect = card.getBoundingClientRect();
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+function popDamage(uid, delta) {
+  const center = slotCenter(uid);
+  if (!center) return;
+  const element = h("div", { class: `damage-pop ${delta > 0 ? "hit" : "heal"}` }, delta > 0 ? `-${delta}` : `+${-delta}`);
+  element.style.left = `${center.x}px`;
+  element.style.top = `${center.y}px`;
+  element.addEventListener("animationend", () => element.remove());
+  document.getElementById("effects").append(element);
+}
+
+function flyDamage(fromUid, toUid, amount) {
+  const from = slotCenter(fromUid);
+  const to = slotCenter(toUid);
+  if (!from || !to) return popDamage(toUid, amount);
+  const element = h("div", { class: "damage-fly" }, amount);
+  element.style.left = `${from.x}px`;
+  element.style.top = `${from.y}px`;
+  document.getElementById("effects").append(element);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    element.style.transform = `translate(calc(-50% + ${to.x - from.x}px), calc(-50% + ${to.y - from.y}px)) scale(1.3)`;
+  }));
+  element.addEventListener("transitionend", () => { element.remove(); popDamage(toUid, amount); }, { once: true });
 }
 
 function choose(option) {
@@ -196,12 +352,15 @@ function highlightOption(option, on) {
 
 // ------------------------------------------------------------------ rendering
 
-function render(view) {
+function render(view, { animate = false } = {}) {
   page.view = view;
   renderStatus();
   renderBoard();
   renderDecision();
   renderLog();
+  const damage = damageByPokemon(view);
+  if (animate && page.damage) animateDamage(page.damage, damage);
+  page.damage = damage;
   document.getElementById("undo").disabled = !view.can_undo;
   document.getElementById("reveal").checked = page.reveal;
   document.getElementById("show-choices").checked = page.showChoices;
@@ -302,7 +461,7 @@ function slotElement(slot, isActive) {
     slot.poisoned ? h("span", { class: "marker poisoned" }, "Poisoned") : null,
     slot.burned ? h("span", { class: "marker burned" }, "Burned") : null,
     slot.protected ? h("span", { class: "marker protected", title: "Effects of attacks are prevented" }, "Protected") : null);
-  const element = h("div", { class: `slot ${isActive ? "active" : ""}`, dataset: { position: positionKey(slot.position) } },
+  const element = h("div", { class: `slot ${isActive ? "active" : ""}`, dataset: { position: positionKey(slot.position), uid: slot.uid } },
     card,
     h("div", { style: "width:100%" }, bar),
     h("span", { class: "hp" }, `${left}/${slot.hp} HP`),
@@ -331,6 +490,14 @@ function renderDecision() {
   const view = page.view;
   const box = document.getElementById("decision");
   const current = decision();
+  if (page.replaying) {
+    const event = page.replaying.event;
+    const who = event.player === view.human ? "You" : playerLabel(event.player);
+    box.replaceChildren(h("h2", {}, `${who} · turn ${view.turn}`),
+      h("p", { class: "prompt replay-move" }, eventText(event)),
+      h("div", { class: "row" }, h("button", { onclick: skipReplay, title: "Show the end of the turn now (Esc)" }, "Skip ▸▸")));
+    return;
+  }
   if (!current) {
     const text = view.phase === "over" ? gameOverText() : "Waiting…";
     box.replaceChildren(h("h2", {}, "Decision"), h("p", { class: "waiting" }, text),
@@ -492,7 +659,18 @@ function setup() {
   document.getElementById("reveal").addEventListener("change", (event) => {
     page.reveal = event.target.checked;
     writeSetting("reveal", page.reveal);
-    refresh();
+    if (page.busy) {  // the replay was drawn with the other setting: end it, then draw again
+      page.refreshAfter = true;
+      skipReplay();
+    } else {
+      refresh();
+    }
+  });
+  const speed = document.getElementById("replay-speed");
+  speed.value = String(page.replayPause);
+  speed.addEventListener("change", () => {
+    page.replayPause = Number(speed.value);
+    writeSetting("replayPause", page.replayPause);
   });
   document.getElementById("show-choices").addEventListener("change", (event) => {
     page.showChoices = event.target.checked;
@@ -502,7 +680,8 @@ function setup() {
   document.addEventListener("keydown", (event) => {
     if (event.target.matches("input:not([type=checkbox]), textarea, select") ||event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "Escape") {
-      if (!document.getElementById("modal").hidden) closeModal();
+      if (page.replaying) skipReplay();
+      else if (!document.getElementById("modal").hidden) closeModal();
       else if (page.filter) { page.filter = null; render(page.view); }
     } else if (!document.getElementById("modal").hidden) {
       return;

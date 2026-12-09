@@ -19,6 +19,12 @@
       </label>
       <button id="new-game">New game</button>
       <button id="undo" title="Undo your last decision (U)">Undo</button>
+      <label class="field" title="Pause between two of the opponent's moves">Opponent moves
+        <select id="replay-speed">
+          <option value="2000">every 2 s</option><option value="1000">every 1 s</option>
+          <option value="500">every 0.5 s</option><option value="0">at once</option>
+        </select>
+      </label>
       <label class="toggle" title="Show both hands, the decks and the prizes"><input id="reveal" type="checkbox"> Show hidden cards</label>
       <button id="export">Export</button>
       <button id="load">Load</button>
@@ -47,6 +53,7 @@
     </div>
   </div>
   <div id="toast" class="toast" hidden></div>
+  <div id="effects" class="effects" aria-hidden="true"></div>
 
   <script src="app.js"></script>
 </body>

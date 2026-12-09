@@ -9,7 +9,9 @@
     POST /api/undo
     POST /api/load    {seed, history, human?, agent?}
 
-Every POST answers with the new view. Only the standard library is used: one local player needs nothing more.
+Every POST answers with the new view. After /api/play and /api/new it also carries "replay": the
+board after each of the agent's moves since then, for the page to show them one by one.
+Only the standard library is used: one local player needs nothing more.
 """
 
 from __future__ import annotations
@@ -70,21 +72,27 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             body = self._read_json()
             with self.server.lock:
-                self._apply(url.path, body)
+                moved = self._apply(url.path, body)
                 reveal = bool(body.get("reveal"))
-                self._send_json(self.server.session.view(reveal=reveal))
+                session = self.server.session
+                view = session.view(reveal=reveal)
+                view["replay"] = session.replay_view(reveal=reveal) if moved else []
+                self._send_json(view)
         except (ValueError, KeyError, TypeError, IllegalAction) as error:
             self._send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
 
-    def _apply(self, path: str, body: dict) -> None:
+    def _apply(self, path: str, body: dict) -> bool:
+        """Change the session; True when the agent may have moved since (a new game or a move)."""
         server = self.server
         if path == "/api/new":
             seed = body.get("seed")
             server.session = Session.new(None if seed in (None, "") else int(seed), int(body.get("human", 0)), body.get("agent", "random"))
+            return True
         elif path == "/api/play":
             if int(body["steps"]) != len(server.session.game.history):
-                return  # the page was out of date (double click): answer with the current view
+                return False  # the page was out of date (double click): answer with the current view
             server.session.play(int(body["index"]))
+            return True
         elif path == "/api/undo":
             server.session.undo()
         elif path == "/api/load":
@@ -92,6 +100,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                                      history=[int(index) for index in body["history"]])
         else:
             raise ValueError(f"unknown action {path}")
+        return False
 
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)

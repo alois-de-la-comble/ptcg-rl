@@ -218,3 +218,52 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .game-over { text-align: center; font-size: 16px; }
 .game-over strong { font-size: 22px; display: block; margin-bottom: 4px; }
 .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; z-index: 50; }
+
+/* ---------------------------------------------------------------- the opponent's moves, replayed */
+.decision .replay-move { font-weight: 600; }
+.decision .row { display: flex; justify-content: flex-end; }
+.effects { position: fixed; inset: 0; pointer-events: none; z-index: 35; }
+.slot { transition: transform 0.25s ease; }
+.slot.spotlight { transform: scale(1.45); z-index: 20; }
+.slot.spotlight .card { box-shadow: 0 0 0 3px #fbbf24, 0 0 26px 6px rgba(251, 191, 36, 0.8); }
+.callout {
+  position: fixed; display: flex; flex-direction: column; padding: 8px 14px; border-radius: 10px; max-width: 240px;
+  background: var(--surface); color: var(--text); border-left: 5px solid #fbbf24; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  animation: pop-in 0.25s ease-out;
+}
+.callout small, .played-card small { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.callout strong { font-size: 18px; }
+.callout.attack { border-left-color: var(--damage); }
+.callout.power { border-left-color: #9333ea; }
+.played-card {
+  position: fixed; width: 220px; display: flex; flex-direction: column; gap: 8px; align-items: center;
+  animation: pop-in 0.3s ease-out; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.5));
+}
+.played-card img { width: 100%; border-radius: 12px; display: block; }
+.played-card .card { width: 100%; }
+.played-card .caption { background: var(--surface); color: var(--text); border-radius: 8px; padding: 6px 12px; text-align: center; display: flex; flex-direction: column; }
+.damage-pop {
+  position: fixed; transform: translate(-50%, -50%); font: 800 30px/1 system-ui, sans-serif; color: #fff;
+  -webkit-text-stroke: 1.5px rgba(0, 0, 0, 0.6); text-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+  animation: damage-pop 1.5s ease-out forwards;
+}
+.damage-pop.hit { color: #fca5a5; }
+.damage-pop.heal { color: #86efac; }
+.damage-fly {
+  position: fixed; transform: translate(-50%, -50%); min-width: 34px; height: 34px; border-radius: 17px; padding: 0 6px;
+  background: var(--damage); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); transition: transform 0.9s cubic-bezier(0.45, 0, 0.2, 1);
+}
+.damage.bump { animation: bump 0.7s ease-out; }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
+@keyframes damage-pop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  20% { opacity: 1; transform: translate(-50%, -60%) scale(1.7); }
+  45% { transform: translate(-50%, -70%) scale(1.2); }
+  100% { opacity: 0; transform: translate(-50%, -140%) scale(1); }
+}
+@keyframes bump { 0% { transform: scale(1); } 35% { transform: scale(1.9); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .slot { transition: none; }
+  .callout, .played-card, .damage.bump { animation: none; }
+}
