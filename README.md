@@ -103,7 +103,7 @@ Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`, `--agent rand
 - Click an option (or press 1 to 9), or click a highlighted card in your hand and then its target. U undoes your last decision.
 - "Show hidden cards" reveals both hands, the decks and the prizes.
 - "Export" gives the game as JSON (paste it into "Load" to come back) and a unit-test skeleton that replays the position, to turn a rules bug into a test.
-- The card images are not in the repository. The server downloads each one from pokemontcg.io the first time the page needs it, keeps it in `data/images/` (ignored by git), and fetches the missing ones in the background at start, so after the first game the page works offline. `uv run python scripts/fetch_images.py` downloads them all ahead of time.
+- The card images are not in the repository. The server downloads each one (from pokemontcg.io, and the card back from the official TCG site) the first time the page needs it, keeps it in `data/images/` (ignored by git), and fetches the missing ones in the background at start, so after the first game the page works offline. `uv run python scripts/fetch_images.py` downloads them all ahead of time.
 
 ## Tests and fuzzing
 

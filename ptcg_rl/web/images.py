@@ -1,8 +1,8 @@
 """Card images, downloaded into data/images/ the first time the page needs them.
 
 The repository holds no card scans: the artwork belongs to The Pokémon Company. Each player's
-server downloads the scan of a card (the `image` URL in data/cards.json, from pokemontcg.io)
-when the page first asks for it, and keeps it in data/images/, which git ignores. After that the
+server downloads the scan of a card (the `image` URL in data/cards.json, from pokemontcg.io),
+or the card back (from the official TCG site), when the page first asks for it, and keeps it in data/images/, which git ignores. After that the
 page works offline. `scripts/play.py` also downloads every missing image in the background at
 start, so the first game does not wait on them.
 
@@ -25,14 +25,17 @@ from ..engine.carddb import DATA_DIR
 IMAGE_DIR = DATA_DIR / "images"
 WIDTH = 600
 TIMEOUT = 20  # seconds; offline, the request fails long before
+CARD_BACK = "back"  # served as /images/back.jpg; style.css draws a back while it is missing
+CARD_BACK_URL = "https://tcg.pokemon.com/assets/img/global/tcg-card-back-2x.jpg"
 
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
 def image_urls() -> dict[str, str]:
-    """Card id -> the URL of its scan."""
-    return {definition.id: definition.image for definition in card_db().values() if definition.image}
+    """Card id (or "back") -> the URL of its scan."""
+    urls = {CARD_BACK: CARD_BACK_URL}
+    return urls | {definition.id: definition.image for definition in card_db().values() if definition.image}
 
 
 def local_image(card_id: str) -> Path | None:

@@ -148,6 +148,9 @@ def test_card_images_are_downloaded_the_first_time_they_are_asked_for(tmp_path, 
                 urllib.request.urlopen(base + path)
             assert error.value.code == 404
         assert downloads == ["ex16-92", "ex9-84"]
+        with urllib.request.urlopen(base + "/images/back.jpg") as response:  # face-down cards (style.css)
+            assert response.headers["Content-Type"] == "image/jpeg"
+        assert downloads[-1] == "back"
     finally:
         server.shutdown()
         server.server_close()

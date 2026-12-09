@@ -14,7 +14,7 @@ import argparse
 
 from ptcg_rl.engine import card_db
 from ptcg_rl.engine.carddb import DATA_DIR
-from ptcg_rl.web.images import ensure_image
+from ptcg_rl.web.images import CARD_BACK, ensure_image
 
 
 def main() -> None:
@@ -22,15 +22,17 @@ def main() -> None:
     parser.add_argument("--force", action="store_true", help="download the images that are already there too")
     args = parser.parse_args()
 
-    for name, definition in sorted(card_db().items(), key=lambda item: item[1].id):
-        if not definition.image:
-            print(f"{definition.id} {name}: no image URL")
+    wanted = [(CARD_BACK, "card back", True)]
+    wanted += [(card.id, name, bool(card.image)) for name, card in sorted(card_db().items(), key=lambda item: item[1].id)]
+    for card_id, label, has_url in wanted:
+        if not has_url:
+            print(f"{card_id} {label}: no image URL")
             continue
-        path = ensure_image(definition.id, force=args.force)
+        path = ensure_image(card_id, force=args.force)
         if path is None:
-            print(f"{definition.id} {name}: download failed")
+            print(f"{card_id} {label}: download failed")
         else:
-            print(f"{definition.id} {name}: {path.relative_to(DATA_DIR.parent)} ({path.stat().st_size // 1024} KB)")
+            print(f"{card_id} {label}: {path.relative_to(DATA_DIR.parent)} ({path.stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":
