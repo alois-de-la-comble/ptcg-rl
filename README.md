@@ -2,7 +2,7 @@
 
 Teaching an agent to play the Pokémon TCG with reinforcement learning, starting with the Destiny mirror (Tom Roos, Worlds 2007). The plan is in [PLAN.md](PLAN.md), the rulings applied in [docs/rulings.md](docs/rulings.md).
 
-Start with the walkthrough, [docs/index.html](docs/index.html): play a game, drive the engine, write an agent, and follow the heuristic agent through one decision. The memo for the reinforcement learning phase is [docs/rl-memo.md](docs/rl-memo.md), and [docs/ppo.html](docs/ppo.html) is a tutorial on how PPO learns, compared with Deep Monte Carlo and AlphaZero.
+**Documentation: [alois-de-la-comble.github.io/ptcg-rl](https://alois-de-la-comble.github.io/ptcg-rl/)** ([docs/index.html](docs/index.html) in the repository). Its home page lists every doc by what you want to do (play, understand the engine or the agents, train, share a model) and searches all of them. New here? Start with the [walkthrough](docs/walkthrough.html): play a game, drive the engine, write an agent, and follow the heuristic agent through one decision.
 
 ## Installation
 
@@ -77,13 +77,27 @@ uv run python scripts/bench_rl.py --games 300 --batch 128      # self-play colle
 
 A run writes `metrics.jsonl` (one line per iteration), `evaluations.jsonl` (win rates on fixed seeds), TensorBoard curves (`uv run tensorboard --logdir runs`) and checkpoints to its directory; `runs/` is not committed. Training runs best on a Linux machine with an NVIDIA GPU: the step-by-step guide is [docs/training-on-ubuntu.md](docs/training-on-ubuntu.md), the measurements are in [docs/rl-memo.md](docs/rl-memo.md), sections 8 and 9.
 
+### Sharing trained models
+
+Trained a model? Share it: upload it to your Hugging Face model repo, then open a pull request that adds it to `data/models.json`, and everyone can pick it in the browser, credited to you. The step-by-step guide is [docs/publishing-models.md](docs/publishing-models.md).
+
+```bash
+hf auth login                                                  # once, with a write token
+uv run python scripts/export_model.py runs/<run>/latest.pt --id <your-name>-destiny-mirror-v1 \
+    --plays destiny:destiny --notes "how it was trained, its win rate against greedy" \
+    --upload --repo <your Hub user name>/ptcg-rl-models
+```
+
+`data/models.json` lists each model with the matchups it plays (`deck:against`), its Hub repo, the commit and the fingerprints of its files. A shared model is an agent, `policy:model=<id>`, downloaded the first time it is used.
+
 ### Playing in the browser
 
 ```bash
 uv run python scripts/play.py
 ```
 
-Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`, `--agent random|greedy|policy:checkpoint=path`). You play one seat, the agent the other.
+Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`, `--agent random|greedy|policy:checkpoint=path|policy:model=id`). You play one seat, the agent the other.
+- Pick your deck, the opponent's deck and the opponent for the next game: the built-in agents play any deck, a published model only the matchups `data/models.json` lists for it.
 - Click an option (or press 1 to 9), or click a highlighted card in your hand and then its target. U undoes your last decision.
 - "Show hidden cards" reveals both hands, the decks and the prizes.
 - "Export" gives the game as JSON (paste it into "Load" to come back) and a unit-test skeleton that replays the position, to turn a rules bug into a test.
@@ -126,7 +140,7 @@ ptcg_rl/heuristic/  position model from an observation, attack estimates, evalua
 ptcg_rl/heuristic_v1/  frozen copy of the first heuristic
 ptcg_rl/heuristic_v2/  frozen copy of the second heuristic, the reference for improvements
 ptcg_rl/arena.py play_game (with an optional per-decision hook), play_match (parallel, reproducible), summarize
-ptcg_rl/rl/      vocab.py, encode.py (observation -> arrays), network.py (policy/value transformer), env.py (batched games, trajectories), policy.py (sampling, PolicyAgent), rollout.py (GAE, training arrays), ppo.py (the update), workers.py (collection processes), train.py (the loop), clone.py (warm start: greedy's games, behaviour cloning), board.py (TensorBoard curves)
+ptcg_rl/rl/      vocab.py, encode.py (observation -> arrays), network.py (policy/value transformer), env.py (batched games, trajectories), policy.py (sampling, PolicyAgent), hub.py (published models: data/models.json, download), rollout.py (GAE, training arrays), ppo.py (the update), workers.py (collection processes), train.py (the loop), clone.py (warm start: greedy's games, behaviour cloning), board.py (TensorBoard curves)
 ptcg_rl/web/     play against an agent: session.py (game, undo, export), server.py (JSON API), static/ (page)
 tests/           one or more tests per card and per rule, plus agents, matches and the web session
 scripts/play.py  web interface to play against an agent
@@ -137,4 +151,5 @@ scripts/bench.py single-process throughput (games/s, decisions/s), optional cPro
 scripts/bench_rl.py  self-play collection throughput with the network
 scripts/train.py PPO training (docs/ppo.html)
 scripts/clone.py warm start: record greedy's games, then clone greedy (docs/ppo.html, section 9)
+scripts/export_model.py  publish a checkpoint to the Hugging Face Hub and list it in data/models.json
 ```

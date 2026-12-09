@@ -44,6 +44,7 @@
   main { max-width: 860px; margin: 0 auto; padding: 48px 16px 96px; }
   header { margin-bottom: 40px; }
   .eyebrow { color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+  .eyebrow a { color: inherit; }
   h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.15; margin: 8px 0 12px; letter-spacing: -.02em; }
   .lede { font-size: 19px; color: var(--muted); margin: 0; max-width: 680px; }
   nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
@@ -190,7 +191,7 @@
 <main>
 
 <header>
-  <div class="eyebrow">ptcg-rl · walkthrough</div>
+  <div class="eyebrow"><a href="index.html">ptcg-rl docs</a> · walkthrough</div>
   <h1>Teaching a machine to play the Destiny mirror</h1>
   <p class="lede">A guided tour of the project: run a game, drive the engine from Python, write an agent, follow the heuristic agent through one decision, and measure whether a change helps. Each step has something you can run.</p>
   <nav class="toc">
@@ -234,6 +235,7 @@ uv run python scripts/play.py --agent greedy</code></pre>
     <div class="card"><span class="icon">↩️</span><h4>Undo</h4><p>U takes back your last decision. "Show hidden cards" reveals both hands, the decks and the prizes.</p></div>
     <div class="card"><span class="icon">📤</span><h4>Export</h4><p>The game as JSON, and a unit-test skeleton that replays it: a rules bug becomes a test in a minute.</p></div>
   </div>
+  <p>Above the board, pick your deck, the opponent's deck and who plays it: a built-in agent (<code>random</code>, <code>greedy</code>…), or a trained network published for that matchup, downloaded the first time you pick it (<a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md">publishing-models.md</a>).</p>
   <div class="callout"><p>Most improvements of the heuristic started here: a person played a game against it, noted what looked wrong, and each note became an experiment (section 8).</p></div>
 </section>
 
@@ -837,14 +839,15 @@ uv run python scripts/bench.py --mode training --profile</code></pre>
       <tr><td><code>ptcg_rl/heuristic/</code></td><td>Position, forward model, turn planner, evaluation Φ, opponent's reply, settings.</td></tr>
       <tr><td><code>ptcg_rl/arena.py</code></td><td>Matches between agents, in parallel, reproducible by seed.</td></tr>
       <tr><td><code>ptcg_rl/web/</code></td><td>The browser game.</td></tr>
-      <tr><td><code>scripts/</code></td><td>play, simulate, sweep_mirror, fit_weights, fuzz, bench.</td></tr>
-      <tr><td><code>docs/</code></td><td>This page, the engine explainer, the heuristic's design and results, the rulings, the RL memo.</td></tr>
+      <tr><td><code>ptcg_rl/rl/</code></td><td>The network, PPO training, behaviour cloning, and published models (<code>hub.py</code>).</td></tr>
+      <tr><td><code>scripts/</code></td><td>play, simulate, sweep_mirror, fit_weights, fuzz, bench, clone, train, export_model.</td></tr>
+      <tr><td><code>docs/</code></td><td>Every page is listed, and searchable, on the <a href="index.html">docs home page</a>.</td></tr>
       <tr><td><code>PLAN.md</code></td><td>The roadmap and the log of what was done, in French.</td></tr>
     </table>
   </div>
 </section>
 
-<footer>ptcg-rl · walkthrough · December 2026</footer>
+<footer>ptcg-rl · walkthrough · December 2026 · <a href="index.html">all docs</a></footer>
 </main>
 </body>
 </html>

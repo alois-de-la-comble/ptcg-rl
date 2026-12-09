@@ -233,6 +233,8 @@ scp <user>@<ubuntu-machine>:ptcg-rl/runs/warm/iteration_001000.pt .
 uv run python scripts/play.py --agent policy:checkpoint=iteration_001000.pt
 ```
 
+**Share it.** If it plays well, or plays in an interesting way, let everyone play it: upload it to the Hugging Face Hub and open a pull request that adds it to the list of models. The guide is [publishing-models.md](publishing-models.md).
+
 ## Troubleshooting
 
 - **`torch.cuda.is_available()` is `False`.** Check `nvidia-smi` first. If it shows CUDA below 13 and no newer driver is offered, install a PyTorch built for your CUDA version from the [PyTorch site](https://pytorch.org/get-started/locally/) inside the project environment, for example `uv pip install torch --index-url https://download.pytorch.org/whl/cu126`. A later `uv sync` will put the CUDA 13 build back, so run commands with `uv run --no-sync` afterwards.
