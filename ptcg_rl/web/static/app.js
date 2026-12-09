@@ -154,29 +154,42 @@ function togglePause() {
   renderDecision();
 }
 
-// Draws the board after each move of `view.replay` with a pause between them. The last board is the
-// final view, which the caller draws: of the last move, only its spotlight is shown here. That is
-// often an attack, which ends the turn. The human's own move (the first one, if any) gets a short pause.
+// Draws the board after each move of `view.replay` with a pause between them, the last move
+// included (it is often a choice that follows an attack), unless it is the human's own or only ends
+// the turn: then the caller's final view shows it. The human's own move gets a short pause.
 async function replay(view) {
   const frames = view.replay || [];
   if (!frames.length || !page.replayPause) return;
   page.skip = false;
+  let picked = [];  // the cards chosen so far for the effect being resolved
   try {
     for (const [index, frame] of frames.entries()) {
       if (page.skip) break;
-      const mine = frame.event.player === view.human;
-      const last = index === frames.length - 1;
-      if (last && (mine || !frame.event.highlight)) break;
-      page.replaying = frame;
-      if (!mine && frame.event.highlight) {
+      const event = frame.event;
+      const mine = event.player === view.human;
+      if (index === frames.length - 1 && (mine || event.kind === "end_turn")) break;
+      const previous = frames[index - 1]?.event;
+      const sameEffect = previous && previous.kind === "card" && previous.player === event.player &&
+        previous.decision === event.decision && previous.source === event.source;
+      picked = event.kind !== "card" ? [] : [...(sameEffect ? picked : []), event.card];
+      page.replaying = { ...frame, picked };
+      if (!mine && event.highlight) {
         renderDecision();
-        await spotlight(frame.event);
-        if (page.skip || last) break;
+        await spotlight(event);
+        if (page.skip) break;
+      }
+      // A chosen Pokémon gets its check mark before the move too: the move may take it away (Super Scoop Up).
+      const chosen = event.kind === "target" && !mine ? checkPokemon(`[data-position="${positionKey(event.target)}"]`) : null;
+      if (chosen) {
+        renderDecision();
+        await pause(page.replayPause * 0.4);
+        if (page.skip) break;
       }
       render({
         ...view, ...frame.board, decision: null, can_undo: false,
         log: view.log.slice(0, frame.board.log_length), trail: view.trail.slice(0, frame.board.trail_length),
       }, { animate: true });
+      if (chosen) checkPokemon(`[data-uid="${chosen}"]`);
       await pause(mine ? page.replayPause / 2 : page.replayPause);
     }
   } finally {
@@ -185,6 +198,15 @@ async function replay(view) {
     page.paused = page.holding = false;
     page.wake = null;
   }
+}
+
+// A check mark on the Pokémon of the board matching `selector`, until the board is drawn again.
+// Returns that Pokémon's uid, or null when it is not on the board.
+function checkPokemon(selector) {
+  const slot = document.querySelector(`.slot${selector}`);
+  if (!slot) return null;
+  slot.querySelector(".card").append(h("span", { class: "check target-check" }, "✓"));
+  return slot.dataset.uid;
 }
 
 function eventText(event) {
@@ -599,6 +621,8 @@ function renderDecision() {
     const who = event.player === view.human ? "You" : playerLabel(event.player);
     box.replaceChildren(h("h2", {}, `${who} · turn ${view.turn}${page.paused ? " · paused" : ""}`),
       h("p", { class: "prompt replay-move" }, eventText(event)),
+      page.replaying.picked.length ? h("div", { class: "picked" }, page.replaying.picked.map((name) =>
+        h("div", { class: "picked-card" }, cardFace(name), h("span", { class: "check" }, "✓")))) : null,
       h("div", { class: "row" },
         h("button", { onclick: togglePause, title: "Pause or resume the opponent's moves (Space)" }, page.paused ? "Resume ▶" : "Pause ❚❚"),
         h("button", { onclick: skipReplay, title: "Show the end of the turn now (Esc)" }, "Skip ▸▸")));
