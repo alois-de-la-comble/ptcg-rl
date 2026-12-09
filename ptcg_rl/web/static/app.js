@@ -137,20 +137,23 @@ function skipReplay() {
 }
 
 // Draws the board after each move of `view.replay` with a pause between them. The last board is the
-// final view, which the caller draws. The human's own move (the first one, if any) only gets a short pause.
+// final view, which the caller draws: of the last move, only its spotlight is shown here. That is
+// often an attack, which ends the turn. The human's own move (the first one, if any) gets a short pause.
 async function replay(view) {
   const frames = view.replay || [];
-  if (frames.length < 2 || !page.replayPause) return;
+  if (!frames.length || !page.replayPause) return;
   page.skip = false;
   try {
-    for (const frame of frames.slice(0, -1)) {
+    for (const [index, frame] of frames.entries()) {
       if (page.skip) break;
       const mine = frame.event.player === view.human;
+      const last = index === frames.length - 1;
+      if (last && (mine || !frame.event.highlight)) break;
       page.replaying = frame;
       if (!mine && frame.event.highlight) {
         renderDecision();
         await spotlight(frame.event);
-        if (page.skip) break;
+        if (page.skip || last) break;
       }
       render({
         ...view, ...frame.board, decision: null, can_undo: false,
@@ -213,6 +216,39 @@ function damageByPokemon(view) {
     for (const slot of [side.active, ...side.bench]) if (slot) damage.set(slot.uid, slot.damage);
   }
   return damage;
+}
+
+// Where each Pokémon on the board is drawn, before the board is drawn again: a Pokémon Knocked Out
+// is no longer on the new board, so its animation starts from here.
+function pokemonOnScreen() {
+  const shown = new Map();
+  for (const element of document.querySelectorAll(".slot[data-uid]")) {
+    const card = element.querySelector(".card");
+    shown.set(Number(element.dataset.uid), { name: card.dataset.name, rect: card.getBoundingClientRect(), owner: Number(element.dataset.position.split(",")[0]) });
+  }
+  return shown;
+}
+
+function animateKnockOuts(before, after, shown, newLines) {
+  for (const uid of before.keys()) {
+    const pokemon = shown.get(uid);
+    if (after.has(uid) || !pokemon) continue;
+    const message = `${pokemon.name} (P${pokemon.owner}) is Knocked Out`;
+    if (newLines.some((line) => line.includes(message))) knockOut(pokemon);
+  }
+}
+
+// The card shakes and flashes red where it stood, then falls away, under a "Knocked Out!" label.
+function knockOut({ name, rect }) {
+  const layer = document.getElementById("effects");
+  const info = page.cards[name];
+  const ghost = h("div", { class: "ko-ghost" }, info ? h("img", { src: info.small, alt: "" }) : h("span", { class: "fallback" }, name));
+  Object.assign(ghost.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+  const label = h("div", { class: "ko-label" }, "Knocked Out!");
+  Object.assign(label.style, { left: `${rect.left + rect.width / 2}px`, top: `${rect.top + rect.height / 2}px` });
+  ghost.addEventListener("animationend", () => ghost.remove());
+  label.addEventListener("animationend", () => label.remove());
+  layer.append(ghost, label);
 }
 
 // Damage that appears grows out of the Pokémon; damage that moves (a loss and a gain of the same
@@ -397,13 +433,18 @@ function highlightOption(option, on) {
 // ------------------------------------------------------------------ rendering
 
 function render(view, { animate = false } = {}) {
+  const shown = animate && page.damage ? pokemonOnScreen() : null;
+  const linesBefore = page.view ? page.view.log.length : 0;
   page.view = view;
   renderStatus();
   renderBoard();
   renderDecision();
   renderLog();
   const damage = damageByPokemon(view);
-  if (animate && page.damage) animateDamage(page.damage, damage);
+  if (shown) {
+    animateDamage(page.damage, damage);
+    animateKnockOuts(page.damage, damage, shown, view.log.slice(linesBefore));
+  }
   page.damage = damage;
   document.getElementById("undo").disabled = !view.can_undo;
   document.getElementById("reveal").checked = page.reveal;
