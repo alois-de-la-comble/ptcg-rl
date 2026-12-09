@@ -9,10 +9,15 @@
 <body>
   <header class="topbar">
     <div class="title">
-      <strong>Destiny mirror</strong>
+      <strong id="matchup">Destiny mirror</strong>
       <span id="status" class="status"></span>
     </div>
     <div class="controls">
+      <label class="field" title="Your deck, for the next game">You <select id="deck-input"></select></label>
+      <label class="field" title="The opponent's deck, for the next game">vs <select id="agent-deck-input"></select></label>
+      <label class="field" title="Who plays the opponent's deck: a built-in agent, or a published model that plays this matchup">Opponent
+        <select id="agent-input"></select>
+      </label>
       <label class="field">Seed <input id="seed-input" type="number" min="0" placeholder="random"></label>
       <label class="field">Seat
         <select id="seat-input"><option value="0">P0</option><option value="1">P1</option></select>

@@ -62,16 +62,24 @@ class PolicyAgent(Agent):
         return cls(PolicyValueNet.from_checkpoint(torch.load(path, map_location="cpu")), **options)
 
     @classmethod
+    def published(cls, model_id: str, **options) -> "PolicyAgent":
+        """A model of data/models.json, downloaded from the Hub the first time (see hub.py)."""
+        from .hub import load_net
+
+        return cls(load_net(model_id), **options)
+
+    @classmethod
     def with_parameters(cls, parameters: dict[str, str]) -> "PolicyAgent":
-        """policy:checkpoint=path[,sample=1][,temperature=0.5]"""
-        unknown = set(parameters) - {"checkpoint", "sample", "temperature"}
-        if unknown or "checkpoint" not in parameters:
-            raise ValueError(f"policy takes checkpoint=path, and optionally sample=0|1 and temperature; got {parameters}")
-        return cls.load(
-            parameters["checkpoint"],
-            sample=parameters.get("sample", "0") == "1",
-            temperature=float(parameters.get("temperature", 1.0)),
-        )
+        """policy:checkpoint=path or policy:model=id (published), then [,sample=1][,temperature=0.5]"""
+        unknown = set(parameters) - {"checkpoint", "model", "sample", "temperature"}
+        if unknown or len({"checkpoint", "model"} & set(parameters)) != 1:
+            raise ValueError(
+                f"policy takes checkpoint=path or model=id, and optionally sample=0|1 and temperature; got {parameters}"
+            )
+        options = {"sample": parameters.get("sample", "0") == "1", "temperature": float(parameters.get("temperature", 1.0))}
+        if "model" in parameters:
+            return cls.published(parameters["model"], **options)
+        return cls.load(parameters["checkpoint"], **options)
 
     def start_game(self, player: int, seed: int) -> None:
         self.generator.manual_seed(seed)

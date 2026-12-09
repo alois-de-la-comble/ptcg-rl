@@ -6,7 +6,8 @@ from .random_agent import RandomAgent
 
 
 class TrainedPolicy(Agent):
-    """A trained network, "policy:checkpoint=path[,sample=1][,temperature=0.5]".
+    """A trained network, "policy:checkpoint=path" or a published one, "policy:model=id",
+    then optionally ",sample=1,temperature=0.5".
 
     Only a name in AGENTS: it builds a ptcg_rl.rl.policy.PolicyAgent, imported on demand so that the
     engine and the other agents don't need torch."""
@@ -14,7 +15,7 @@ class TrainedPolicy(Agent):
     name = "policy"
 
     def __init__(self):
-        raise ValueError("policy needs a checkpoint: policy:checkpoint=path")
+        raise ValueError("policy needs a network: policy:checkpoint=path or policy:model=id")
 
     @classmethod
     def with_parameters(cls, parameters: dict[str, str]) -> Agent:

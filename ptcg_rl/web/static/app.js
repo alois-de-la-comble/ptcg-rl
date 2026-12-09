@@ -542,9 +542,8 @@ function renderStatus() {
   else parts.push(`turn <b>${view.turn}</b> · <b>${playerLabel(view.current)}</b>`);
   parts.push(`you are P${view.human}`);
   document.getElementById("status").innerHTML = parts.join(" · ");
-  document.getElementById("matchup").textContent = view.deck === view.agent_deck
-    ? `${deckLabel(view.deck)} mirror`
-    : `${deckLabel(view.deck)} vs ${deckLabel(view.agent_deck)}`;
+  const [deck, agentDeck] = [view.deck || "destiny", view.agent_deck || "destiny"];  // an older server sends neither
+  document.getElementById("matchup").textContent = deck === agentDeck ? `${deckLabel(deck)} mirror` : `${deckLabel(deck)} vs ${deckLabel(agentDeck)}`;
 }
 
 function renderBoard() {
@@ -808,8 +807,14 @@ function deckLabel(name) {
 }
 
 // The decks, the built-in agents and the published models with the matchups each one plays.
+// A server started before /api/options existed still serves this page: offer what it can play.
 async function loadOptions() {
-  page.options = await api("/api/options");
+  try {
+    page.options = await api("/api/options");
+  } catch {
+    page.options = { decks: ["destiny"], agents: ["random", "greedy", "greedy_v1", "greedy_v2"], models: [] };
+    toast("This game server is older than the page: restart it to choose decks and trained models");
+  }
   for (const id of ["deck-input", "agent-deck-input"]) {
     document.getElementById(id).replaceChildren(...page.options.decks.map((deck) => h("option", { value: deck }, deckLabel(deck))));
   }
@@ -842,8 +847,8 @@ function syncControls() {
   const view = page.view;
   if (!view) return;
   document.getElementById("seat-input").value = String(view.human);
-  document.getElementById("deck-input").value = view.deck;
-  document.getElementById("agent-deck-input").value = view.agent_deck;
+  document.getElementById("deck-input").value = view.deck || "destiny";
+  document.getElementById("agent-deck-input").value = view.agent_deck || "destiny";
   fillOpponents(view.agent);
 }
 
@@ -926,8 +931,8 @@ function setup() {
   setup();
   try {
     page.cards = await api("/api/cards");
-    await loadOptions();
     await refresh();
+    await loadOptions();
     syncControls();
   } catch (error) {
     toast("Cannot reach the server: " + error.message);

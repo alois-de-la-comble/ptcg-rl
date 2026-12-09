@@ -4,15 +4,17 @@
     GET  /api/cards              card name -> images and type
     GET  /images/<card id>.jpg   card images downloaded by scripts/fetch_images.py
     GET  /api/export             seed, history and a unit-test skeleton
-    POST /api/new     {seed?, human?, agent?}
+    GET  /api/options            the decks, the built-in agents and the published models (with their matchups)
+    POST /api/new     {seed?, human?, agent?, deck?, agent_deck?}
     POST /api/play    {index, steps}   steps: the history length the page saw, to ignore double clicks
     POST /api/undo
-    POST /api/load    {seed, history, human?, agent?}
+    POST /api/load    {seed, history, human?, agent?, deck?, agent_deck?}
 
 Every POST answers with the new view. After /api/play and /api/new it also carries "replay": the
 board after each of the agent's moves since then, for the page to show them one by one, and
 after /api/play "warning": the agent's verdict when it thinks the move was a blunder (or null).
-Only the standard library is used: one local player needs nothing more.
+Only the standard library is used: one local player needs nothing more. A published model
+(`policy:model=id`) is downloaded during the /api/new that first asks for it.
 """
 
 from __future__ import annotations
@@ -24,8 +26,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from ..agents import AGENTS, TrainedPolicy
 from ..engine import IllegalAction
-from .session import IMAGE_DIR, Session, card_catalogue
+from ..rl.hub import Manifest
+from .session import IMAGE_DIR, Session, card_catalogue, deck_names
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CONTENT_TYPES = {
@@ -63,6 +67,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json(self.server.cards)
             elif url.path == "/api/export":
                 self._send_json(self.server.session.export())
+            elif url.path == "/api/options":
+                self._send_json(options())
             elif url.path.startswith("/images/"):
                 self._send_file(IMAGE_DIR, url.path.removeprefix("/images/"), cache=True)
             else:
@@ -88,7 +94,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         server = self.server
         if path == "/api/new":
             seed = body.get("seed")
-            server.session = Session.new(None if seed in (None, "") else int(seed), int(body.get("human", 0)), body.get("agent", "random"))
+            server.session = Session.new(
+                None if seed in (None, "") else int(seed), int(body.get("human", 0)), body.get("agent", "random"), *_decks(body)
+            )
             return True
         elif path == "/api/play":
             if int(body["steps"]) != len(server.session.game.history):
@@ -98,7 +106,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         elif path == "/api/undo":
             server.session.undo()
         elif path == "/api/load":
-            server.session = Session(int(body["seed"]), int(body.get("human", 0)), body.get("agent", "random"),
+            server.session = Session(int(body["seed"]), int(body.get("human", 0)), body.get("agent", "random"), *_decks(body),
                                      history=[int(index) for index in body["history"]])
         else:
             raise ValueError(f"unknown action {path}")
@@ -129,6 +137,26 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
         self.end_headers()
         self.wfile.write(data)
+
+
+def _decks(body: dict) -> tuple[str, str]:
+    """(the human's deck, the agent's deck) of a request; the Destiny mirror by default."""
+    return str(body.get("deck") or "destiny"), str(body.get("agent_deck") or "destiny")
+
+
+def options() -> dict:
+    """What the page offers before a new game: the decks, and the agents that can play each matchup.
+
+    Built-in agents play any deck; a published model only the sides listed in data/models.json."""
+    manifest = Manifest.read()
+    return {
+        "decks": deck_names(),
+        "agents": [name for name, agent in AGENTS.items() if agent is not TrainedPolicy],
+        "models": [
+            {"id": entry.id, "author": entry.author, "notes": entry.notes, "plays": [{"deck": side.deck, "against": side.against} for side in entry.plays]}
+            for entry in manifest.models
+        ],
+    }
 
 
 def serve(session: Session, host: str = "127.0.0.1", port: int = 8000) -> GameServer:

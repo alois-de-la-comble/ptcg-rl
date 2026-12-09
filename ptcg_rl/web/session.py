@@ -5,6 +5,9 @@ waits on the human (or is over). It keeps a checkpoint at every human decision t
 turns the game into JSON views for the page. It also keeps the board after each of the agent's
 moves since the human's last one, so that the page can replay them one by one.
 
+Each player has a deck list (data/deck_<name>.json). A published model (`policy:model=id`) only
+plays the matchups data/models.json lists for it, and the session refuses the others.
+
 When the agent can judge moves (a trained network has `assess`), the session also asks it about
 each of the human's moves, and keeps a warning for the page when the move looks like a blunder.
 """
@@ -19,7 +22,8 @@ from typing import ClassVar
 from ..agents import Agent, make_agent
 from ..engine import Game, card_db, observe
 from ..engine.decisions import Decision
-from ..engine.carddb import DATA_DIR
+from ..engine.carddb import DATA_DIR, load_deck
+from ..rl.hub import Manifest
 from ..engine.state import PlayerState, PokemonSlot
 
 
@@ -59,6 +63,8 @@ class Session:
     seed: int
     human: int  # seat of the human player
     agent_name: str
+    deck: str = "destiny"  # the human's deck
+    agent_deck: str = "destiny"
     game: Game = field(init=False)
     agent: Agent = field(init=False)
     trail: list[TrailEntry] = field(default_factory=list)
@@ -82,7 +88,13 @@ class Session:
         """
         if self.human not in (0, 1):
             raise ValueError("the human seat must be 0 or 1")
-        self.game = Game(seed=self.seed)
+        for deck in (self.deck, self.agent_deck):
+            if deck not in deck_names():
+                raise ValueError(f"unknown deck {deck!r}; known decks: {', '.join(deck_names())}")
+        model_id = published_model(self.agent_name)
+        if model_id is not None and not Manifest.read().get(model_id).can_play(self.agent_deck, self.deck):
+            raise ValueError(f"model {model_id} doesn't play {self.agent_deck} against {self.deck}")
+        self.game = self._new_game()
         self.agent = make_agent(self.agent_name)
         self.agent.start_game(1 - self.human, self.seed)
         for index in history or []:
@@ -90,8 +102,19 @@ class Session:
         self._let_agent_play()
 
     @classmethod
-    def new(cls, seed: int | None = None, human: int = 0, agent_name: str = "random") -> "Session":
-        return cls(random.randrange(1_000_000) if seed is None else seed, human, agent_name)
+    def new(
+        cls, seed: int | None = None, human: int = 0, agent_name: str = "random", deck: str = "destiny", agent_deck: str = "destiny"
+    ) -> "Session":
+        return cls(random.randrange(1_000_000) if seed is None else seed, human, agent_name, deck, agent_deck)
+
+    def _new_game(self) -> Game:
+        decks = (self.deck, self.agent_deck) if self.human == 0 else (self.agent_deck, self.deck)
+        return Game(decks=(load_deck(decks[0]), load_deck(decks[1])), seed=self.seed)
+
+    @property
+    def agent_label(self) -> str:
+        """The agent's name for the page: a published model's id, or the agent's name."""
+        return published_model(self.agent_name) or self.agent_name.partition(":")[0].capitalize()
 
     # ------------------------------------------------------------------ playing
 
@@ -123,7 +146,7 @@ class Session:
             self.checkpoints.pop()
         checkpoint = self.checkpoints[-1]
         history = self.game.history[: checkpoint.steps]
-        self.game = Game(seed=self.seed)
+        self.game = self._new_game()
         for index in history:
             self.game.step(index)
         self.agent = copy.deepcopy(checkpoint.agent)
@@ -269,6 +292,9 @@ class Session:
             "seed": self.seed,
             "human": self.human,
             "agent": self.agent_name,
+            "agent_label": self.agent_label,
+            "deck": self.deck,
+            "agent_deck": self.agent_deck,
             "reveal": reveal,
             "phase": game.phase,
             "turn": game.turn,
@@ -291,7 +317,7 @@ class Session:
         face_down = hidden and game.phase == "setup"  # Pokémon are placed face down during setup
         return {
             "index": player.index,
-            "label": "You" if player.index == self.human else self.agent_name.capitalize(),
+            "label": "You" if player.index == self.human else self.agent_label,
             "active": None if face_down else _slot_view(player.active, (player.index, 0), game.turn),
             "face_down_count": len(player.in_play()) if face_down else 0,
             "bench": [] if face_down else [_slot_view(slot, (player.index, position + 1), game.turn) for position, slot in enumerate(player.bench)],
@@ -314,12 +340,15 @@ class Session:
         """The game as data, and as the start of a unit test that reproduces the current position."""
         decision = self.game.pending
         history = list(self.game.history)
+        decks = [self.deck, self.agent_deck][:: 1 if self.human == 0 else -1]
+        mirror = decks == ["destiny", "destiny"]  # the default decks
         lines = [
-            "from ptcg_rl.engine import Game",
+            "from ptcg_rl.engine import Game" + ("" if mirror else "\nfrom ptcg_rl.engine.carddb import load_deck"),
             "",
             "",
             f"def test_seed_{self.seed}_after_{len(history)}_steps():",
-            f"    game = Game(seed={self.seed})",
+            f"    game = Game(seed={self.seed})" if mirror else
+            f"    game = Game(decks=(load_deck({decks[0]!r}), load_deck({decks[1]!r})), seed={self.seed})",
             f"    for index in {history}:",
             "        game.step(index)",
         ]
@@ -330,11 +359,26 @@ class Session:
             "seed": self.seed,
             "human": self.human,
             "agent": self.agent_name,
+            "deck": self.deck,
+            "agent_deck": self.agent_deck,
             "turn": self.game.turn,
             "history": history,
             "prompt": None if decision is None else decision.prompt,
             "test": "\n".join(lines) + "\n",
         }
+
+
+def deck_names() -> list[str]:
+    """The decks a game can use: data/deck_<name>.json."""
+    return sorted(path.stem.removeprefix("deck_") for path in DATA_DIR.glob("deck_*.json"))
+
+
+def published_model(agent_name: str) -> str | None:
+    """The model id of "policy:model=<id>[,...]", else None."""
+    name, _, parameters = agent_name.partition(":")
+    if name != "policy" or not parameters:
+        return None
+    return dict(item.split("=", 1) for item in parameters.split(",")).get("model")
 
 
 def _slot_view(slot: PokemonSlot | None, position: tuple[int, int], turn: int) -> dict | None:
