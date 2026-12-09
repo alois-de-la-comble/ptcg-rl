@@ -221,7 +221,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 
 /* ---------------------------------------------------------------- the opponent's moves, replayed */
 .decision .replay-move { font-weight: 600; }
-.decision .row { display: flex; justify-content: flex-end; }
+.decision .row { display: flex; gap: 8px; justify-content: flex-end; }
 .effects { position: fixed; inset: 0; pointer-events: none; z-index: 35; }
 .slot { transition: transform 0.25s ease; }
 .slot.spotlight { transform: scale(1.45); z-index: 20; }

@@ -13,7 +13,9 @@ const page = {
   replayPause: readSetting("replayPause", 2000),  // ms between two of the opponent's moves; 0 shows them at once
   replaying: null,    // the move being replayed: {event}, while the opponent's moves are shown one by one
   skip: false,        // the user asked to see the end of the replay now
-  wake: null,         // ends the current pause early
+  paused: false,      // the user paused the replay: it waits at the end of the current pause
+  holding: false,     // the replay is waiting for the user to resume
+  wake: null,         // ends the current wait early
   damage: null,       // Pokémon uid -> damage on the board drawn last, to animate what changed
   refreshAfter: false,
 };
@@ -124,16 +126,32 @@ function askOak(warning) {
 
 // ------------------------------------------------------------------ the opponent's moves, one by one
 
-function pause(ms) {
+// Waits `ms` (Infinity: until woken). Skip and resume wake it.
+function sleep(ms) {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
+    const timer = Number.isFinite(ms) ? setTimeout(resolve, ms) : null;
     page.wake = () => { clearTimeout(timer); resolve(); };
   });
+}
+
+async function pause(ms) {
+  await sleep(ms);
+  while (page.paused && !page.skip) {
+    page.holding = true;
+    await sleep(Infinity);
+    page.holding = false;
+  }
 }
 
 function skipReplay() {
   page.skip = true;
   page.wake?.();
+}
+
+function togglePause() {
+  page.paused = !page.paused;
+  if (!page.paused && page.holding) page.wake?.();
+  renderDecision();
 }
 
 // Draws the board after each move of `view.replay` with a pause between them. The last board is the
@@ -164,6 +182,7 @@ async function replay(view) {
   } finally {
     clearSpotlight();
     page.replaying = null;
+    page.paused = page.holding = false;
     page.wake = null;
   }
 }
@@ -578,9 +597,11 @@ function renderDecision() {
   if (page.replaying) {
     const event = page.replaying.event;
     const who = event.player === view.human ? "You" : playerLabel(event.player);
-    box.replaceChildren(h("h2", {}, `${who} · turn ${view.turn}`),
+    box.replaceChildren(h("h2", {}, `${who} · turn ${view.turn}${page.paused ? " · paused" : ""}`),
       h("p", { class: "prompt replay-move" }, eventText(event)),
-      h("div", { class: "row" }, h("button", { onclick: skipReplay, title: "Show the end of the turn now (Esc)" }, "Skip ▸▸")));
+      h("div", { class: "row" },
+        h("button", { onclick: togglePause, title: "Pause or resume the opponent's moves (Space)" }, page.paused ? "Resume ▶" : "Pause ❚❚"),
+        h("button", { onclick: skipReplay, title: "Show the end of the turn now (Esc)" }, "Skip ▸▸")));
     return;
   }
   if (!current) {
@@ -764,7 +785,10 @@ function setup() {
   });
   document.addEventListener("keydown", (event) => {
     if (event.target.matches("input:not([type=checkbox]), textarea, select") ||event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === "Escape") {
+    if (event.key === " " && page.replaying) {
+      event.preventDefault();
+      togglePause();
+    } else if (event.key === "Escape") {
       if (page.replaying) skipReplay();
       else if (!document.getElementById("modal").hidden) closeModal();
       else if (page.filter) { page.filter = null; render(page.view); }
