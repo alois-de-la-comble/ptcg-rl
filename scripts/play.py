@@ -10,6 +10,7 @@ import argparse
 
 from ptcg_rl.agents import AGENTS, make_agent
 from ptcg_rl.web import Session, serve
+from ptcg_rl.web.images import prefetch
 
 
 def main() -> None:
@@ -25,6 +26,7 @@ def main() -> None:
     make_agent(args.agent)  # fail now on an unknown agent or setting
 
     server = serve(Session.new(args.seed, args.seat, args.agent), args.host, args.port)
+    prefetch()  # the card images missing from data/images/, in the background
     print(f"Playing against {args.agent} on http://{args.host}:{args.port}  (Ctrl+C to stop)")
     try:
         server.serve_forever()

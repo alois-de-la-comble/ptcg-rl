@@ -2,7 +2,7 @@
 
     GET  /api/state?reveal=1     the current view (reveal shows every hidden card)
     GET  /api/cards              card name -> images and type
-    GET  /images/<card id>.jpg   card images downloaded by scripts/fetch_images.py
+    GET  /images/<card id>.jpg   a card's image, downloaded the first time it is asked for (images.py)
     GET  /api/export             seed, history and a unit-test skeleton
     GET  /api/options            the decks, the built-in agents and the published models (with their matchups)
     POST /api/new     {seed?, human?, agent?, deck?, agent_deck?}
@@ -29,7 +29,8 @@ from urllib.parse import parse_qs, urlparse
 from ..agents import AGENTS, TrainedPolicy
 from ..engine import IllegalAction
 from ..rl.hub import Manifest
-from .session import IMAGE_DIR, Session, card_catalogue, deck_names
+from . import images
+from .session import Session, card_catalogue, deck_names
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CONTENT_TYPES = {
@@ -60,6 +61,9 @@ class RequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         url = urlparse(self.path)
         query = parse_qs(url.query)
+        if url.path.startswith("/images/"):  # outside the lock: a download must not hold up the game
+            self._send_image(url.path.removeprefix("/images/"))
+            return
         with self.server.lock:
             if url.path == "/api/state":
                 self._send_json(self.server.session.view(reveal=query.get("reveal") == ["1"]))
@@ -69,8 +73,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json(self.server.session.export())
             elif url.path == "/api/options":
                 self._send_json(options())
-            elif url.path.startswith("/images/"):
-                self._send_file(IMAGE_DIR, url.path.removeprefix("/images/"), cache=True)
             else:
                 self._send_file(STATIC_DIR, url.path.lstrip("/") or "index.html")
 
@@ -124,6 +126,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
+
+    def _send_image(self, name: str) -> None:
+        """A card's image, by `<card id>.jpg`: only ids of data/cards.json are looked up."""
+        path = images.ensure_image(name.removesuffix(".jpg"))
+        if path is None:
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        self._send_file(images.IMAGE_DIR, path.name, cache=True)
 
     def _send_file(self, directory: Path, path: str, cache: bool = False) -> None:
         file = (directory / path).resolve()

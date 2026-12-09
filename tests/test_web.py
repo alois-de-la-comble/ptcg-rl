@@ -1,11 +1,12 @@
 import json
 import threading
+import urllib.error
 import urllib.request
 
 import pytest
 
 from ptcg_rl.engine import Game
-from ptcg_rl.web import Session, serve
+from ptcg_rl.web import Session, card_catalogue, images, serve
 
 
 def play_until_main(session: Session) -> None:
@@ -111,16 +112,42 @@ def test_server_round_trip():
         assert post("/api/new", {"seed": 77, "human": 1})["seed"] == 77
         with urllib.request.urlopen(base + "/api/cards") as response:
             cards = json.load(response)
-        # Every image is in data/images/ (scripts/fetch_images.py), so the page works offline.
+        # Every image is served by this server (images.py), never hotlinked.
         remote = [name for name, card in cards.items() if not card["image"].startswith("/images/")]
-        assert not remote, f"run scripts/fetch_images.py for: {remote}"
-        with urllib.request.urlopen(base + cards["Absol ex"]["image"]) as response:
-            assert response.headers["Content-Type"] == "image/jpeg"
-            assert response.read(3) == b"\xff\xd8\xff"
-        with urllib.request.urlopen(base + "/images/back.jpg") as response:  # face-down cards (style.css)
-            assert response.headers["Content-Type"] == "image/jpeg"
-        with pytest.raises(urllib.error.HTTPError):
-            urllib.request.urlopen(base + "/images/../cards.json")
+        assert not remote
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_card_images_are_downloaded_the_first_time_they_are_asked_for(tmp_path, monkeypatch):
+    downloads = []
+
+    def fake_download(card_id, url):
+        downloads.append(card_id)
+        if card_id == "ex9-84":
+            raise urllib.error.URLError("offline")
+        path = tmp_path / f"{card_id}.jpg"
+        path.write_bytes(b"\xff\xd8\xff fake jpeg")
+        return path
+
+    monkeypatch.setattr(images, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(images, "download", fake_download)
+    server = serve(Session(1, 0, "random"), port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        url = base + card_catalogue()["Absol ex"]["image"]
+        for _ in range(2):
+            with urllib.request.urlopen(url) as response:
+                assert response.headers["Content-Type"] == "image/jpeg"
+                assert response.read(3) == b"\xff\xd8\xff"
+        assert downloads == ["ex16-92"]  # once: the second request finds it in data/images/
+        for path in ("/images/ex9-84.jpg", "/images/unknown.jpg", "/images/../cards.json"):  # offline, not a card
+            with pytest.raises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(base + path)
+            assert error.value.code == 404
+        assert downloads == ["ex16-92", "ex9-84"]
     finally:
         server.shutdown()
         server.server_close()

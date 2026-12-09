@@ -401,21 +401,12 @@ def _slot_view(slot: PokemonSlot | None, position: tuple[int, int], turn: int) -
     }
 
 
-IMAGE_DIR = DATA_DIR / "images"
-
-
-def card_image(card_id: str) -> str | None:
-    """The page's URL of the card's image in data/images/ (see scripts/fetch_images.py), if it was downloaded."""
-    local = sorted(IMAGE_DIR.glob(f"{card_id}.*"))
-    return f"/images/{local[0].name}" if local else None
-
-
 def card_catalogue() -> dict[str, dict]:
-    """Card name -> what the page needs to draw it. Local images first, so the page works offline."""
+    """Card name -> what the page needs to draw it. Images come from this server (images.py)."""
     return {
         name: {
-            "image": card_image(definition.id) or definition.image,
-            "small": card_image(definition.id) or definition.image.replace("_hires.png", ".png"),
+            "image": f"/images/{definition.id}.jpg",
+            "small": f"/images/{definition.id}.jpg",
             "supertype": definition.supertype,
             "type": definition.type,
             "provides": definition.provides,

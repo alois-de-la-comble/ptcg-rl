@@ -5,3 +5,5 @@ __pycache__/
 .idea/
 runs/
 models/
+# Card scans, downloaded by the play server (ptcg_rl/web/images.py): the artwork is not ours to share.
+data/images/

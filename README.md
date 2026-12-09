@@ -4,6 +4,8 @@ Teaching an agent to play the Pokémon TCG with reinforcement learning, starting
 
 **Documentation: [alois-de-la-comble.github.io/ptcg-rl](https://alois-de-la-comble.github.io/ptcg-rl/)** ([docs/index.html](docs/index.html) in the repository). Its home page lists every doc by what you want to do (play, understand the engine or the agents, train, share a model) and searches all of them. New here? Start with the [walkthrough](docs/walkthrough.html): play a game, drive the engine, write an agent, and follow the heuristic agent through one decision.
 
+This is an unofficial fan project for research and teaching. It is not affiliated with, endorsed or sponsored by Nintendo, The Pokémon Company, Game Freak or Creatures. Pokémon and the names of the cards are trademarks of their respective owners. The repository holds none of the card artwork: the play page downloads it on your machine.
+
 ## Installation
 
 With [uv](https://docs.astral.sh/uv/), which installs Python 3.13 and the locked dependencies, PyTorch included:
@@ -101,7 +103,7 @@ Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`, `--agent rand
 - Click an option (or press 1 to 9), or click a highlighted card in your hand and then its target. U undoes your last decision.
 - "Show hidden cards" reveals both hands, the decks and the prizes.
 - "Export" gives the game as JSON (paste it into "Load" to come back) and a unit-test skeleton that replays the position, to turn a rules bug into a test.
-- The card images and the card back are in `data/images/`, so the page works offline. After adding cards to `data/cards.json`, run `uv run python scripts/fetch_images.py` to download theirs (a card without one falls back to pokemontcg.io).
+- The card images are not in the repository. The server downloads each one from pokemontcg.io the first time the page needs it, keeps it in `data/images/` (ignored by git), and fetches the missing ones in the background at start, so after the first game the page works offline. `uv run python scripts/fetch_images.py` downloads them all ahead of time.
 
 ## Tests and fuzzing
 
@@ -141,7 +143,7 @@ ptcg_rl/heuristic_v1/  frozen copy of the first heuristic
 ptcg_rl/heuristic_v2/  frozen copy of the second heuristic, the reference for improvements
 ptcg_rl/arena.py play_game (with an optional per-decision hook), play_match (parallel, reproducible), summarize
 ptcg_rl/rl/      vocab.py, encode.py (observation -> arrays), network.py (policy/value transformer), env.py (batched games, trajectories), policy.py (sampling, PolicyAgent), hub.py (published models: data/models.json, download), rollout.py (GAE, training arrays), ppo.py (the update), workers.py (collection processes), train.py (the loop), clone.py (warm start: greedy's games, behaviour cloning), board.py (TensorBoard curves)
-ptcg_rl/web/     play against an agent: session.py (game, undo, export), server.py (JSON API), static/ (page)
+ptcg_rl/web/     play against an agent: session.py (game, undo, export), server.py (JSON API), images.py (card images, downloaded on demand), static/ (page)
 tests/           one or more tests per card and per rule, plus agents, matches and the web session
 scripts/play.py  web interface to play against an agent
 scripts/simulate.py  match between two agents (specs like greedy:plan_depth=0), with statistics
