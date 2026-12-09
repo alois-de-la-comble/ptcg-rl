@@ -230,3 +230,21 @@ def test_the_replay_follows_the_cards_an_effect_picks_until_it_is_done():
                     assert len(selection["cards"]) <= 1
                 runs += selection["done"] and len(selection["cards"]) > 1
     assert runs, "no effect picked several cards"
+
+
+def test_each_board_lists_the_pokemon_knocked_out_so_far():
+    def uids(board):
+        return {slot["uid"] for side in board["players"] for slot in [side["active"], *side["bench"]] if slot}
+
+    session = Session(0, 0, "greedy:reply=1")
+    seen = 0
+    while not session.game.done:
+        before = session.view()
+        decision = session.game.pending
+        session.play(decision.find(kind="end_turn") if decision.has(kind="end_turn") else 0)
+        for board in [frame["board"] for frame in session.replay_view()]:
+            for uid in set(board["knocked_out"]) - set(before["knocked_out"]):
+                assert uid in uids(before) and uid not in uids(board)
+                seen += 1
+            before = board
+    assert seen and session.view()["knocked_out"] == session.game.knocked_out

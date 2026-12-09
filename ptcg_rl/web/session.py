@@ -102,7 +102,7 @@ class Session:
             raise ValueError("it is not your decision")
         self.replay = []
         self.warning = self._judge(decision, index)
-        event = self._event(decision, index, None) if self.game.phase == "play" else None
+        event = self._event(decision, index) if self.game.phase == "play" else None
         self._answer(index)
         picked = self._picked(decision, index)
         if event is not None:  # the board after the human's own move comes first
@@ -187,25 +187,19 @@ class Session:
         """Answer the agent's decisions until the human has to decide or the game is over.
 
         Each move after the setup leaves a Frame in `replay`."""
-        played: tuple[int, int] | None = None  # the Pokémon the agent last put into play, whose Poké-Power may follow
         while not self.game.done and self.game.pending.player != self.human:
             decision = self.game.pending
             index = self.agent.choose(observe(self.game, decision.player))
-            event = self._event(decision, index, played) if self.game.phase == "play" else None
+            event = self._event(decision, index) if self.game.phase == "play" else None
             self._answer(index)
             picked = self._picked(decision, index)
-            option = decision.options[index]
-            if option.kind == "play_basic":
-                played = (decision.player, len(self.game.players[decision.player].bench))
-            elif option.kind == "evolve":
-                played = option.target
             if event is not None:
                 event["selection"] = picked
                 self.replay.append(Frame(event, self._board_view(reveal=False), self._board_view(reveal=True)))
         if not self.game.done:
             self.checkpoints.append(Checkpoint(len(self.game.history), len(self.trail), copy.deepcopy(self.agent)))
 
-    def _event(self, decision: Decision, index: int, played: tuple[int, int] | None) -> dict:
+    def _event(self, decision: Decision, index: int) -> dict:
         """What the page says about one move. `highlight` marks the agent's moves it shows big:
         an attack and a Poké-Power next to the Pokémon (`actor`), a Supporter as its card."""
         option = decision.options[index]
@@ -226,8 +220,8 @@ class Session:
             _, attack = option.value
             event.update(highlight="attack", title=attack.name, actor=(decision.player, 0))
         elif option.kind == "use" and decision.kind == "use_power":
-            slot = self._slot_at(played)
-            event.update(highlight="power", title=decision.source, actor=played if slot else None, card=slot.name if slot else None)
+            slot = self._slot_at(decision.actor)
+            event.update(highlight="power", title=decision.source, actor=decision.actor if slot else None, card=slot.name if slot else None)
         elif option.kind == "play_trainer" and card_db()[option.card].is_supporter:
             event.update(highlight="supporter", title=option.card)
         return event
@@ -286,6 +280,7 @@ class Session:
             "limbo": [card.name for card in game.limbo],
             "bench_limit": game.bench_limit(),
             "players": [self._side_view(player, reveal) for player in game.players],
+            "knocked_out": list(game.knocked_out),  # uids, see Game.knocked_out
             "log_length": len(game.log),
             "trail_length": len(self.trail),
         }

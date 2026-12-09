@@ -109,6 +109,8 @@ class Game:
         self.auto_resolve = auto_resolve
         self.keep_log = keep_log
         self.log: list[str] = []
+        # Uids of the Basic cards of the Pokémon Knocked Out, in order: for display, kept with the log.
+        self.knocked_out: list[int] = []
         self.max_turns = max_turns
         self.history: list[int] = []
         self.pending: Decision | None = None
@@ -277,11 +279,11 @@ class Game:
 
     # ------------------------------------------------------------------ choices (generators: use with `yield from`)
 
-    def ask(self, player: int, kind: str, options: list[Option], prompt: str = "", *, source: str | None = None, subject=None):
+    def ask(self, player: int, kind: str, options: list[Option], prompt: str = "", *, source: str | None = None, subject=None, actor=None):
         """Yield a Decision and return the chosen Option."""
         if not options:
             raise RuntimeError(f"decision {kind} without options")
-        choice = yield Decision(player, kind, prompt, tuple(options), source, subject)
+        choice = yield Decision(player, kind, prompt, tuple(options), source, subject, actor)
         return choice
 
     def choose_card(
@@ -313,10 +315,10 @@ class Game:
         choice = yield from self.ask(player, "choose_count", options, prompt, source=source)
         return choice.value
 
-    def ask_use_power(self, player: int, power_name: str):
-        """Ask whether to use an optional Poké-Power. Returns True to use it."""
+    def ask_use_power(self, player: int, power_name: str, slot: PokemonSlot):
+        """Ask whether to use the optional Poké-Power of `slot`. Returns True to use it."""
         options = [Option("use", f"Use {power_name}"), Option("skip", f"Don't use {power_name}")]
-        choice = yield from self.ask(player, "use_power", options, f"Use {power_name}?", source=power_name)
+        choice = yield from self.ask(player, "use_power", options, f"Use {power_name}?", source=power_name, actor=self.position(slot))
         return choice.kind == "use"
 
     def search_deck(self, player: PlayerState, matches: Callable[[Card], bool], up_to: int, prompt: str, *, source: str | None = None):
@@ -661,6 +663,8 @@ class Game:
             taker = self.players[1 - slot.owner]
             prize_count = min(slot.definition.prize_value, len(taker.prizes))
             self.log_message(f"  {slot.name} (P{slot.owner}) is Knocked Out; P{taker.index} takes {prize_count} prize(s)")
+            if self.keep_log:
+                self.knocked_out.append(slot.stack[0].uid)
             self.discard_slot(slot)
             for _ in range(prize_count):
                 prize = taker.prizes.pop()

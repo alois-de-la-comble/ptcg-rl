@@ -30,6 +30,9 @@ class Decision:
     # The Pokémon the question is about, (owner, position), when the options alone don't say it: the
     # Pokémon Cursed Eyes takes counters from, the one losing an Energy card.
     subject: tuple[int, int] | None = None
+    # The Pokémon whose Poké-Power asks, (owner, position). Only for display: the observation leaves it
+    # out, so agents and trained networks see the same questions as before.
+    actor: tuple[int, int] | None = None
 
     def find(self, kind: str | None = None, card: str | None = None, target=None, label: str | None = None) -> int:
         """Index of the single option matching every given filter. Convenient for tests and scripts."""

@@ -318,3 +318,29 @@ def test_mew_ex_versatile_copies_opponent_attack_without_body_discount():
     prizes(no_discount, 1, 5)
     start(no_discount)
     assert not no_discount.pending.has(kind="attack", label="Special Circuit (from Rayquaza ex δ)")
+
+
+def test_a_poke_power_question_names_its_pokemon_but_the_observation_does_not():
+    from ptcg_rl.engine import observe
+
+    game = new_game()
+    active(game, 0, "Eevee")
+    bench(game, 0, "Eevee")
+    active(game, 1, "Eevee")
+    hand(game, 0, "Jolteon ex")
+    start(game)
+    act(game, kind="evolve", card="Jolteon ex", target=(0, 1))
+    assert game.pending.kind == "use_power" and game.pending.actor == (0, 1)
+    assert "actor" not in observe(game, 0)["decision"]
+
+
+def test_knock_outs_are_listed_by_uid():
+    game = new_game()
+    active(game, 0, "Eevee")
+    eevee = active(game, 1, "Eevee", damage=40)
+    bench(game, 1, "Mew ex")
+    hand(game, 0, "Jolteon ex")
+    start(game)
+    act(game, kind="evolve", card="Jolteon ex")
+    act(game, kind="use")
+    assert game.knocked_out == [eevee.stack[0].uid]

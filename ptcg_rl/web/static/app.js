@@ -303,17 +303,15 @@ function pokemonOnScreen() {
   const shown = new Map();
   for (const element of document.querySelectorAll(".slot[data-uid]")) {
     const card = element.querySelector(".card");
-    shown.set(Number(element.dataset.uid), { name: card.dataset.name, rect: card.getBoundingClientRect(), owner: Number(element.dataset.position.split(",")[0]) });
+    shown.set(Number(element.dataset.uid), { name: card.dataset.name, rect: card.getBoundingClientRect() });
   }
   return shown;
 }
 
-function animateKnockOuts(before, after, shown, newLines) {
-  for (const uid of before.keys()) {
-    const pokemon = shown.get(uid);
-    if (after.has(uid) || !pokemon) continue;
-    const message = `${pokemon.name} (P${pokemon.owner}) is Knocked Out`;
-    if (newLines.some((line) => line.includes(message))) knockOut(pokemon);
+// The Pokémon Knocked Out since the board drawn last (the game lists them by uid), where they stood.
+function animateKnockOuts(shown, knockedOutBefore, knockedOut) {
+  for (const uid of knockedOut) {
+    if (!knockedOutBefore.has(uid) && shown.has(uid)) knockOut(shown.get(uid));
   }
 }
 
@@ -513,7 +511,7 @@ function highlightOption(option, on) {
 
 function render(view, { animate = false } = {}) {
   const shown = animate && page.damage ? pokemonOnScreen() : null;
-  const linesBefore = page.view ? page.view.log.length : 0;
+  const knockedOutBefore = new Set(page.view?.knocked_out || []);
   page.view = view;
   renderStatus();
   renderBoard();
@@ -522,7 +520,7 @@ function render(view, { animate = false } = {}) {
   const damage = damageByPokemon(view);
   if (shown) {
     animateDamage(page.damage, damage);
-    animateKnockOuts(page.damage, damage, shown, view.log.slice(linesBefore));
+    animateKnockOuts(shown, knockedOutBefore, view.knocked_out || []);
   }
   page.damage = damage;
   document.getElementById("undo").disabled = !view.can_undo;

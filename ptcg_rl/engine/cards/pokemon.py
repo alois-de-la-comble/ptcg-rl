@@ -165,7 +165,7 @@ def cursed_eyes(game, player, slot):
 
 @on_bench_from_hand("Jolteon ★")
 def yellow_ray(game, player, slot):
-    if not (yield from game.ask_use_power(player.index, "Yellow Ray")):
+    if not (yield from game.ask_use_power(player.index, "Yellow Ray", slot)):
         return
     for each_player in game.players:
         if each_player.active is not None:
@@ -175,7 +175,7 @@ def yellow_ray(game, player, slot):
 
 @on_evolve_from_hand("Jolteon ex")
 def evolutionary_thunder(game, player, slot):
-    if not (yield from game.ask_use_power(player.index, "Evolutionary Thunder")):
+    if not (yield from game.ask_use_power(player.index, "Evolutionary Thunder", slot)):
         return
     for pokemon in game.opponent(player).in_play():
         pokemon.damage += 10
@@ -206,7 +206,7 @@ def devo_flash(game, player, slot):
 
 @on_evolve_from_hand("Vaporeon ex")
 def evolutionary_swirl(game, player, slot):
-    if not (yield from game.ask_use_power(player.index, "Evolutionary Swirl")):
+    if not (yield from game.ask_use_power(player.index, "Evolutionary Swirl", slot)):
         return
     opponent = game.opponent(player)
     opponent.deck.extend(opponent.hand)
