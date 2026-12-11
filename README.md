@@ -1,157 +1,98 @@
-# ptcg-rl
+<div align="center">
 
-Teaching an agent to play the Pokémon TCG with reinforcement learning, starting with the Destiny mirror (Tom Roos, Worlds 2007). The plan is in [PLAN.md](PLAN.md), the rulings applied in [docs/rulings.md](docs/rulings.md).
+# Teaching an AI to play Pokémon TCG
 
-**Documentation: [alois-de-la-comble.github.io/ptcg-rl](https://alois-de-la-comble.github.io/ptcg-rl/)** ([docs/index.html](docs/index.html) in the repository). Its home page lists every doc by what you want to do (play, understand the engine or the agents, train, share a model) and searches all of them. New here? Start with the [walkthrough](docs/walkthrough.html): play a game, drive the engine, write an agent, and follow the heuristic agent through one decision.
+**Play the Pokémon Trading Card Game in your browser against an AI that learns by playing,<br>and help it find the decks nobody has thought of yet.**
 
-This is an unofficial fan project for research and teaching. It is not affiliated with, endorsed or sponsored by Nintendo, The Pokémon Company, Game Freak or Creatures. Pokémon and the names of the cards are trademarks of their respective owners. The repository holds none of the card artwork: the play page downloads it on your machine.
+<a href="https://alois-de-la-comble.github.io/ptcg-rl/"><img alt="Read the docs" src="https://img.shields.io/badge/Read_the_docs-%E2%86%92-ffcb05?style=for-the-badge&labelColor=3c5aa6&logo=bookstack&logoColor=white" height="40"></a>
 
-## Installation
+[Walkthrough](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.html) · [How the AI learns](https://alois-de-la-comble.github.io/ptcg-rl/ppo.html) · [Model zoo](#model-zoo) · [What's next](#whats-next) · [Contribute](#contributing)
 
-With [uv](https://docs.astral.sh/uv/), which installs Python 3.13 and the locked dependencies, PyTorch included:
+</div>
+
+![A game of the Destiny mirror in the browser: the board on the left, your choices on the right](docs/images/play.jpg)
+
+## Why this project
+
+**For players**, play anytime against a challenging opponent, discover new ways of playing with your robotic opponent.
+
+**For builders**, it is a real problem to learn on. Pokémon TCG has hidden information, luck, long-term planning and hundreds of card effects. Building an AI for it touches machine learning (reinforcement learning, neural networks, search) and software engineering (rules engine, web app, training pipeline). There is a lot left to do, from [new decks to new formats](#whats-next), so don't hesitate to contribute or to propose a direction of your own :D
+
+**The end goal** is to discover new decks, and a new way to improve as a Pokémon TCG player: an AI that finds the strong lines and the strong lists, then explains them to you while you play.
+
+## Features
+
+- 🎮 **An immersive interface, quick to play.** The real card images on a full board, the opponent's moves replayed one by one (pause with Space, skip with Esc). You can play a lot of games in very little time.
+- 🧓 **Professor Oak's advice.** When you play against a trained model, it judges each of your moves. If it thinks a move is a mistake, Professor Oak steps in, tells you what the model would have played, and lets you take your move back. You can take back as many moves as you like, so you can replay a turn until you understand it.
+- 🧪 **A playground for machine learning ideas.** A faithful simulator of the 2007 rules, tested card by card, where every player (a random one, a hand-written heuristic, a neural network, you) plays through the same interface and sees only what a player at the table sees. Plug in a new network, a new reward or a new training method, and measure it against the others in a match.
+- 🤖 **Trained models, ready to play.** Pick a model from the [zoo](#model-zoo) in the Opponent menu: it downloads the first time you use it. Trained a better one? [Publishing it](docs/publishing-models.md) takes three commands, and puts your name next to it.
+
+## Play in three commands
+
+You need [uv](https://docs.astral.sh/uv/), which installs Python and everything else:
 
 ```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh     # if uv is missing
 git clone https://github.com/alois-de-la-comble/ptcg-rl.git && cd ptcg-rl
 uv sync
-uv run pytest -q
-```
-
-To train the agent on a Linux machine with an NVIDIA GPU, follow [docs/training-on-ubuntu.md](docs/training-on-ubuntu.md).
-
-## Usage
-
-```python
-import random
-from ptcg_rl.engine import Game, observe
-
-game = Game(seed=42)                        # Destiny mirror by default
-while not game.done:
-    decision = game.pending                 # Decision: player, kind, prompt, options
-    view = observe(game, decision.player)   # what that player sees
-    game.step(random.randrange(len(decision.options)))
-print(game.winner, game.end_reason)
-print("\n".join(game.log))
-```
-
-The engine always waits on a decision (`game.pending`), and an agent answers with the index of an option. Decisions with only one option are resolved automatically.
-
-### Agents and matches
-
-An agent (`ptcg_rl.agents.Agent`) only receives `observe(game, player)`, where `observation["decision"]["options"]` describes each option (`kind`, `label`, `card`, `target`, plus `attack`, `count` or `zone` when they apply), and `source` and `subject` say which card effect asks and about which Pokémon. It returns an index.
-
-The observation also holds what a careful player knows without seeing it:
-- the opponent's flags for their last turn;
-- the cards they were seen to put in their hand (`known_hand`);
-- the cards each side has that the viewer cannot locate (`unseen_cards`, `{name: count}`);
-- your prizes once you have searched your deck (`prize_cards`).
-
-The heuristic agent built on it is designed in [docs/heuristic.md](docs/heuristic.md). `ptcg_rl.arena` plays games between two agents A and B, who swap seats every other game.
-
-```python
-from ptcg_rl.agents import RandomAgent
-from ptcg_rl.arena import play_game, play_match, summarize
-
-game = play_game([RandomAgent(), RandomAgent()], seed=42)
-records = play_match(["random", "random"], games=1000, workers=8)
-print(summarize(records, ["random", "random"]))
-```
-
-```bash
-uv run python scripts/simulate.py --games 10000 --workers 8
-```
-
-```bash
-uv run python scripts/simulate.py --show 42
-```
-
-### Reinforcement learning
-
-`ptcg_rl/rl/` turns observations into tensors (`encode`), scores options with a small transformer (`PolicyValueNet`), and plays many games at once against itself, a snapshot or an agent (`GameBatch`). See [docs/rl-memo.md](docs/rl-memo.md), section 6. A trained checkpoint is an agent like the others: `policy:checkpoint=path`.
-
-```bash
-uv run python scripts/clone.py record --data runs/greedy-games --games 10000   # warm start: greedy's games
-uv run python scripts/clone.py fit --data runs/greedy-games --run runs/clone   # a network that plays like greedy
-uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt     # PPO from it; GPU update if there is one
-uv run python scripts/train.py --run runs/warm --resume         # continue a run
-uv run python scripts/bench_rl.py --games 300 --batch 128      # self-play collection throughput
-```
-
-A run writes `metrics.jsonl` (one line per iteration), `evaluations.jsonl` (win rates on fixed seeds), TensorBoard curves (`uv run tensorboard --logdir runs`) and checkpoints to its directory; `runs/` is not committed. Training runs best on a Linux machine with an NVIDIA GPU: the step-by-step guide is [docs/training-on-ubuntu.md](docs/training-on-ubuntu.md), the measurements are in [docs/rl-memo.md](docs/rl-memo.md), sections 8 and 9.
-
-### Sharing trained models
-
-Trained a model? Share it: upload it to your Hugging Face model repo, then open a pull request that adds it to `data/models.json`, and everyone can pick it in the browser, credited to you. The step-by-step guide is [docs/publishing-models.md](docs/publishing-models.md).
-
-```bash
-hf auth login                                                  # once, with a write token
-uv run python scripts/export_model.py runs/<run>/latest.pt --id <your-name>-destiny-mirror-v1 \
-    --plays destiny:destiny --notes "how it was trained, its win rate against greedy" \
-    --upload --repo <your Hub user name>/ptcg-rl-models
-```
-
-`data/models.json` lists each model with the matchups it plays (`deck:against`), its Hub repo, the commit and the fingerprints of its files. A shared model is an agent, `policy:model=<id>`, downloaded the first time it is used.
-
-### Playing in the browser
-
-```bash
 uv run python scripts/play.py
 ```
 
-Then open http://127.0.0.1:8000 (`--seed`, `--seat 0|1`, `--port`, `--agent random|greedy|policy:checkpoint=path|policy:model=id`). You play one seat, the agent the other.
-- Pick your deck, the opponent's deck and the opponent for the next game: the built-in agents play any deck, a published model only the matchups `data/models.json` lists for it.
-- Click an option (or press 1 to 9), or click a highlighted card in your hand and then its target. U undoes your last decision.
-- "Show hidden cards" reveals both hands, the decks and the prizes.
-- "Export" gives the game as JSON (paste it into "Load" to come back) and a unit-test skeleton that replays the position, to turn a rules bug into a test.
-- The card images are not in the repository. The server downloads each one (from pokemontcg.io, and the card back from the official TCG site) the first time the page needs it, keeps it in `data/images/` (ignored by git), and fetches the missing ones in the background at start, so after the first game the page works offline. `uv run python scripts/fetch_images.py` downloads them all ahead of time.
+Then open http://127.0.0.1:8000 in your browser. The card images download during your first game; after that, the page works offline.
 
-## Tests and fuzzing
+## Model zoo
 
-```bash
-uv run pytest
-```
+A model is taught to play a set of **matchups**, a matchup being one deck against another. It only plays the matchups it was trained on, and the browser offers it only for those. Today there is one matchup: the **Destiny mirror**, [Tom Roos's Destiny deck](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI) from the 2007 World Championships against itself, the same 60 cards on both sides.
 
-```bash
-uv run python scripts/fuzz.py --games 100000 --workers 8
-```
+The models below are the ones listed in [`data/models.json`](data/models.json):
 
-```bash
-uv run python scripts/fuzz.py --seed 123
-```
+<!-- model-zoo:start -->
+| Model | Author | Matchups (deck vs. opponent) | Notes |
+|---|---|---|---|
+| [`alois-destiny-mirror-v1`](https://huggingface.co/aloisDeLaComble/ptcg-rl-models/tree/8ca3c1ac0d142f56dab262d6987be354b2892229/alois-destiny-mirror-v1) | [aloisDeLaComble](https://huggingface.co/aloisDeLaComble) | Destiny vs. Destiny | First try: PPO 5,450 iterations from the greedy clone with 2 reduce LR on plateau manually; 83% against greedy over 2,000 games |
+<!-- model-zoo:end -->
 
-```bash
-uv run python scripts/bench.py --games 2000            # single-process throughput: training loop and fuzz loop
-uv run python scripts/bench.py --mode training --profile
-```
+These opponents need no download and play every deck: `random`, which picks a legal move at random, and `greedy`, the **heuristic**, a player written by hand with a Pokémon TCG player. The first bar for a trained model is to beat `greedy` more than 60 % of the time: `alois-destiny-mirror-v1` beats it 83 % of the time.
 
-## Layout
+## What's next
 
-```
-ptcg_rl/engine/
-  carddb.py      card definitions (data/cards.json) and deck lists
-  state.py       Card, PokemonSlot (Pokémon in play), PlayerState (zones)
-  decisions.py   Decision / Option
-  energy.py      energy provided and payment of costs
-  game.py        setup, turn, attack, damage, KO, Checkup, victory
-  registry.py    registry of card effects
-  cards/         effects: pokemon.py (attacks, Poké-Powers), trainers.py
-  observe.py     a player's view (hides hidden information)
-  invariants.py  consistency checks (60 cards, Bench, damage…)
-ptcg_rl/agents/  Agent interface, RandomAgent, GreedyAgent (best end of turn after each option, with a one-action turn plan), GreedyAgentV1 and GreedyAgentV2 (frozen references), registry by name
-ptcg_rl/heuristic/  position model from an observation, attack estimates, evaluation Φ, forward model, turn planner (docs/heuristic.md)
-ptcg_rl/heuristic_v1/  frozen copy of the first heuristic
-ptcg_rl/heuristic_v2/  frozen copy of the second heuristic, the reference for improvements
-ptcg_rl/arena.py play_game (with an optional per-decision hook), play_match (parallel, reproducible), summarize
-ptcg_rl/rl/      vocab.py, encode.py (observation -> arrays), network.py (policy/value transformer), env.py (batched games, trajectories), policy.py (sampling, PolicyAgent), hub.py (published models: data/models.json, download), rollout.py (GAE, training arrays), ppo.py (the update), workers.py (collection processes), train.py (the loop), clone.py (warm start: greedy's games, behaviour cloning), board.py (TensorBoard curves)
-ptcg_rl/web/     play against an agent: session.py (game, undo, export), server.py (JSON API), images.py (card images, downloaded on demand), static/ (page)
-tests/           one or more tests per card and per rule, plus agents, matches and the web session
-scripts/play.py  web interface to play against an agent
-scripts/simulate.py  match between two agents (specs like greedy:plan_depth=0), with statistics
-scripts/sweep_mirror.py  greedy variants against a frozen greedy (greedy_v2, or OPPONENT=greedy_v1) on the same seeds
-scripts/fuzz.py  random games in parallel
-scripts/bench.py single-process throughput (games/s, decisions/s), optional cProfile
-scripts/bench_rl.py  self-play collection throughput with the network
-scripts/train.py PPO training (docs/ppo.html)
-scripts/clone.py warm start: record greedy's games, then clone greedy (docs/ppo.html, section 9)
-scripts/export_model.py  publish a checkpoint to the Hugging Face Hub and list it in data/models.json
-```
+### Objective 1: find a secret deck for the 2007 format
+
+1. **Implement the decks of [Worlds 2007](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters)**, one by one: the cards and their tests, then the heuristic for the new deck. Then train one model on all the matchups at once, and check that it stays as strong on each as a model trained on that matchup alone.
+2. **Implement decks built around promising cards** that were legal in 2007 but absent from the Worlds 2007 lists: the raw material for a secret deck.
+3. **Set up a learning algorithm for deck building.** Genetic algorithms? Something else? A review of the literature is part of the work.
+
+### Objective 2: support more formats
+
+1. **Separate the rules and the decks by format.** Today the engine follows the 2007 rules; each format should bring its own rules and card pool.
+2. **Implement matchups of specific formats**, so that players of other eras get a training partner too.
+
+### Objective 3: improve what exists
+
+- **Machine learning research.** Give the network the numbers a player computes at a glance, compare agents fairly by replaying each deal with the seats swapped, try tree search. The [RL memo](docs/rl-memo.md) lists the measurements so far and the open ideas.
+- **User experience.** Make the interface more helpful without making it more complex.
+- **Engineering.** Refactor the code, make the engine and the training faster.
+- **Documentation.** Help people learn better: if something was hard to understand, it is a bug too.
+
+## Contributing
+
+This project grows with the people who play it and the people who build it, and every kind of help counts:
+
+- **Play, and report what feels wrong.** A rules bug is one click away from a test: use Export in the browser and attach the file to an issue.
+- **Pick up a piece of the roadmap** above: a deck from Worlds 2007, a format, an ML idea, a UX fix.
+- **Train and share a model**, and see it in the zoo.
+- **Propose a new direction.** The roadmap is not closed: open an issue with your idea.
+
+Open an issue to discuss, or a pull request directly. The [docs](https://alois-de-la-comble.github.io/ptcg-rl/) explain how the engine, the agents and the training work, and `uv run pytest` runs the tests before you send code.
+
+## Acknowledgments
+
+- [**PTCG Legends**](https://www.ptcglegends.com) for the decklists of past tournaments, Worlds 2007 included, and its rules by era. This website also sparked back the passion of retro for me, allowing me to access to a lot of decks I didn't know of !
+- [**Pokémon TCG API**](https://pokemontcg.io) for the card data and the card images.
+- [**PokéGym**](https://compendium.pokegym.net) for its compendium of rulings, which the engine follows (see [rulings](docs/rulings.md)). I spent so much time on this in the last years !
+- [**Hugging Face**](https://huggingface.co) for hosting the shared models.
+- **Tom Roos**, whose Destiny deck is the first matchup the AI learned.
+- [PyTorch](https://pytorch.org) and [uv](https://docs.astral.sh/uv/), on which everything runs.
+
+---
+
+<sub>This is an unofficial fan project for research and teaching. It is not affiliated with, endorsed or sponsored by Nintendo, The Pokémon Company, Game Freak or Creatures. Pokémon and the names of the cards are trademarks of their respective owners. The repository holds none of the card artwork: the play page downloads it on your machine.</sub>
