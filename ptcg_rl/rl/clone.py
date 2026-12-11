@@ -194,6 +194,7 @@ def clone(config: CloneConfig) -> dict:
     with open(run / "clone.jsonl", "a") as log:
         for epoch in range(1, config.epochs + 1):
             began = time.perf_counter()
+            rate = optimizer.param_groups[0]["lr"]  # the cosine schedule's rate as the epoch starts
             net.train()
             totals = {"loss": 0.0, "accuracy": 0.0}
             order = rng.permutation(train_index)
@@ -216,6 +217,7 @@ def clone(config: CloneConfig) -> dict:
                 "train_policy_loss": round(totals["loss"] / steps_per_epoch, 4),
                 "train_accuracy": round(totals["accuracy"] / steps_per_epoch, 4),
                 **validate(net, dataset.data, validation_index, device, config.minibatch * 4),
+                "learning_rate": rate,
                 "seconds": round(time.perf_counter() - began, 1),
             }
             log.write(json.dumps(metrics) + "\n")

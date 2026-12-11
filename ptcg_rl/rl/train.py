@@ -175,6 +175,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                 # Weighted by the steps of each worker: with a shared count, they record different numbers.
                 "policy_lag": sum(lag * len(r) for r, _, lag in results if r is not None) / len(rollout),
                 "anchor_weight": round(anchor_weight, 4),
+                "learning_rate": optimizer.param_groups[0]["lr"],
                 **_game_stats(summaries),
                 **{name: round(value, 5) for name, value in stats.items()},
             }

@@ -167,10 +167,10 @@ The charts come in groups:
 | Group | What is in it |
 |---|---|
 | `eval` | Win rate against each evaluation opponent, every 50 iterations: the curve that counts |
-| `ppo` | The update: `approx_kl`, `clip_fraction`, `explained_variance`, `entropy`, the losses, and `anchor_kl` and `anchor_weight` while the anchor is on, `skipped_steps` (see Troubleshooting) |
+| `ppo` | The update: `approx_kl`, `clip_fraction`, `explained_variance`, `entropy`, the losses, and `anchor_kl` and `anchor_weight` while the anchor is on, `skipped_steps` (see Troubleshooting), `learning_rate` (constant: `--learning-rate`, also after a resume) |
 | `games` | Training games: win rate per opponent, turns, deck-out and draw shares, policy lag |
 | `speed` | Seconds to collect and to update, decisions per second |
-| `clone` | The cloning run: loss and agreement per epoch, on training and held-out games |
+| `clone` | The cloning run: loss and agreement per epoch, on training and held-out games, and the `learning_rate` at the start of each epoch (it decays to 0 along a cosine) |
 
 Type a pattern in "Filter tags" to see a few charts together, for example `eval|kl|explained`. A resumed run continues its curves from the checkpoint. The same numbers are in `metrics.jsonl` and `evaluations.jsonl`, for analysis.
 
