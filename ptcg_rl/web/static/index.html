@@ -8,19 +8,12 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="title">
-      <strong id="matchup">Destiny mirror</strong>
-      <span id="status" class="status"></span>
-    </div>
+    <span id="status" class="status"></span>
     <div class="controls">
-      <label class="field" title="Your deck, for the next game">You <select id="deck-input"></select></label>
+      <label class="field" title="Your deck, for the next game"><span id="seat-label">You are P0</span> <select id="deck-input"></select></label>
       <label class="field" title="The opponent's deck, for the next game">vs <select id="agent-deck-input"></select></label>
       <label class="field" title="Who plays the opponent's deck: a built-in agent, or a published model that plays this matchup">Opponent
         <select id="agent-input"></select>
-      </label>
-      <label class="field">Seed <input id="seed-input" type="number" min="0" placeholder="random"></label>
-      <label class="field">Seat
-        <select id="seat-input"><option value="0">P0</option><option value="1">P1</option></select>
       </label>
       <button id="new-game">New game</button>
       <button id="undo" title="Undo your last decision (U)">Undo</button>
@@ -32,8 +25,16 @@
         </select>
       </label>
       <label class="toggle" title="Show both hands, the decks and the prizes"><input id="reveal" type="checkbox"> Show hidden cards</label>
-      <button id="export">Export</button>
-      <button id="load">Load</button>
+      <div class="menu">
+        <button id="advanced" class="icon" title="Advanced options" aria-label="Advanced options" aria-haspopup="true" aria-expanded="false">⚙</button>
+        <div id="advanced-menu" class="menu-box" hidden>
+          <label class="field" title="Your seat in the next game">Seat
+            <select id="seat-input"><option value="0">P0</option><option value="1">P1</option></select>
+          </label>
+          <button id="export" title="Copy this game: its seed and every decision">Export</button>
+          <button id="load" title="Replay a game from Export">Load</button>
+        </div>
+      </div>
     </div>
   </header>
 

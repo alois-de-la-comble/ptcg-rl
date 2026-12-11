@@ -536,14 +536,10 @@ function render(view, { animate = false } = {}) {
 
 function renderStatus() {
   const view = page.view;
-  const parts = [`seed <b>${view.seed}</b>`];
-  if (view.phase === "setup") parts.push("<b>setup</b>");
-  else if (view.phase === "over") parts.push(`<b>game over</b> after ${view.turn} turns`);
-  else parts.push(`turn <b>${view.turn}</b> · <b>${playerLabel(view.current)}</b>`);
-  parts.push(`you are P${view.human}`);
-  document.getElementById("status").innerHTML = parts.join(" · ");
+  const status = view.phase === "setup" ? "<b>setup</b>" : view.phase === "over" ? `<b>game over</b> after ${view.turn} turns` : "";
+  document.getElementById("status").innerHTML = status;
   const [deck, agentDeck] = [view.deck || "destiny", view.agent_deck || "destiny"];  // an older server sends neither
-  document.getElementById("matchup").textContent = deck === agentDeck ? `${deckLabel(deck)} mirror` : `${deckLabel(deck)} vs ${deckLabel(agentDeck)}`;
+  document.title = deck === agentDeck ? `${deckLabel(deck)} mirror` : `${deckLabel(deck)} vs ${deckLabel(agentDeck)}`;
 }
 
 function renderBoard() {
@@ -790,12 +786,11 @@ function showLoad() {
 }
 
 function newGame() {
-  const seed = document.getElementById("seed-input").value;
   const human = Number(document.getElementById("seat-input").value);
   const agent = document.getElementById("agent-input").value || page.view?.agent || "random";
   if (agent.startsWith("policy:model=")) toast("Loading the model (downloaded the first time)…");
   act("/api/new", {
-    seed: seed === "" ? null : Number(seed), human, agent,
+    human, agent,
     deck: document.getElementById("deck-input").value, agent_deck: document.getElementById("agent-deck-input").value,
   });
 }
@@ -838,8 +833,39 @@ function fillOpponents(keep) {
     choices.push({ value: keep, label: keep });
   }
   const select = document.getElementById("agent-input");
-  select.replaceChildren(...choices.map((choice) => h("option", { value: choice.value, title: choice.title || null }, choice.label)));
+  select.replaceChildren(...choices.map((choice) => h("option", { value: choice.value, title: choice.title || null, "data-label": choice.label }, choice.label)));
   select.value = choices.some((choice) => choice.value === keep) ? keep : choices[0].value;
+  shortenOpponent(true);
+}
+
+// The opponent select shows at most OPPONENT_CHARS characters of its choice while closed, and the
+// full names while open. A select is as wide as its longest option, so every option is cut while
+// closed; while open, the select keeps that width and only its list shows the full names.
+const OPPONENT_CHARS = 10;
+
+function shortenOpponent(short) {
+  const select = document.getElementById("agent-input");
+  select.style.width = short ? "" : `${select.offsetWidth}px`;
+  for (const option of select.options) {
+    const label = option.dataset.label || option.textContent;
+    option.textContent = short && label.length > OPPONENT_CHARS ? `${label.slice(0, OPPONENT_CHARS)}…` : label;
+  }
+  select.title = select.selectedOptions[0]?.dataset.label || "";
+}
+
+// The seat of the next game, written on the label of your deck.
+function showSeat() {
+  document.getElementById("seat-label").textContent = `You are P${document.getElementById("seat-input").value}`;
+}
+
+function setupAdvancedMenu() {
+  const button = document.getElementById("advanced");
+  const menu = document.getElementById("advanced-menu");
+  const open = (show) => { menu.hidden = !show; button.setAttribute("aria-expanded", String(show)); };
+  button.addEventListener("click", () => open(menu.hidden));
+  document.addEventListener("click", (event) => { if (!event.target.closest(".menu")) open(false); });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") open(false); });
+  for (const id of ["export", "load"]) document.getElementById(id).addEventListener("click", () => open(false));
 }
 
 // The controls of the next game, set to the current one.
@@ -847,6 +873,7 @@ function syncControls() {
   const view = page.view;
   if (!view) return;
   document.getElementById("seat-input").value = String(view.human);
+  showSeat();
   document.getElementById("deck-input").value = view.deck || "destiny";
   document.getElementById("agent-deck-input").value = view.agent_deck || "destiny";
   fillOpponents(view.agent);
@@ -884,6 +911,14 @@ function setup() {
   document.getElementById("undo").addEventListener("click", () => act("/api/undo"));
   document.getElementById("export").addEventListener("click", showExport);
   document.getElementById("load").addEventListener("click", showLoad);
+  document.getElementById("seat-input").addEventListener("change", showSeat);
+  setupAdvancedMenu();
+  const opponent = document.getElementById("agent-input");
+  // Full names before the list opens (pointer or keyboard), short again once it is closed.
+  opponent.addEventListener("mousedown", () => shortenOpponent(false));
+  opponent.addEventListener("focus", () => shortenOpponent(false));
+  opponent.addEventListener("change", () => opponent.blur());
+  opponent.addEventListener("blur", () => shortenOpponent(true));
   document.getElementById("modal-close").addEventListener("click", closeModal);
   document.getElementById("modal").addEventListener("click", (event) => { if (event.target.id === "modal") closeModal(); });
   document.getElementById("reveal").addEventListener("change", (event) => {

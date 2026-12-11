@@ -59,7 +59,6 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
   display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between;
   padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
 }
-.title { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
 .status { color: var(--muted); }
 .status b { color: var(--text); }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -67,6 +66,14 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .field input { width: 90px; }
 .field input, .field select { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
 .toggle { display: flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; user-select: none; }
+.menu { position: relative; }
+.menu .icon { font-size: 16px; line-height: 1; padding: 5px 8px; }
+.menu-box {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 35; display: flex; flex-direction: column; gap: 8px; align-items: stretch;
+  min-width: 150px; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
+}
+.menu-box[hidden] { display: none; }
+.menu-box .field { justify-content: space-between; }
 
 /* ---------------------------------------------------------------- layout */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; padding: 12px 16px; align-items: start; }
