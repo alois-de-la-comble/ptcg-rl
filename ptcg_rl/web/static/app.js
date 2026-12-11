@@ -536,7 +536,7 @@ function render(view, { animate = false } = {}) {
 
 function renderStatus() {
   const view = page.view;
-  const status = view.phase === "setup" ? "<b>setup</b>" : view.phase === "over" ? `<b>game over</b> after ${view.turn} turns` : "";
+  const status = view.phase === "over" ? `<b>game over</b> after ${view.turn} turns` : "";
   document.getElementById("status").innerHTML = status;
   const [deck, agentDeck] = [view.deck || "destiny", view.agent_deck || "destiny"];  // an older server sends neither
   document.title = deck === agentDeck ? `${deckLabel(deck)} mirror` : `${deckLabel(deck)} vs ${deckLabel(agentDeck)}`;
@@ -555,6 +555,8 @@ function renderSide(side, isTop) {
   const head = h("div", { class: "side-head" },
     h("span", { class: "name" }, `${side.label} (P${side.index})`),
     view.phase === "play" && view.current === side.index ? h("span", { class: "turn-marker" }, "to play") : null,
+    isTop && view.phase === "setup" ? h("span", { class: "phase-marker", title: "Both players choose their Active and Benched Pokémon" }, "setup") : null,
+    isTop && view.phase === "play" ? h("span", { class: "phase-marker", title: "Turns of both players, counted together" }, `turn ${view.turn}`) : null,
     view.phase !== "setup" ? [
       chip("Energy", side.flags.energy_attached), chip("Supporter", side.flags.supporter_played),
       chip("Stadium", side.flags.stadium_played), chip("Retreat", side.flags.retreated),
