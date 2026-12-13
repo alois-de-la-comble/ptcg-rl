@@ -8,6 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from ptcg_rl.agents import make_agent  # noqa: E402
+from ptcg_rl.rl.encode import Batch, collate, merge  # noqa: E402
 from ptcg_rl.rl.env import GameBatch, Learner  # noqa: E402
 from ptcg_rl.rl.network import NetConfig, PolicyValueNet  # noqa: E402
 from ptcg_rl.rl.policy import PolicyAgent, act_on_requests  # noqa: E402
@@ -137,6 +138,50 @@ def test_workers_fill_one_shared_count_of_decisions():
         # Not shared: each worker records its own share.
         results = collectors.run(CollectTask(2, state, 150, [], {}, shared=False))
         assert all(len(rollout) >= 150 for rollout, _, _ in results)
+
+
+def test_merged_batches_equal_one_collated_batch():
+    batch = GameBatch(6, lambda number: (Learner(), Learner()), first_seed=11, games=6)
+    encoded = [request.encoded for request in batch.requests()]
+    merged, whole = merge([collate(encoded[:2]), collate(encoded[2:3]), collate(encoded[3:])]), collate(encoded)
+    for name in Batch.__slots__:
+        assert np.array_equal(getattr(merged, name), getattr(whole, name)), name
+
+
+def test_workers_served_by_the_main_process_record_the_current_policy():
+    """Each reply reaches the request it answers: recorded log-probabilities are the network's own."""
+    config = CollectConfig(net=SMALL, mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}), games_in_flight=6)
+    torch.manual_seed(0)
+    net = PolicyValueNet(SMALL).eval()
+    with Collectors(2, config, inference_device="cpu") as collectors:
+        results = collectors.run(CollectTask(1, net.state_dict(), 400, [], {}))
+        assert collectors.served["forwards"] > 0 and collectors.served["rows"] >= 400
+    rollout = concat([rollout for rollout, _, _ in results])
+    assert len(rollout) >= 400
+    inputs, _ = minibatch(rollout, np.arange(len(rollout)), "cpu")
+    with torch.no_grad():
+        log_probs = torch.log_softmax(net(inputs).logits, dim=-1)
+    recomputed = log_probs.gather(1, torch.from_numpy(rollout.actions).unsqueeze(-1)).squeeze(-1).numpy()
+    assert np.allclose(recomputed, rollout.log_probs, atol=2e-2)  # the rollout keeps its numbers in float16
+
+
+def test_served_workers_play_snapshots_agents_and_evaluations():
+    config = CollectConfig(net=SMALL, mix=OpponentMix(self_play=0.4, snapshots=0.4, agents={"random": 0.2}), games_in_flight=4)
+    state = PolicyValueNet(SMALL).state_dict()
+    with Collectors(2, config, inference_device="cpu") as collectors:
+        results = collectors.run(CollectTask(1, state, 300, ["snapshot:1"], {"snapshot:1": state}))
+        opponents = {summary.opponent for _, summaries, _ in results for summary in summaries}
+        assert opponents <= {"self", "snapshot", "random"} and sum(len(rollout) for rollout, _, _ in results) >= 300
+        # The pool moves on: the server keeps snapshot:1 while games against it still run, then drops it.
+        iteration = 2
+        collectors.run(CollectTask(iteration, state, 50, ["snapshot:2"], {"snapshot:2": state}))
+        while "snapshot:1" in collectors.playing:
+            iteration += 1
+            collectors.run(CollectTask(iteration, state, 50, ["snapshot:2"], {}))
+        collectors.run(CollectTask(iteration + 1, state, 10, ["snapshot:2"], {}))
+        assert set(collectors.nets) == {"current", "snapshot:2"}
+        chunks = collectors.run(EvaluateTask(state, "random", first_seed=500, games=3))
+        assert sorted(seed for chunk in chunks for seed, _ in chunk) == [500, 501, 502, 503, 504, 505]
 
 
 def test_training_writes_metrics_and_a_playable_checkpoint(tmp_path):

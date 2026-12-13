@@ -9,7 +9,7 @@ import torch
 
 from ptcg_rl.agents import Agent
 
-from .encode import Encoded, collate, encode
+from .encode import Batch, Encoded, collate, encode
 from .env import Request
 from .network import PolicyValueNet, to_tensors
 
@@ -28,22 +28,39 @@ def act(
 
     `sample=False` takes the most likely option. The log-probability is the one under temperature 1,
     which is what PPO needs."""
-    output = net(to_tensors(collate(list(encoded)), device))
-    log_probs = torch.log_softmax(output.logits, dim=-1)
+    log_probs, values = forward(net, collate(list(encoded)), device)
+    actions, chosen = pick(log_probs, sample=sample, temperature=temperature, generator=generator)
+    return actions, chosen, values
+
+
+@torch.inference_mode()
+def forward(net: PolicyValueNet, batch: Batch, device: torch.device | str = "cpu") -> tuple[torch.Tensor, np.ndarray]:
+    """(log-probabilities of every option on the CPU, -inf on padding; values) for a collated batch."""
+    output = net(to_tensors(batch, device))
+    return torch.log_softmax(output.logits.float(), dim=-1).cpu(), output.value.float().cpu().numpy()
+
+
+def pick(
+    log_probs: torch.Tensor, *, sample: bool = True, temperature: float = 1.0, generator: torch.Generator | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """(actions, their log-probabilities under temperature 1) from CPU log-probabilities (B, O)."""
     if sample:
-        scaled = log_probs if temperature == 1.0 else torch.log_softmax(output.logits / temperature, dim=-1)
-        actions = torch.multinomial(scaled.exp().cpu(), 1, generator=generator).squeeze(-1).to(log_probs.device)
+        scaled = log_probs if temperature == 1.0 else torch.log_softmax(log_probs / temperature, dim=-1)
+        actions = torch.multinomial(scaled.exp(), 1, generator=generator).squeeze(-1)
     else:
         actions = log_probs.argmax(dim=-1)
     chosen = log_probs.gather(1, actions.unsqueeze(-1)).squeeze(-1)
-    return actions.cpu().numpy(), chosen.cpu().numpy(), output.value.cpu().numpy()
+    return actions.numpy(), chosen.numpy()
 
 
 def act_on_requests(net: PolicyValueNet, requests: Sequence[Request], **options) -> tuple[np.ndarray, list[dict]]:
     """Actions for GameBatch requests, with {"log_prob", "value"} extras to record with each step."""
     actions, log_probs, values = act(net, [request.encoded for request in requests], **options)
-    extras = [{"log_prob": float(log_prob), "value": float(value)} for log_prob, value in zip(log_probs, values)]
-    return actions, extras
+    return actions, step_extras(log_probs, values)
+
+
+def step_extras(log_probs: np.ndarray, values: np.ndarray) -> list[dict]:
+    return [{"log_prob": float(log_prob), "value": float(value)} for log_prob, value in zip(log_probs, values)]
 
 
 class PolicyAgent(Agent):

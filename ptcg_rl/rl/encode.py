@@ -282,6 +282,38 @@ def collate(items: list[Encoded]) -> Batch:
     return batch
 
 
+def merge(batches: list[Batch]) -> Batch:
+    """One batch from several, padded to the most Pokémon tokens and options among them.
+
+    The inference server merges the batches of every worker into one forward pass (workers.py)."""
+    if len(batches) == 1:
+        return batches[0]
+    size = sum(len(batch.globals) for batch in batches)
+    tokens = max(batch.token_mask.shape[1] for batch in batches)
+    options = max(batch.option_mask.shape[1] for batch in batches)
+    merged = Batch(
+        **{name: np.concatenate([getattr(batch, name) for batch in batches]) for name in ("zones", "globals", "decision")},
+        token_ints=np.zeros((size, tokens, len(TOKEN_INTS)), dtype=np.int64),
+        token_floats=np.zeros((size, tokens, TOKEN_FLOATS), dtype=np.float32),
+        token_energy=np.zeros((size, tokens, len(ENERGY_CARDS)), dtype=np.float32),
+        token_mask=np.zeros((size, tokens), dtype=bool),
+        option_ints=np.zeros((size, options, len(OPTION_INTS)), dtype=np.int64),
+        option_floats=np.zeros((size, options, OPTION_FLOATS), dtype=np.float32),
+        option_mask=np.zeros((size, options), dtype=bool),
+    )
+    start = 0
+    for batch in batches:
+        rows = slice(start, start + len(batch.globals))
+        count = batch.token_mask.shape[1]
+        for name in ("token_ints", "token_floats", "token_energy", "token_mask"):
+            getattr(merged, name)[rows, :count] = getattr(batch, name)
+        count = batch.option_mask.shape[1]
+        for name in ("option_ints", "option_floats", "option_mask"):
+            getattr(merged, name)[rows, :count] = getattr(batch, name)
+        start = rows.stop
+    return merged
+
+
 def upgrade_arrays(arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     """Batch arrays recorded by an earlier version of the encoder, in the current layout.
 

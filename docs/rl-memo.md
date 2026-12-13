@@ -281,3 +281,25 @@ Left for later, if training is too slow:
 ## 12. Shared models (09/12/2026)
 
 Trained networks are shared through the Hugging Face Hub, and `data/models.json` lists them with the matchups each one plays (`deck` against `against`); the guide is [publishing-models.md](publishing-models.md). The list lives in the repository because a network only loads with the code it was trained with: `runs/clone-feat` and `runs/clone-nofeat`, trained on a branch with a `computed_features` setting, don't load on `main`. Shared files are safetensors pinned by commit and sha256, so a model from anyone can be merged without running its code. A shared model is the agent `policy:model=<id>`, and the browser offers, for the chosen matchup, the built-in agents and the models that play that side.
+
+## 13. The workers' network served on the GPU (13/12/2026)
+
+**Why.** A profile of one worker in pure self-play on the M5 split its time like this: the network's forward pass 46 %, encoding 27 %, the engine 13 %, `observe` 8 %, collating 3 %. The engine alone takes 6 to 8 µs per decision, so porting it to Rust or C++ would gain at most a few percent while the network runs on the workers' CPUs. Moving the network off those CPUs comes first; a faster engine and encoder only matter after that.
+
+**What it is** (`ptcg_rl/rl/workers.py`, `scripts/train.py --gpu-inference`, `scripts/bench_collect.py`):
+- The main process, idle while the workers collect, holds the networks (current and snapshots) on the update's device. Each worker sends its collated batch; the main process merges the batches of every worker into one forward pass per network (`encode.merge`) and sends back the log-probabilities and values. The worker samples with its own seeded generator, as before.
+- Each worker splits its games into two halves and keeps one waiting for the device while it plays the moves of the other.
+- Replies go through one sending thread per worker. Sent from the main thread, a reply bigger than the pipe's buffer deadlocked with a worker sending its next request (found with 128 games per worker on macOS).
+- Greedy and the other agents still think on the workers' CPUs. Off by default; `--gpu-inference` turns it on with a GPU `--device` and `--workers > 0`.
+
+**Measured on the M5** (8 workers, `scripts/bench_collect.py`, decisions per second over 3 iterations of 131,072):
+
+| Network | Opponents | Each worker's CPU, 64 games | Served on MPS, 128 games | MPS server busy |
+|---|---|---|---|---|
+| 128 × 3 (0.71M) | self-play | 21,000 | 19,300 (14,700 with 64 games) | 83 % |
+| 128 × 3 | 5 % greedy | 12,400 | 12,700 | 85 % |
+| 256 × 4 | self-play | 6,600 | 7,300 | 93 % |
+
+On the Mac it is a wash: the main process waits for MPS about 17 ms per forward pass of 500 rows (59 % of its time in the profile), so the server is the bottleneck. The 3070 should run the same pass in a few milliseconds; the number that decides is `scripts/bench_collect.py --inference cuda` on the Ubuntu machine. If the server is still busy there, the next steps are fp16 autocast for inference and overlapping the forward pass with reading the next requests.
+
+**Staleness.** More games in flight batch the device better but make the steps older: 8 workers × 128 games for 65,536 decisions per iteration gives a lag of about 1.4 updates (0.7 with 64 games). Raise `--decisions` with `--games-in-flight`.

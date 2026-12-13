@@ -34,6 +34,7 @@ def main() -> None:
     parser.add_argument("--games-in-flight", type=int, default=defaults.games_in_flight, help="games per worker at once")
     parser.add_argument("--decisions", type=int, default=defaults.decisions_per_iteration, help="decisions per iteration")
     parser.add_argument("--device", default=defaults.device, help="auto, cuda, cpu or mps")
+    parser.add_argument("--gpu-inference", action="store_true", help="the workers' forward passes on --device, batched across workers")
     parser.add_argument("--seed", type=int, default=defaults.seed)
     parser.add_argument("--reproducible", action="store_true", help="fixed share of decisions per worker: same seed, same games (slower)")
     parser.add_argument("--no-amp", action="store_true", help="full precision (fp32) for the update on the GPU")
@@ -72,6 +73,7 @@ def main() -> None:
         eval_games=args.eval_games,
         eval_opponents=tuple(args.eval_opponent or defaults.eval_opponents),
         device=args.device,
+        gpu_inference=args.gpu_inference,
         seed=args.seed,
         reproducible=args.reproducible,
         init=args.init,
