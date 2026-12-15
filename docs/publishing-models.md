@@ -10,13 +10,13 @@ This guide explains how models are shared, how to publish yours, and how the cod
 
 **Why the list of models lives in the code.** A network only loads with the code it was trained with: the encoder turns a game into the inputs the network expects, and the network's layers must match its weights. For example, `runs/clone-feat/latest.pt` was trained on a branch whose network had an extra setting, and the code on `main` refuses it. So the list of shared models is a file of this repository, `data/models.json`, called the **manifest**. A given commit of the code lists only the models it can play, and adding a model is a pull request like any other.
 
-**Why a model lists matchups.** A **matchup** is one deck against another, for example Destiny against Destiny. A model learns to play one deck against one opponent's deck: one **side** of a matchup. A model trained as Destiny against Gardevoir has never played Gardevoir, so it can't take the other side. Some models are trained on several sides at once. The manifest lists every side each model can play, and the game only offers a model where it can play.
+**Why a model lists matchups.** A **matchup** is one deck against another, for example Absolutions against Absolutions. A model learns to play one deck against one opponent's deck: one **side** of a matchup. A model trained as Absolutions against Gardevoir has never played Gardevoir, so it can't take the other side. Some models are trained on several sides at once. The manifest lists every side each model can play, and the game only offers a model where it can play.
 
 **Why sharing is safe.** A PyTorch checkpoint (`.pt`) is a pickle: loading one can run any code that was put in it. A shared model is saved as **safetensors** instead, a format that only holds numbers, and the manifest pins each file by its fingerprint. Nobody, not even its author, can change a shared model after the pull request is merged. That's what makes it safe to accept models from anyone.
 
 ## What a shared model is
 
-Each model has an **id**, its name, such as `destiny-mirror-v1`. On the Hub it is the folder `<id>/` of its author's model repo, with two files:
+Each model has an **id**, its name, such as `absolutions-mirror-v1`. On the Hub it is the folder `<id>/` of its author's model repo, with two files:
 
 | File | Holds |
 |---|---|
@@ -29,12 +29,12 @@ Its entry in the manifest:
 {
   "models": [
     {
-      "id": "destiny-mirror-v1",
+      "id": "absolutions-mirror-v1",
       "author": "<your Hub user name>",
       "repo": "<your Hub user name>/ptcg-rl-models",
       "revision": "3f2a9c...",
       "sha256": {"model.safetensors": "6e7b...", "model.json": "ccfd..."},
-      "plays": [{"deck": "destiny", "against": "destiny"}],
+      "plays": [{"deck": "absolutions", "against": "absolutions"}],
       "notes": "PPO 1,000 iterations from the greedy clone; 64% against greedy over 2,000 games"
     }
   ]
@@ -76,13 +76,13 @@ hf auth login
 Then export the checkpoint, upload it to your model repo and add it to the manifest:
 
 ```bash
-uv run python scripts/export_model.py runs/<run>/latest.pt --id <your-name>-destiny-mirror-v1 \
-    --plays destiny:destiny --notes "PPO 1,000 iterations from the greedy clone; 64% against greedy over 2,000 games" \
+uv run python scripts/export_model.py runs/<run>/latest.pt --id <your-name>-absolutions-mirror-v1 \
+    --plays absolutions:absolutions --notes "PPO 1,000 iterations from the greedy clone; 64% against greedy over 2,000 games" \
     --upload --repo <your Hub user name>/ptcg-rl-models
 ```
 
 - `--id`: lower case, digits, `.`, `_` and `-`. Starting it with your name keeps ids from colliding.
-- `--plays deck:against` is one side; repeat it for a model that plays several (`--plays destiny:gardevoir --plays gardevoir:destiny`).
+- `--plays deck:against` is one side; repeat it for a model that plays several (`--plays absolutions:gardevoir --plays gardevoir:absolutions`).
 - `--repo` is your model repo; it is created if it doesn't exist. `--author` defaults to your Hub user name.
 - The script keeps only the network from the checkpoint (a run's `latest.pt` also holds the optimizer and past copies), writes the files to `models/<id>/` (not committed) and uploads them.
 
@@ -120,14 +120,14 @@ The opponent list has the built-in agents (`random`, `greedy`…), which play an
 **Anywhere an agent is named.** A shared model is the agent `policy:model=<id>`, next to `policy:checkpoint=<path>` for a local file:
 
 ```bash
-uv run python scripts/play.py --agent policy:model=destiny-mirror-v1
-uv run python scripts/simulate.py --agents policy:model=destiny-mirror-v1 greedy --games 200
+uv run python scripts/play.py --agent policy:model=absolutions-mirror-v1
+uv run python scripts/simulate.py --agents policy:model=absolutions-mirror-v1 greedy --games 200
 ```
 
 ```python
 from ptcg_rl.agents import make_agent
 
-agent = make_agent("policy:model=destiny-mirror-v1,sample=1,temperature=0.5")
+agent = make_agent("policy:model=absolutions-mirror-v1,sample=1,temperature=0.5")
 ```
 
 ## Where the files go

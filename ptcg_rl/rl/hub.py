@@ -4,10 +4,10 @@
 with the encoder and the architecture it was trained with: a commit lists the models it can play.
 Anyone can train a model, upload it to their own Hub repo and open a pull request that adds it here.
 
-    {"models": [{"id": "destiny-mirror-v1", "author": "<who trained it>",
+    {"models": [{"id": "absolutions-mirror-v1", "author": "<who trained it>",
                  "repo": "<user>/ptcg-rl-models", "revision": "<commit sha>",
                  "sha256": {"model.safetensors": "...", "model.json": "..."},
-                 "plays": [{"deck": "destiny", "against": "destiny"}], "notes": "..."}]}
+                 "plays": [{"deck": "absolutions", "against": "absolutions"}], "notes": "..."}]}
 
 Each model is the folder `<id>/` of its Hub repo, at the commit `revision`. It holds two files:
 `model.safetensors` (the weights, which unlike a pickle can't run code when loaded) and `model.json`
@@ -45,7 +45,7 @@ class Side:
 
     @classmethod
     def parse(cls, text: str) -> "Side":
-        """"destiny:gardevoir" -> plays destiny against gardevoir."""
+        """"absolutions:gardevoir" -> plays absolutions against gardevoir."""
         deck, separator, against = text.partition(":")
         if not separator or not deck or not against:
             raise ValueError(f"a side is deck:against, got {text!r}")

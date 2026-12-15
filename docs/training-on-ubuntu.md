@@ -1,4 +1,4 @@
-# Training the Destiny mirror agent on Ubuntu
+# Training the Absolutions mirror agent on Ubuntu
 
 This guide takes an Ubuntu machine with an NVIDIA GPU from nothing to a trained network you can play against. It was written for an RTX 3070 with an Intel Core i7. Other NVIDIA cards work the same way, only faster or slower.
 

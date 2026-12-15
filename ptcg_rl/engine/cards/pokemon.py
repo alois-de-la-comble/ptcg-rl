@@ -1,4 +1,4 @@
-"""Attacks and Poké-Powers of the Destiny deck's Pokémon.
+"""Attacks and Poké-Powers of the Absolutions deck's Pokémon.
 
 Attacks that only do their printed damage (Rear Kick, Hydrosplash, Super Psy Bolt,
 Sky-high Claws) need no entry. Poké-Bodies that change costs or attacks

@@ -150,8 +150,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 
 
 def _decks(body: dict) -> tuple[str, str]:
-    """(the human's deck, the agent's deck) of a request; the Destiny mirror by default."""
-    return str(body.get("deck") or "destiny"), str(body.get("agent_deck") or "destiny")
+    """(the human's deck, the agent's deck) of a request; the Absolutions mirror by default."""
+    return str(body.get("deck") or "absolutions"), str(body.get("agent_deck") or "absolutions")
 
 
 def options() -> dict:

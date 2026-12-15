@@ -1,9 +1,9 @@
 """Publish a trained checkpoint as a model others can download (docs/publishing-models.md).
 
-    uv run python scripts/export_model.py runs/ppo1/latest.pt --id destiny-mirror-v1 \\
-        --plays destiny:destiny --notes "PPO 400 iterations, 78% against greedy"
-    uv run python scripts/export_model.py runs/ppo1/latest.pt --id destiny-mirror-v1 \\
-        --plays destiny:destiny --upload --repo <user>/ptcg-rl-models
+    uv run python scripts/export_model.py runs/ppo1/latest.pt --id absolutions-mirror-v1 \\
+        --plays absolutions:absolutions --notes "PPO 400 iterations, 78% against greedy"
+    uv run python scripts/export_model.py runs/ppo1/latest.pt --id absolutions-mirror-v1 \\
+        --plays absolutions:absolutions --upload --repo <user>/ptcg-rl-models
 
 Writes models/<id>/model.safetensors and models/<id>/model.json, and adds the model to
 data/models.json. `--plays deck:against` (repeatable) is a side the model can take: it plays `deck`

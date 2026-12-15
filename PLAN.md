@@ -2,7 +2,7 @@
 
 ## Objectif
 
-Entraîner un agent qui joue le deck **Destiny** (Tom Roos, champion du monde Masters 2007, format DX-DP) en miroir : les deux joueurs ont exactement la même liste de 60 cartes.
+Entraîner un agent qui joue le deck **Absolutions** (Tom Roos, champion du monde Masters 2007, format DX-DP) en miroir : les deux joueurs ont exactement la même liste de 60 cartes.
 
 On avance en cinq phases. Chacune se termine par un critère de validation vérifiable, et on ne passe à la suivante qu'une fois ce critère atteint.
 
@@ -18,7 +18,7 @@ On avance en cinq phases. Chacune se termine par un critère de validation véri
 
 Source : <https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI>
 
-Les données complètes (textes, attaques, PV, faiblesses, illustrations) sont dans [data/cards.json](data/cards.json), la liste dans [data/deck_destiny.json](data/deck_destiny.json). Elles viennent de l'API pokemontcg.io.
+Les données complètes (textes, attaques, PV, faiblesses, illustrations) sont dans [data/cards.json](data/cards.json), la liste dans [data/deck_absolutions.json](data/deck_absolutions.json). Elles viennent de l'API pokemontcg.io.
 
 **Pokémon (22)**
 

@@ -192,7 +192,7 @@
 
 <header>
   <div class="eyebrow"><a href="index.html">ptcg-rl docs</a> · walkthrough</div>
-  <h1>Teaching a machine to play the Destiny mirror</h1>
+  <h1>Teaching a machine to play the Absolutions mirror</h1>
   <p class="lede">A guided tour of the project: run a game, drive the engine from Python, write an agent, follow the heuristic agent through one decision, and measure whether a change helps. Each step has something you can run.</p>
   <nav class="toc">
     <a href="#goal">1 · The goal</a>
@@ -210,7 +210,7 @@
 
 <section id="goal">
   <h2><span class="n">01</span>The goal</h2>
-  <p>The project trains an agent to play the Pokémon Trading Card Game with reinforcement learning. It starts small: one deck against itself, the <b>Destiny mirror</b> (Tom Roos, World Championships 2007), under the 2007 rules. A mirror keeps the decklists public on both sides, so the only hidden information is the order of the cards.</p>
+  <p>The project trains an agent to play the Pokémon Trading Card Game with reinforcement learning. It starts small: one deck against itself, the <b>Absolutions mirror</b> (Tom Roos, World Championships 2007), under the 2007 rules. A mirror keeps the decklists public on both sides, so the only hidden information is the order of the cards.</p>
   <p>The work is split into phases. Each one gives the next a solid footing.</p>
   <div class="tablewrap">
     <table>
@@ -245,7 +245,7 @@ uv run python scripts/play.py --agent greedy</code></pre>
 <pre><code>import random
 from ptcg_rl.engine import Game, observe
 
-game = Game(seed=42)                       # Destiny mirror by default
+game = Game(seed=42)                       # Absolutions mirror by default
 while not game.done:
     decision = game.pending                # who decides, what kind, the options
     view = observe(game, decision.player)  # what that player is allowed to see

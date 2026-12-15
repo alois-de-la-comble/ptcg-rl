@@ -174,7 +174,7 @@ def card_db() -> dict[str, CardDef]:
 
 
 @cache
-def load_deck(name: str = "destiny") -> tuple[str, ...]:
+def load_deck(name: str = "absolutions") -> tuple[str, ...]:
     """The 60 card names of a deck list in data/deck_<name>.json."""
     deck = json.loads((DATA_DIR / f"deck_{name}.json").read_text())
     name_by_id = {card_def.id: card_def.name for card_def in card_db().values()}

@@ -538,7 +538,7 @@ function renderStatus() {
   const view = page.view;
   const status = view.phase === "over" ? `<b>game over</b> after ${view.turn} turns` : "";
   document.getElementById("status").innerHTML = status;
-  const [deck, agentDeck] = [view.deck || "destiny", view.agent_deck || "destiny"];  // an older server sends neither
+  const [deck, agentDeck] = [view.deck || "absolutions", view.agent_deck || "absolutions"];  // an older server sends neither
   document.title = deck === agentDeck ? `${deckLabel(deck)} mirror` : `${deckLabel(deck)} vs ${deckLabel(agentDeck)}`;
 }
 
@@ -809,7 +809,7 @@ async function loadOptions() {
   try {
     page.options = await api("/api/options");
   } catch {
-    page.options = { decks: ["destiny"], agents: ["random", "greedy", "greedy_v1", "greedy_v2"], models: [] };
+    page.options = { decks: ["absolutions"], agents: ["random", "greedy", "greedy_v1", "greedy_v2"], models: [] };
     toast("This game server is older than the page: restart it to choose decks and trained models");
   }
   for (const id of ["deck-input", "agent-deck-input"]) {
@@ -876,8 +876,8 @@ function syncControls() {
   if (!view) return;
   document.getElementById("seat-input").value = String(view.human);
   showSeat();
-  document.getElementById("deck-input").value = view.deck || "destiny";
-  document.getElementById("agent-deck-input").value = view.agent_deck || "destiny";
+  document.getElementById("deck-input").value = view.deck || "absolutions";
+  document.getElementById("agent-deck-input").value = view.agent_deck || "absolutions";
   fillOpponents(view.agent);
 }
 

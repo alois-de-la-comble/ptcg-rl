@@ -10,7 +10,7 @@
 
 </div>
 
-![A game of the Destiny mirror in the browser: the board on the left, your choices on the right](docs/images/play.jpg)
+![A game of the Absolutions mirror in the browser: the board on the left, your choices on the right](docs/images/play.jpg)
 
 ## Why this project
 
@@ -41,14 +41,14 @@ Then open http://127.0.0.1:8000 in your browser. The card images download during
 
 ## Model zoo
 
-A model is taught to play a set of **matchups**, a matchup being one deck against another. It only plays the matchups it was trained on, and the browser offers it only for those. Today there is one matchup: the **Destiny mirror**, [Tom Roos's Destiny deck](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI) from the 2007 World Championships against itself, the same 60 cards on both sides.
+A model is taught to play a set of **matchups**, a matchup being one deck against another. It only plays the matchups it was trained on, and the browser offers it only for those. Today there is one matchup: the **Absolutions mirror**, [Tom Roos's Absolutions deck](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI) from the 2007 World Championships against itself, the same 60 cards on both sides.
 
 The models below are the ones listed in [`data/models.json`](data/models.json):
 
 <!-- model-zoo:start -->
 | Model | Author | Matchups (deck vs. opponent) | Notes |
 |---|---|---|---|
-| [`alois-destiny-mirror-v1`](https://huggingface.co/aloisDeLaComble/ptcg-rl-models/tree/8ca3c1ac0d142f56dab262d6987be354b2892229/alois-destiny-mirror-v1) | [aloisDeLaComble](https://huggingface.co/aloisDeLaComble) | Destiny vs. Destiny | First try: PPO 5,450 iterations from the greedy clone with 2 reduce LR on plateau manually; 83% against greedy over 2,000 games |
+| [`alois-destiny-mirror-v1`](https://huggingface.co/aloisDeLaComble/ptcg-rl-models/tree/8ca3c1ac0d142f56dab262d6987be354b2892229/alois-destiny-mirror-v1) | [aloisDeLaComble](https://huggingface.co/aloisDeLaComble) | Absolutions vs. Absolutions | First try: PPO 5,450 iterations from the greedy clone with 2 reduce LR on plateau manually; 83% against greedy over 2,000 games |
 <!-- model-zoo:end -->
 
 These opponents need no download and play every deck: `random`, which picks a legal move at random, and `greedy`, the **heuristic**, a player written by hand with a Pokémon TCG player. The first bar for a trained model is to beat `greedy` more than 60 % of the time: `alois-destiny-mirror-v1` beats it 83 % of the time.
@@ -90,7 +90,7 @@ Open an issue to discuss, or a pull request directly. The [docs](https://alois-d
 - [**Pokémon TCG API**](https://pokemontcg.io) for the card data and the card images.
 - [**PokéGym**](https://compendium.pokegym.net) for its compendium of rulings, which the engine follows (see [rulings](docs/rulings.md)). I spent so much time on this in the last years !
 - [**Hugging Face**](https://huggingface.co) for hosting the shared models.
-- **Tom Roos**, whose Destiny deck is the first matchup the AI learned.
+- **Tom Roos**, whose Absolutions deck is the first matchup the AI learned.
 - [PyTorch](https://pytorch.org) and [uv](https://docs.astral.sh/uv/), on which everything runs.
 
 ---

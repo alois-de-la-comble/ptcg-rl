@@ -1,4 +1,4 @@
-"""Trainer cards of the Destiny deck. `playable` is checked while the card is still in hand."""
+"""Trainer cards of the Absolutions deck. `playable` is checked while the card is still in hand."""
 
 from __future__ import annotations
 

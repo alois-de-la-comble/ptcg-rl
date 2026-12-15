@@ -11,8 +11,8 @@
       },
       "plays": [
         {
-          "deck": "destiny",
-          "against": "destiny"
+          "deck": "absolutions",
+          "against": "absolutions"
         }
       ],
       "notes": "First try: PPO 5,450 iterations from the greedy clone with 2 reduce LR on plateau manually; 83% against greedy over 2,000 games"

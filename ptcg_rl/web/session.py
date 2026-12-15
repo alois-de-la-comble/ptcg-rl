@@ -63,8 +63,8 @@ class Session:
     seed: int
     human: int  # seat of the human player
     agent_name: str
-    deck: str = "destiny"  # the human's deck
-    agent_deck: str = "destiny"
+    deck: str = "absolutions"  # the human's deck
+    agent_deck: str = "absolutions"
     game: Game = field(init=False)
     agent: Agent = field(init=False)
     trail: list[TrailEntry] = field(default_factory=list)
@@ -103,7 +103,7 @@ class Session:
 
     @classmethod
     def new(
-        cls, seed: int | None = None, human: int = 0, agent_name: str = "random", deck: str = "destiny", agent_deck: str = "destiny"
+        cls, seed: int | None = None, human: int = 0, agent_name: str = "random", deck: str = "absolutions", agent_deck: str = "absolutions"
     ) -> "Session":
         return cls(random.randrange(1_000_000) if seed is None else seed, human, agent_name, deck, agent_deck)
 
@@ -341,7 +341,7 @@ class Session:
         decision = self.game.pending
         history = list(self.game.history)
         decks = [self.deck, self.agent_deck][:: 1 if self.human == 0 else -1]
-        mirror = decks == ["destiny", "destiny"]  # the default decks
+        mirror = decks == ["absolutions", "absolutions"]  # the default decks
         lines = [
             "from ptcg_rl.engine import Game" + ("" if mirror else "\nfrom ptcg_rl.engine.carddb import load_deck"),
             "",
