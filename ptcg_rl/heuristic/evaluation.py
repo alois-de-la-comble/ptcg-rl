@@ -426,7 +426,7 @@ def planned_attacker(side: Side, position: Position) -> Pokemon | None:
 
 def hand_completes(side: Side, option: AttackOption) -> bool:
     """Whether one energy card of the (known) hand, attached now, pays the attack's cost."""
-    for name in set(side.known_hand):
+    for name in dict.fromkeys(side.known_hand):
         if not is_attachable_energy(name) or not can_attach_to(name, option.form):
             continue
         if can_pay(option.form.energy_units + energy_units_from_names([name]), option.cost):

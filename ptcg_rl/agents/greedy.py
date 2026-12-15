@@ -182,7 +182,7 @@ class GreedyAgent(Agent):
         if side.energy_attached:
             return None
         best_target, best_value = None, float("-inf")
-        for name in set(side.known_hand):
+        for name in dict.fromkeys(side.known_hand):
             if not is_attachable_energy(name):
                 continue
             for index, pokemon in enumerate(side.pokemon):

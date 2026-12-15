@@ -34,7 +34,7 @@ def planned_actions(position: Position, evaluate: Callable[[Position], float], e
     side = position.side(position.current)
     turn = position.turn
     actions: list[list[Position]] = []
-    names = set(side.known_hand)
+    names = dict.fromkeys(side.known_hand)
     for name in names:
         definition = card_db()[name]
         if definition.is_basic_pokemon and len(side.bench) < position.bench_limit:

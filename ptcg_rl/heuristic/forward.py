@@ -257,7 +257,7 @@ def attach(position: Position, name: str, board_position: int) -> list[Position]
         side.pokemon[index].energies.append(name)
         return [base]
     outcomes = []
-    for returned in set(side.pokemon[index].energies):
+    for returned in dict.fromkeys(side.pokemon[index].energies):
         outcome = base.copy()
         outcome_side = outcome.side(outcome.current)
         energies = outcome_side.pokemon[index].energies
@@ -388,7 +388,7 @@ def search_best(position: Position, side_index: int, candidates: list[str], up_t
 def _discard_worst(position: Position, side: Side, evaluate) -> str | None:
     """Discard the hand card whose loss costs the least; returns its name."""
     best, best_value, best_name = None, None, None
-    for name in set(side.known_hand):
+    for name in dict.fromkeys(side.known_hand):
         outcome = position.copy()
         outcome_side = outcome.side(side.index)
         remove_from_hand(outcome_side, name)
@@ -410,7 +410,7 @@ def discard_then_search(position: Position, side_index: int, candidates: list[st
     """A discard followed by a search: each discard is judged by the position after the best
     search, so that a card isn't discarded for the very Basic it evolves from."""
     best, best_value = position, None
-    for name in set(position.side(side_index).known_hand):
+    for name in dict.fromkeys(position.side(side_index).known_hand):
         discarded = position.copy()
         remove_from_hand(discarded.side(side_index), name)
         discarded.side(side_index).discard.append(name)
