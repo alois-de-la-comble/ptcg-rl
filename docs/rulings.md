@@ -12,6 +12,7 @@ Sources: [PTCG Legends, Rules by Era (2007-2010)](https://www.ptcglegends.com/ru
 | Evolution | No evolving on a player's own first turn, or a Pokémon put into play that turn. | Standard rule |
 | Mulligan | The opponent may draw up to 1 card per mulligan (choice 0..n), before placing Pokémon. | Rules by Era |
 | Setup | Pokémon are placed face down: `observe()` hides the opponent's during setup. | Standard rule |
+| Deck lists | Open: each player knows the other's deck and its 60 cards (`observe()` gives the deck name and, as unseen cards, the full list). Tournament lists of the era are public. | Project choice |
 | Weakness / Resistance | As printed (×2, −30); not applied to the Bench. | Rules by Era |
 | Simultaneous win | The player meeting more win conditions wins; on a tie the game is a **draw** (Sudden Death is not simulated). | Compendium, *Win States* (Mar 2005) |
 | Turn limit | 200 turns → draw. Safety net for RL; never reached in practice (deck out comes first). | Engine choice |

@@ -53,8 +53,8 @@ def check_invariants(game) -> None:
         if len(uids) != total or not uids.isdisjoint(seen_uids) or owners - {player.index}:
             _explain_misplaced_card(player.index, zones, seen_uids)
         seen_uids |= uids
-        if total != len(game.decks[player.index]):
-            _fail(f"P{player.index} has {total} cards, expected {len(game.decks[player.index])}")
+        if total != len(game.decks[player.index].cards):
+            _fail(f"P{player.index} has {total} cards, expected {len(game.decks[player.index].cards)}")
         if len(player.prizes) > 6:
             _fail("more than 6 prizes")
         if len(player.bench) > bench_limit and pending_kind != "discard_bench":

@@ -34,12 +34,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from ..agents import AGENTS, TrainedPolicy
-from ..engine import IllegalAction
+from ..engine import IllegalAction, deck_names
 from ..play_updates import Updater
 from ..rl.hub import Manifest
 from . import images
 from .puzzles import PuzzlePack
-from .session import Session, card_catalogue, deck_names
+from .session import Session, card_catalogue
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CONTENT_TYPES = {
@@ -268,11 +268,14 @@ def _decks(body: dict) -> tuple[str, str]:
 def options() -> dict:
     """What the page offers before a new game: the decks, and the agents that can play each matchup.
 
-    Built-in agents play any deck; a published model only the sides listed in data/models.json."""
+    A built-in agent plays the matchups whose two decks it knows; a published model only the sides
+    listed in data/models.json."""
     manifest = Manifest.read()
     return {
         "decks": deck_names(),
         "agents": [name for name, agent in AGENTS.items() if agent is not TrainedPolicy],
+        # The decks each built-in agent knows; null: any deck.
+        "agent_decks": {name: None if agent.decks is None else sorted(agent.decks) for name, agent in AGENTS.items() if agent is not TrainedPolicy},
         "models": [
             {"id": entry.id, "author": entry.author, "notes": entry.notes, "plays": [{"deck": side.deck, "against": side.against} for side in entry.plays]}
             for entry in manifest.models

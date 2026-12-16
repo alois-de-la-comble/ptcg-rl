@@ -2,6 +2,7 @@
 
     uv run python scripts/bench.py --games 2000
     uv run python scripts/bench.py --games 500 --mode training --profile
+    uv run python scripts/bench.py --matchup absolutions:absolutions   # deck of seat 0, then of seat 1
 
 Two modes:
 - training: what the RL loop does (keep_log=False, observe() for the deciding player at every decision);
@@ -16,12 +17,19 @@ import pstats
 import random
 import time
 
-from ptcg_rl.engine import Game, check_invariants, observe
+from ptcg_rl.engine import Game, check_invariants, load_deck, observe
+from ptcg_rl.engine.decks import MIRROR, matchup_argument
+
+MATCHUP = MIRROR  # set by --matchup
+
+
+def new_game(seed: int) -> Game:
+    return Game(decks=(load_deck(MATCHUP[0]), load_deck(MATCHUP[1])), seed=seed, keep_log=False)
 
 
 def play_training_like(seed: int) -> int:
     """Play one game the way the training loop will; returns the number of decisions."""
-    game = Game(seed=seed, keep_log=False)
+    game = new_game(seed)
     answer_rng = random.Random(seed + 10**9)
     decisions = 0
     while not game.done:
@@ -34,7 +42,7 @@ def play_training_like(seed: int) -> int:
 
 def play_fuzz_like(seed: int) -> int:
     """Play one game the way scripts/fuzz.py does; returns the number of decisions."""
-    game = Game(seed=seed, keep_log=False)
+    game = new_game(seed)
     answer_rng = random.Random(seed + 10**9)
     decisions = 0
     while not game.done:
@@ -61,7 +69,10 @@ def main() -> None:
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--mode", choices=[*MODES, "both"], default="both")
     parser.add_argument("--profile", action="store_true", help="run under cProfile and print the top functions")
+    parser.add_argument("--matchup", type=matchup_argument, default=MIRROR, metavar="DECK:AGAINST", help="deck of seat 0, then of seat 1")
     args = parser.parse_args()
+    global MATCHUP
+    MATCHUP = args.matchup
 
     seeds = range(args.start, args.start + args.games)
     modes = list(MODES) if args.mode == "both" else [args.mode]

@@ -5,7 +5,7 @@ waits on the human (or is over). It keeps a checkpoint at every human decision t
 turns the game into JSON views for the page. It also keeps the board after each of the agent's
 moves since the human's last one, so that the page can replay them one by one.
 
-Each player has a deck list (data/deck_<name>.json). A published model (`policy:model=id`) only
+Each player has a deck list (data/decks/<name>.json). A published model (`policy:model=id`) only
 plays the matchups data/models.json lists for it, and the session refuses the others.
 
 When the agent can judge moves (a trained network has `assess`), the session also asks it about
@@ -19,10 +19,9 @@ import random
 from dataclasses import InitVar, dataclass, field
 from typing import ClassVar
 
-from ..agents import Agent, make_agent
-from ..engine import Game, card_db, observe
+from ..agents import Agent, agent_plays, make_agent
+from ..engine import Game, card_db, deck_names, load_deck, observe
 from ..engine.decisions import Decision
-from ..engine.carddb import DATA_DIR, load_deck
 from ..rl.hub import Manifest
 from ..engine.state import PlayerState, PokemonSlot
 
@@ -91,6 +90,8 @@ class Session:
         for deck in (self.deck, self.agent_deck):
             if deck not in deck_names():
                 raise ValueError(f"unknown deck {deck!r}; known decks: {', '.join(deck_names())}")
+        if not agent_plays(self.agent_name, self.agent_deck, self.deck):
+            raise ValueError(f"{self.agent_name} doesn't play {self.agent_deck} against {self.deck}")
         model_id = published_model(self.agent_name)
         if model_id is not None and not Manifest.read().get(model_id).can_play(self.agent_deck, self.deck):
             raise ValueError(f"model {model_id} doesn't play {self.agent_deck} against {self.deck}")
@@ -343,7 +344,7 @@ class Session:
         decks = [self.deck, self.agent_deck][:: 1 if self.human == 0 else -1]
         mirror = decks == ["absolutions", "absolutions"]  # the default decks
         lines = [
-            "from ptcg_rl.engine import Game" + ("" if mirror else "\nfrom ptcg_rl.engine.carddb import load_deck"),
+            "from ptcg_rl.engine import Game" + ("" if mirror else ", load_deck"),
             "",
             "",
             f"def test_seed_{self.seed}_after_{len(history)}_steps():",
@@ -367,10 +368,6 @@ class Session:
             "test": "\n".join(lines) + "\n",
         }
 
-
-def deck_names() -> list[str]:
-    """The decks a game can use: data/deck_<name>.json."""
-    return sorted(path.stem.removeprefix("deck_") for path in DATA_DIR.glob("deck_*.json"))
 
 
 def published_model(agent_name: str) -> str | None:

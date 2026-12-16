@@ -14,6 +14,14 @@ class Agent(ABC):
     """
 
     name = "agent"
+    # The decks this agent knows (data/decks/<name>.json), or None for any deck. A heuristic values
+    # both sides of the board, so it can play a matchup only if it knows both decks.
+    decks: frozenset[str] | None = None
+
+    @classmethod
+    def plays(cls, deck: str, against: str) -> bool:
+        """Whether the agent can play `deck` against `against`."""
+        return cls.decks is None or (deck in cls.decks and against in cls.decks)
 
     @classmethod
     def with_parameters(cls, parameters: dict[str, str]) -> "Agent":

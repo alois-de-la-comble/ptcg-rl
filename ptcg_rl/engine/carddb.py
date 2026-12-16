@@ -167,17 +167,19 @@ def _parse_card(raw: dict) -> CardDef:
 
 @cache
 def card_db() -> dict[str, CardDef]:
-    """All card definitions, keyed by card name (names are unique in this card pool)."""
+    """All card definitions, keyed by card name.
+
+    The engine, the heuristic and the network's vocabulary know a card by its name, so two cards of the
+    pool can't share one. When two decks play two printings of the same name, the second one gets a
+    suffix in data/cards.json ("Eevee (DF)"), and is a different card everywhere."""
     raw_cards = json.loads((DATA_DIR / "cards.json").read_text())
     card_defs = [_parse_card(raw) for raw in raw_cards.values()]
-    return {card_def.name: card_def for card_def in card_defs}
-
-
-@cache
-def load_deck(name: str = "absolutions") -> tuple[str, ...]:
-    """The 60 card names of a deck list in data/deck_<name>.json."""
-    deck = json.loads((DATA_DIR / f"deck_{name}.json").read_text())
-    name_by_id = {card_def.id: card_def.name for card_def in card_db().values()}
-    names = tuple(name_by_id[entry["id"]] for entry in deck["cards"] for _ in range(entry["count"]))
-    assert len(names) == 60, len(names)
-    return names
+    by_name: dict[str, CardDef] = {}
+    for card_def in card_defs:
+        if card_def.name in by_name:
+            raise ValueError(
+                f"two cards are named {card_def.name!r} in data/cards.json ({by_name[card_def.name].id} and {card_def.id}): "
+                "give one of them a suffix, e.g. \"Eevee (DF)\""
+            )
+        by_name[card_def.name] = card_def
+    return by_name

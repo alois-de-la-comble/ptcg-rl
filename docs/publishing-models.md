@@ -48,7 +48,7 @@ Its entry in the manifest:
 - `repo` is the Hub model repo that holds the model's folder.
 - `revision` is the commit of that repo that holds this model's files. The code downloads exactly that commit, so a later upload never changes a shared model.
 - `sha256` is a fingerprint of each file. A downloaded file whose fingerprint differs (changed on the Hub, or corrupted) is refused.
-- `plays` lists the sides: the model plays `deck` against `against`. Deck names are the files `data/deck_<name>.json`.
+- `plays` lists the sides: the model plays `deck` against `against`. Deck names are the files `data/decks/<name>.json`.
 - `notes` says how the model was trained and how well it plays. Other players read it in the browser when they hover over the model.
 
 ## Sharing your model

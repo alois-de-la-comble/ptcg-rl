@@ -60,7 +60,7 @@ def main() -> None:
             "--specpath", temporary, "--workpath", str(build / "work"),
             "--distpath", str(build / "dist"), "--paths", str(ROOT),
             "--add-data", f"{ROOT}/data/cards.json:data",
-            "--add-data", f"{ROOT}/data/deck_*.json:data",
+            "--add-data", f"{ROOT}/data/decks:data/decks",
             "--add-data", f"{ROOT}/data/vocab.json:data",
             "--add-data", f"{build}/models.json:data",
             "--add-data", f"{build}/models:models",

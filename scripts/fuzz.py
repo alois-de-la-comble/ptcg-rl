@@ -1,8 +1,11 @@
 """Play many games with uniformly random choices and check invariants after every decision.
 
     uv run python scripts/fuzz.py --games 100000 --workers 8
+    uv run python scripts/fuzz.py --matchup absolutions:flygon_ex --matchup flygon_ex:absolutions
 
-A failure prints the seed and the end of the game log; replay it with --seed.
+With several --matchup (deck of seat 0, then of seat 1), game `seed` plays the matchup number
+seed % (number of matchups): list both orders to fuzz both seats. A failure prints the seed and
+the end of the game log; replay it with --seed and the same --matchup options.
 """
 
 from __future__ import annotations
@@ -14,7 +17,8 @@ import random
 import time
 import traceback
 
-from ptcg_rl.engine import Game, check_invariants
+from ptcg_rl.engine import Game, check_invariants, load_deck
+from ptcg_rl.engine.decks import MIRROR, matchup_argument
 
 CHUNK_SIZE = 500  # games per worker task
 
@@ -34,11 +38,17 @@ def empty_totals() -> dict:
     return {"games": 0, "steps": 0, "turns": 0, "reasons": collections.Counter(), "winners": collections.Counter(), "errors": []}
 
 
-def run_chunk(seeds: range) -> dict:
+def new_game(seed: int, matchups: list[tuple[str, str]], keep_log: bool) -> Game:
+    deck, against = matchups[seed % len(matchups)]
+    return Game(decks=(load_deck(deck), load_deck(against)), seed=seed, keep_log=keep_log)
+
+
+def run_chunk(task: tuple[range, list[tuple[str, str]]]) -> dict:
+    seeds, matchups = task
     totals = empty_totals()
     for seed in seeds:
         try:
-            game = Game(seed=seed, keep_log=False)
+            game = new_game(seed, matchups, keep_log=False)
             decisions = play_randomly(game, seed)
         except Exception:
             totals["errors"].append((seed, traceback.format_exc()))
@@ -51,9 +61,9 @@ def run_chunk(seeds: range) -> dict:
     return totals
 
 
-def replay(seed: int) -> None:
+def replay(seed: int, matchups: list[tuple[str, str]]) -> None:
     """Replay one game and print its log, even if it fails."""
-    game = Game(seed=seed)
+    game = new_game(seed, matchups, keep_log=True)
     try:
         play_randomly(game, seed)
     finally:
@@ -66,14 +76,17 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=mp.cpu_count())
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--seed", type=int, help="replay one game and print its log")
+    parser.add_argument("--matchup", type=matchup_argument, action="append", metavar="DECK:AGAINST",
+                        help="deck of seat 0, then of seat 1; repeatable (default: absolutions:absolutions)")
     args = parser.parse_args()
+    matchups = args.matchup or [MIRROR]
 
     if args.seed is not None:
-        replay(args.seed)
+        replay(args.seed, matchups)
         return
 
     end = args.start + args.games
-    chunks = [range(first, min(first + CHUNK_SIZE, end)) for first in range(args.start, end, CHUNK_SIZE)]
+    chunks = [(range(first, min(first + CHUNK_SIZE, end)), matchups) for first in range(args.start, end, CHUNK_SIZE)]
     started = time.time()
     totals = empty_totals()
     with mp.Pool(args.workers) as pool:
@@ -85,6 +98,7 @@ def main() -> None:
             totals["errors"].extend(chunk_totals["errors"])
     elapsed = time.time() - started
     games = max(totals["games"], 1)
+    print(f"matchups: {', '.join(f'{deck}:{against}' for deck, against in matchups)}")
     print(f"{totals['games']} games OK, {len(totals['errors'])} errors, {elapsed:.0f}s with {args.workers} workers")
     print(f"throughput: {totals['games'] / elapsed:.0f} games/s, {totals['steps'] / elapsed:.0f} decisions/s "
           f"({totals['games'] / elapsed / args.workers:.0f} games/s per worker)")

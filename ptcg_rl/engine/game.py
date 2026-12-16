@@ -18,7 +18,8 @@ from types import GeneratorType
 from typing import Callable, Iterable
 
 from . import registry
-from .carddb import AttackDef, CardDef, card_db, load_deck
+from .carddb import AttackDef, CardDef, card_db
+from .decks import Deck, load_deck
 from .decisions import Decision, Option
 from .energy import can_attach_as_energy, can_pay, card_energy_units, darkness_energy_bonus, slot_energy_units
 from .state import Card, PlayerState, PokemonSlot, first_of_each_name
@@ -76,7 +77,7 @@ class AttackContext:
 class Game:
     def __init__(
         self,
-        decks: tuple[Iterable[str], Iterable[str]] | None = None,
+        decks: tuple[Deck, Deck] | None = None,
         seed: int = 0,
         *,
         auto_resolve: bool = True,
@@ -84,17 +85,17 @@ class Game:
         max_turns: int = 200,
         start: bool = True,
     ):
-        """`start=False` builds the players and their decks without running setup (tests call `begin` later)."""
-        decks = decks or (load_deck(), load_deck())
-        self.decks = tuple(tuple(deck) for deck in decks)
+        """`decks`: the deck of seat 0, then of seat 1 (the Absolutions mirror by default).
+        `start=False` builds the players and their decks without running setup (tests call `begin` later)."""
+        self.decks: tuple[Deck, Deck] = decks or (load_deck(), load_deck())
         self.seed = seed
         self.rng = random.Random(seed)
         definitions = card_db()
         self.players: list[PlayerState] = []
         next_uid = 0
-        for player_index, card_names in enumerate(self.decks):
+        for player_index, deck in enumerate(self.decks):
             player = PlayerState(player_index)
-            for name in card_names:
+            for name in deck.cards:
                 player.deck.append(Card(next_uid, definitions[name], player_index))
                 next_uid += 1
             self.players.append(player)

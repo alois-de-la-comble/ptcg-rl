@@ -31,6 +31,8 @@ def _public_view(game, player: PlayerState) -> dict:
     """What both players see of `player`'s side. The turn flags are those of the player's current or
     most recent turn: during your turn, the opponent's flags tell what they did last turn."""
     return {
+        # Deck lists are open (docs/rulings.md): each player knows which deck the other plays.
+        "deck": game.decks[player.index].name,
         "active": _pokemon_view(player.active, game.turn),
         "bench": [_pokemon_view(slot, game.turn) for slot in player.bench],
         "discard": [card.name for card in player.discard],

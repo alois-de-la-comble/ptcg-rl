@@ -31,7 +31,7 @@ game.winner, game.end_reason               # winner None on a draw
 - Per Pokémon: damage, energies, stack, condition, `protected`, `turn_played`, `turn_evolved`.
 - `observation["decision"]` is the pending question, without the engine-internal option payload.
 
-**Cards.** `data/deck_absolutions.json` is the 60-card list: 26 distinct cards, the same for both players. `data/cards.json` has the card text, and `card_db()` gives the definitions: HP, type, Weakness, attacks with costs, and Poké-Power or Poké-Body. Card names identify the cards.
+**Cards.** `data/decks/absolutions.json` is the 60-card list: 26 distinct cards, the same for both players. `data/cards.json` has the card text, and `card_db()` gives the definitions: HP, type, Weakness, attacks with costs, and Poké-Power or Poké-Body. Card names identify the cards.
 
 **Reproducibility.**
 - A game depends only on its seed and the answers.

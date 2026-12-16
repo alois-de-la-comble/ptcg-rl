@@ -825,21 +825,26 @@ async function loadOptions() {
   }
 }
 
-// The opponents that can play the chosen matchup: a built-in agent plays any deck, a published model
-// only the sides data/models.json lists for it. `keep` stays selected when it can still play.
+// The opponents that can play the chosen matchup: a built-in agent the matchups whose two decks it knows
+// (any deck when the server doesn't say), a published model only the sides data/models.json lists for it.
+// `keep` stays selected when it can still play.
 function fillOpponents(keep) {
   if (!page.options) return;
   const deck = document.getElementById("deck-input").value;
   const agentDeck = document.getElementById("agent-deck-input").value;
-  const choices = page.options.agents.map((name) => ({ value: name, label: name }));
+  const knows = (name) => {
+    const decks = (page.options.agent_decks || {})[name];
+    return !decks || (decks.includes(deck) && decks.includes(agentDeck));
+  };
+  const choices = page.options.agents.filter(knows).map((name) => ({ value: name, label: name }));
   for (const model of page.options.models) {
     if (model.plays.some((side) => side.deck === agentDeck && side.against === deck)) {
       const by = model.author ? ` by ${model.author}` : "";
       choices.push({ value: `policy:model=${model.id}`, label: `${model.id} (trained${by})`, title: model.notes });
     }
   }
-  // An agent from the command line (a local checkpoint, settings) plays any deck too.
-  if (keep && !keep.startsWith("policy:model=") && !choices.some((choice) => choice.value === keep)) {
+  // An agent from the command line (a local checkpoint, settings) plays the decks of its agent.
+  if (keep && !keep.startsWith("policy:model=") && knows(keep.split(":")[0]) && !choices.some((choice) => choice.value === keep)) {
     choices.push({ value: keep, label: keep });
   }
   const select = document.getElementById("agent-input");

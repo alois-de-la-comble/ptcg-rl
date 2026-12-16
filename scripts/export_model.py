@@ -21,7 +21,7 @@ from pathlib import Path
 
 import torch
 
-from ptcg_rl.engine.carddb import DATA_DIR
+from ptcg_rl.engine.decks import deck_names
 from ptcg_rl.rl.hub import GRAPH, LOCAL_DIR, MODEL_ID, Manifest, ModelEntry, Side, save, sha256
 from ptcg_rl.rl.network import PolicyValueNet
 
@@ -48,8 +48,8 @@ def main() -> None:
 
     for side in args.plays:
         for deck in (side.deck, side.against):
-            if not (DATA_DIR / f"deck_{deck}.json").exists():
-                parser.error(f"no deck list data/deck_{deck}.json")
+            if deck not in deck_names():
+                parser.error(f"no deck list data/decks/{deck}.json")
     manifest = Manifest.read()
     if args.upload and not args.repo:
         parser.error("name your Hub model repo with --repo <user>/<name>")

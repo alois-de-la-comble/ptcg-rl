@@ -30,6 +30,7 @@ LOW_DECK_SIZE = 6  # draw effects stop short of leaving fewer cards than this in
 
 class GreedyAgentV1(Agent):
     name = "greedy_v1"
+    decks = frozenset({"absolutions"})  # its card values and forward models only know these cards
 
     def __init__(self, weights: dict[str, float] | None = None, settings: dict[str, str] | None = None):
         self.weights = {**DEFAULT_WEIGHTS, **(weights or {})}

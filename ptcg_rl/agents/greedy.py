@@ -35,6 +35,7 @@ PLAY_ONLY_IF_STRICTLY_BETTER = {"Giant Stump"}  # it changes both Benches: kept 
 
 class GreedyAgent(Agent):
     name = "greedy"
+    decks = frozenset({"absolutions"})  # its card values and forward models only know these cards
 
     def __init__(self, weights: dict[str, float] | None = None, settings: dict[str, str] | None = None):
         self.weights = {**DEFAULT_WEIGHTS, **(weights or {})}

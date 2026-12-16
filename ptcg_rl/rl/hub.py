@@ -31,6 +31,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ptcg_rl.engine.carddb import DATA_DIR
+from ptcg_rl.engine.decks import deck_names
 
 MANIFEST = DATA_DIR / "models.json"
 LOCAL_DIR = DATA_DIR.parent / "models"  # exported models, not committed
@@ -41,7 +42,7 @@ MODEL_ID = re.compile(r"[a-z0-9][a-z0-9._-]*")
 
 @dataclass(frozen=True)
 class Side:
-    """A model playing `deck` against `against` (deck names: data/deck_<name>.json)."""
+    """A model playing `deck` against `against` (deck names: data/decks/<name>.json)."""
 
     deck: str
     against: str
@@ -141,8 +142,8 @@ def problems(manifest: Manifest) -> list[str]:
         if not entry.plays:
             found.append(f"{entry.id}: plays no matchup")
         for deck in sorted({deck for side in entry.plays for deck in (side.deck, side.against)}):
-            if not (DATA_DIR / f"deck_{deck}.json").exists():
-                found.append(f"{entry.id}: no deck list data/deck_{deck}.json")
+            if deck not in deck_names():
+                found.append(f"{entry.id}: no deck list data/decks/{deck}.json")
     return found
 
 

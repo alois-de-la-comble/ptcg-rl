@@ -130,7 +130,7 @@ def test_the_manifest_is_checked_before_a_model_is_shared(published):
     each = [
         "Tiny Model: an id is lower case letters, digits, '.', '_' and '-'",
         "Tiny Model: needs the sha256 of model.safetensors and model.json",
-        "Tiny Model: no deck list data/deck_nodeck.json",
+        "Tiny Model: no deck list data/decks/nodeck.json",
     ]
     assert problems(Manifest((broken, broken))) == ["Tiny Model: listed twice"] + each * 2
 

@@ -84,7 +84,7 @@ def _visible_cards(side: dict, stadium: dict | None, side_index: int) -> Counter
 
 
 def test_unseen_cards_are_the_decklist_minus_everything_visible():
-    decklist = Counter(load_deck())
+    decklist = Counter(load_deck().cards)
     for seed in range(20):
         game = Game(seed=seed)
         rng = random.Random(seed)
