@@ -27,7 +27,7 @@ from dataclasses import asdict, dataclass
 import torch
 from torch import nn
 
-from .encode import GLOBALS, OPTION_FLOATS, TOKEN_FLOATS, ZONE_TOKENS, Batch
+from .encode import GLOBALS, LEGACY_TOKEN_FLOATS, OPTION_FLOATS, TOKEN_FLOATS, ZONE_TOKENS, Batch
 from .vocab import ATTACKS, CARDS, DECISION_KINDS, ENERGY_CARDS, MAX_BENCH, OPTION_KINDS, OPTION_ZONES, SOURCES, VOCABULARIES, ZONES, names
 
 
@@ -120,6 +120,8 @@ class PolicyValueNet(nn.Module):
         sequence = torch.cat([summary.unsqueeze(1), zones, pokemon], dim=1)  # (B, 1 + Z + T, W)
         size, always = sequence.shape[0], 1 + zones.shape[1]
         keep = torch.cat([torch.ones(size, always, dtype=torch.bool, device=sequence.device), batch["token_mask"]], dim=1)
+        # No known top card means no extra attention input for pre-existing decks.
+        keep[:, always - 1] = counts[:, -1].sum(-1) > 0
         encoded = self.norm(self.encoder(sequence, src_key_padding_mask=~keep))
 
         summary = encoded[:, 0] + self.subject(_gather(encoded, subject))  # pointer 0 reads the summary itself
@@ -178,6 +180,10 @@ def adapt_state(state: dict, vocab: dict[str, list[str]] | None, fresh: dict) ->
     current ones (they only grow at the end), and two of its layers had another form (`_upgrade_layers`).
     """
     state = _upgrade_layers(dict(state))
+    # Older models assign zero weight to the new turn flags.
+    floats = state["token_floats.weight"]
+    if floats.shape[1] == LEGACY_TOKEN_FLOATS:
+        state["token_floats.weight"] = nn.functional.pad(floats, (0, TOKEN_FLOATS - LEGACY_TOKEN_FLOATS))
     if vocab is None:
         vocab = {}
         for table, name in _TABLES.items():
@@ -214,7 +220,8 @@ def _upgrade_layers(state: dict) -> dict:
     state["zone_total.weight"] = weight[:, -1:].clone()
     state["zone_total.bias"] = bias
     floats = state["token_floats.weight"]
-    energy_cards = floats.shape[1] - TOKEN_FLOATS
+    old_layout = state["zone.weight"].shape[0] <= ZONES["deck_top"]
+    energy_cards = floats.shape[1] - (LEGACY_TOKEN_FLOATS if old_layout else TOKEN_FLOATS)
     state["energy.weight"] = torch.cat([padding, floats[:, 4 : 4 + energy_cards].T])
     state["token_floats.weight"] = torch.cat([floats[:, :4], floats[:, 4 + energy_cards :]], dim=1)
     return state

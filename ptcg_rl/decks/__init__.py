@@ -4,8 +4,9 @@ from functools import cache
 
 from .absolutions import Absolutions
 from .base import DeckProfile
+from .flygon_ex import FlygonEX
 
-PROFILES: dict[str, DeckProfile] = {"absolutions": Absolutions()}
+PROFILES: dict[str, DeckProfile] = {"absolutions": Absolutions(), "flygon_ex": FlygonEX()}
 
 
 @cache

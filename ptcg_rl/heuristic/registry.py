@@ -23,7 +23,12 @@ PLANNABLE: dict[str, Callable[[Position, Side], bool]] = {}
 SUPPORTER_SEARCH: dict[str, Callable[[Side], bool]] = {}
 EVOLUTION_SEARCH: set[str] = set()
 
-POWERS: dict[str, Callable[[Position, Side], list[Position]]] = {}
+POWERS: dict[str, Callable[..., list[Position]]] = {}
+ACTIVATED: set[str] = set()
+ON_EVOLVED_SLOT: set[str] = set()
+SHORTCUTS: set[str] = set()
+COUNTS: dict[str, Callable[[Position], int]] = {}
+DAMAGE: dict[Attack, Callable[[Pokemon, Side, Pokemon], int]] = {}
 ATTACHMENTS: dict[str, Callable[[Position, Side, int], list[Position]]] = {}
 # Live follow-up questions, keyed by decision kind and effect source. The two
 # scores are the immediate evaluation and the best ending of the current turn.
@@ -56,7 +61,15 @@ def trainer(name: str, *, plan=False, supporter_search=None, evolution_search=Fa
     return _register(TRAINERS, name)
 
 
-def power(name: str):
+def damage(pokemon: str, attack: str):
+    return _register(DAMAGE, (pokemon, attack))
+
+
+def power(name: str, *, activated=False, on_evolved_slot=False):
+    if activated:
+        ACTIVATED.add(name)
+    if on_evolved_slot:
+        ON_EVOLVED_SLOT.add(name)
     return _register(POWERS, name)
 
 

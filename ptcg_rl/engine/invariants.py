@@ -5,6 +5,7 @@ from __future__ import annotations
 from itertools import pairwise
 
 from .energy import can_attach_as_energy
+from .registry import ATTACHED_TRAINERS, BASIC_STAGE
 
 
 class InvariantError(AssertionError):
@@ -61,13 +62,17 @@ def check_invariants(game) -> None:
             _fail(f"P{player.index} bench {len(player.bench)} > limit {bench_limit}")
         if player.active is None and player.bench and game.phase == "play" and pending_kind != "promote":
             _fail(f"P{player.index} has a Bench but no Active")
+        if player.deck_top and player.deck_top != player.deck[::-1][:len(player.deck_top)]:
+            _fail("known top differs from actual deck")
         for slot in in_play:
+            if any(card.name not in ATTACHED_TRAINERS for card in slot.attached):
+                _fail(f"invalid attached Trainer on {slot}")
             if slot.damage < 0 or slot.damage % 10:
                 _fail(f"bad damage {slot.damage} on {slot}")
             if not slot.stack[0].definition.is_basic_pokemon:
                 _fail(f"{slot} does not start with a Basic")
             for lower, upper in pairwise(slot.stack):
-                if upper.definition.evolves_from != lower.name:
+                if upper.definition.evolves_from != lower.name and BASIC_STAGE.get(upper.name) != lower.name:
                     _fail(f"{upper.name} cannot evolve from {lower.name}")
             for energy in slot.energies:
                 if not can_attach_as_energy(energy.definition):

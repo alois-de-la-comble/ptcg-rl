@@ -1,12 +1,13 @@
 """Greedy heuristic agent (docs/heuristic.md, build step 3): plays the option with the best
 position evaluation Φ after it, one decision at a time.
 
-`option_scores` gives every option a score (the expected Φ after it). The turn planner will
-replace these scores; behaviour cloning will learn from them.
+The turn planner compares the end-of-turn Φ reachable from each option. Behaviour
+cloning records the chosen action after planning and the profile's priority rules.
 """
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 
 from ..decks import PROFILES
@@ -24,6 +25,7 @@ from ..heuristic.evaluation import (
 )
 from ..heuristic.planner import STRICTLY_BETTER
 from ..heuristic.position import Pokemon, Position, can_attach_to, is_attachable_energy, position_from_observation
+from ..heuristic.search import DISCARD_SEARCHES
 from ..heuristic.settings import NUMERIC_SETTINGS, TEXT_SETTINGS, text_setting
 from .base import Agent
 
@@ -87,27 +89,35 @@ class GreedyAgent(Agent):
         if kind == "setup_bench":
             return [profile.setup_bench_score(option, options, position) for option in options]
         if kind == "choose_count":
-            target = _draw_count(position, max(int(option["label"]) for option in options))
+            choose = registry.COUNTS.get(decision["source"])
+            target = choose(position) if choose else _draw_count(position, max(int(option["label"]) for option in options))
             return [-abs(int(option["label"]) - target) for option in options]
-        if kind == "promote" and text_setting(position.settings, "free_retreat_promote") == "1":
-            free = [index for index, option in enumerate(options) if _retreat_cost(position, option["target"]) == 0]
-            if free:  # docs/heuristic.md 3.1: it can retreat for free into the planned attacker
-                bonus = [100.0 if index in free else 0.0 for index in range(len(options))]
-                return [score + extra for score, extra in zip(self._scores(position, decision), bonus)]
+        if kind in ("discard", "search"):
+            search = DISCARD_SEARCHES.get(decision["source"])
+            if search and search.enabled(position):
+                return search.scores(position, decision, observation["me"]["limbo"], self.end_of_turn_value)
         return self._scores(position, decision)
 
     def _scores(self, position: Position, decision: dict) -> list[float]:
         kind, options = decision["kind"], decision["options"]
         unchanged = self.evaluate(position)
         ends, scores = [], []
-        for option in options:
+        evolve_first = kind == "main" and text_setting(position.settings, "evolve_before_ending") == "1"
+        evolutions = {}
+        for index, option in enumerate(options):
             cases = self._outcomes(position, decision, option)
             if cases is None:
                 self.unhandled[(kind, decision["prompt"].split(":")[0], option["kind"])] += 1
                 ends.append(unchanged)
                 scores.append(unchanged)
                 continue
-            end_of_turn = sum(probability * max(self.end_of_turn_value(outcome) for outcome in alternatives) for probability, alternatives in cases)
+            if evolve_first and (option["kind"] == "evolve" or option["kind"] == "play_trainer" and option["card"] in registry.SHORTCUTS):
+                [(_, alternatives)] = cases
+                end_of_turn, evolutions[index] = max(
+                    ((self.end_of_turn_value(outcome), outcome) for outcome in alternatives), key=lambda pair: pair[0]
+                )
+            else:
+                end_of_turn = sum(probability * max(self.end_of_turn_value(outcome) for outcome in alternatives) for probability, alternatives in cases)
             immediate = sum(probability * max(self.evaluate(outcome) for outcome in alternatives) for probability, alternatives in cases)
             ends.append(end_of_turn)
             scores.append(end_of_turn + TIE_BREAK * immediate)  # on equal endings, take the gain now
@@ -117,6 +127,11 @@ class GreedyAgent(Agent):
                     # A use not worth the power is scored like not using it (the position
                     # unchanged), and loses the tie against "Don't use".
                     scores[-1] -= TIE_BREAK
+        if kind == "promote" and text_setting(position.settings, "free_retreat_promote") == "1" and max(ends) < PHI_GAME_OVER:
+            # Free retreat can reach the planned attacker, but it may cost the action needed to win.
+            for index, option in enumerate(options):
+                if _retreat_cost(position, option["target"]) == 0:
+                    scores[index] += 100.0
         if kind == "main" and (strict := position.me.profile.strict_trainers(position)):
             _keep_unless_strictly_better(options, ends, scores, strict)
         always_attach = text_setting(position.settings, "always_attach")
@@ -128,6 +143,8 @@ class GreedyAgent(Agent):
             _play_a_supporter_before_ending_the_turn(options, scores, position.me.supporter_played)
         if kind == "main" and position.me.profile.hold_bench_powers(position):
             self._hold_bench_powers_until_useful(position, options, scores)
+        if evolutions:
+            _evolve_before_ending(position, options, scores, evolutions)
         if kind == "use_power" and position.me.profile.decline_power(decision["source"], position.me, position):
             _skip_the_power(options, scores)
         return scores
@@ -258,6 +275,10 @@ class GreedyAgent(Agent):
                 forward.discard_pokemon(outcome.me, index)
             else:
                 forward.promote(outcome.me, index)
+                # After the opponent's KO, plan from our next turn with a fresh attachment
+                # and a draw from the public model. A promotion on our own turn stays there.
+                if outcome.current != outcome.viewer and decision.get("turn_ending"):
+                    forward.end_turn(outcome)
             return [(1.0, [outcome])]
         if kind == "choose_target" and source in registry.TARGETS:
             owner, board_position = target
@@ -273,6 +294,8 @@ class GreedyAgent(Agent):
 
     def _main_action(self, position: Position, option: dict) -> list[tuple[float, list[Position]]] | None:
         option_kind, card, target = option["kind"], option["card"], option["target"]
+        if option_kind == "use_power":
+            return [(1.0, forward.use_power(position, forward.index_of(position.me, target[1])) or [position])]
         if option_kind == "play_basic":
             return [(1.0, planner.play_basic(position, card, self.ending_value))]
         if option_kind == "evolve":
@@ -280,7 +303,10 @@ class GreedyAgent(Agent):
         if option_kind == "attach":
             return [(1.0, forward.attach(position, card, target[1]))]
         if option_kind == "play_trainer":
-            return forward.play_trainer(position, card, self.evaluate)
+            # For discard/search effects, compare complete continuations exactly as at the live choices.
+            # Inside an existing plan the planner uses immediate Φ to avoid recursively starting new plans.
+            score = self.end_of_turn_value if card in DISCARD_SEARCHES and DISCARD_SEARCHES[card].enabled(position) else self.evaluate
+            return forward.play_trainer(position, card, score)
         if option_kind == "retreat":
             return [(1.0, forward.retreat(position, target[1]))]
         if option_kind == "attack":
@@ -310,6 +336,25 @@ def _skip_the_power(options: list[dict], scores: list[float]) -> None:
 
 
 ENDS_THE_TURN = {"end_turn", "attack"}
+
+
+def _evolve_before_ending(
+    position: Position, options: list[dict], scores: list[float], evolutions: dict[int, Position],
+) -> None:
+    """Only override an attack or a pass. Keep winning attacks and avoid sacrificing damage."""
+    best = max(range(len(scores)), key=scores.__getitem__)
+    if options[best]["kind"] not in ENDS_THE_TURN or scores[best] >= PHI_GAME_OVER:
+        return
+    for index in sorted(evolutions, key=scores.__getitem__, reverse=True):
+        outcome = evolutions[index]
+        if options[index]["kind"] == "play_trainer":
+            # Don't force a consumable shortcut for a Stage 1.
+            if not any(a.name != b.name and b.definition.stage == 2 for a, b in zip(position.me.pokemon, outcome.me.pokemon)):
+                continue
+        if outcome.me.active.name != position.me.active.name and forward.active_damage_now(outcome) < forward.active_damage_now(position):
+            continue
+        scores[index] = math.nextafter(scores[best], math.inf)
+        return
 
 
 def _attach_before_ending_the_turn(options: list[dict], scores: list[float], pokemon_as_energy: bool) -> None:

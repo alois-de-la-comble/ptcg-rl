@@ -34,6 +34,9 @@ class Decision:
     # out, so agents and trained networks see the same questions as before.
     actor: tuple[int, int] | None = None
 
+    # The answer is private even though the effect itself is public.
+    private: bool = False
+
     def find(self, kind: str | None = None, card: str | None = None, target=None, label: str | None = None) -> int:
         """Index of the single option matching every given filter. Convenient for tests and scripts."""
         matches = self._matching_indices(kind, card, target, label)

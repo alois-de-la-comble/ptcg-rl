@@ -47,6 +47,8 @@ def _problems(deck_name: str) -> list[str]:
             problems.append(f"{name}: no attachment model")
         if name not in vocab.CARDS:
             problems.append(f"{name}: not in the vocabulary (uv run python -m ptcg_rl.rl.vocab)")
+        if name in registry.ATTACHED_TRAINERS and name not in vocab.ATTACHED_CARDS:
+            problems.append(f"{name}: not in the attached-card vocabulary")
         if can_attach_as_energy(card) and name not in vocab.ENERGY_CARDS:
             problems.append(f"{name}: not in the vocabulary of cards attached as Energy")
         if card.is_pokemon:
@@ -54,7 +56,7 @@ def _problems(deck_name: str) -> list[str]:
                 if attack.name not in vocab.ATTACKS:
                     problems.append(f"{name}: attack {attack.name} not in the vocabulary")
                 key = (name, attack.name)
-                if attack.text and not any(key in table for table in (models.HITS, models.EFFECTS, models.PRINTED_DAMAGE_ONLY)):
+                if attack.text and not any(key in table for table in (models.HITS, models.DAMAGE, models.EFFECTS, models.PRINTED_DAMAGE_ONLY)):
                     problems.append(f"{name}: no heuristic model for attack {attack.name}")
                 if attack.text and key not in registry.ATTACKS and key not in NO_CODE_NEEDED:
                     problems.append(f"{name}: attack {attack.name} has text but no effect (@attack)")

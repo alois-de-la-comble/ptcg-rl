@@ -130,3 +130,53 @@ def test_resume_with_an_active_anchor_that_moved(tmp_path, relocate, capsys):
     assert [r["anchor_weight"] for r in records] == [0.5, 0.25 if relocate else 0.0]
     assert ("anchor_kl" in records[-1]) == relocate
     assert ("continuing without the KL penalty" in capsys.readouterr().out) == (not relocate)
+
+
+def test_recording_uses_the_requested_planning_depth_and_matchup(tmp_path, monkeypatch):
+    from helpers import active, hand, start
+
+    from ptcg_rl.engine import Game, observe
+    from ptcg_rl.heuristic import planner
+    from ptcg_rl.rl import clone as recording
+
+    config = RecordConfig(
+        data_dir=str(tmp_path), games=1, workers=0, teacher="greedy:plan_depth=2", matchup=("flygon_ex", "absolutions"),
+    )
+    depths = []
+    best_plan = planner.best_plan
+
+    def trace(position, depth, *args):
+        depths.append(depth)
+        return best_plan(position, depth, *args)
+
+    def winning_position(agents, seed, *, decks, on_decision):
+        assert tuple(deck.name for deck in decks) == config.matchup
+        assert all(agent.settings["plan_depth"] == "2" for agent in agents)
+        game = Game(decks=decks, seed=seed, start=False)
+        active(game, 0, "Trapinch δ", evolutions=["Flygon ex"], energies=["React Energy", "Holon's Castform"])
+        active(game, 1, "Absol ex")
+        hand(game, 0, "Boost Energy")
+        start(game)
+        while not game.done:
+            assert game.pending.player == 0
+            view = observe(game, 0)
+            choice = agents[0].choose(view)
+            on_decision(game, game.pending, view, choice)
+            game.step(choice)
+        assert game.winner == 0
+        return game
+
+    monkeypatch.setattr(planner, "best_plan", trace)
+    monkeypatch.setattr(recording, "play_game", winning_position)
+    record_teacher_games(config)
+    assert depths and set(depths) == {2}
+    assert len(load_dataset(str(tmp_path))) > 0
+    metadata = json.loads((tmp_path / "record.json").read_text())
+    assert metadata["teacher"] == config.teacher and tuple(metadata["matchup"]) == config.matchup
+    config.teacher = "greedy:plan_depth=0"
+    with pytest.raises(ValueError, match="different teacher or matchup"):
+        record_teacher_games(config)
+    config.teacher, config.matchup = metadata["teacher"], ("flygon_ex", "flygon_ex")
+    with pytest.raises(ValueError, match="different teacher or matchup"):
+        record_teacher_games(config)
+    assert json.loads((tmp_path / "record.json").read_text()) == metadata

@@ -1,4 +1,22 @@
 {
+  "dp1-109": {
+    "id": "dp1-109",
+    "name": "PlusPower",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Item"
+    ],
+    "rules": [
+      "Attach PlusPower to 1 of your Pokémon. Discard this card at the end of your turn.",
+      "If the Pokémon PlusPower is attached to attacks, the attack does 10 more damage to the Active Pokémon (before applying Weakness and Resistance)."
+    ],
+    "set": {
+      "id": "dp1",
+      "name": "Diamond & Pearl"
+    },
+    "number": "109",
+    "image": "https://images.pokemontcg.io/dp1/109_hires.png"
+  },
   "dp1-115": {
     "id": "dp1-115",
     "name": "Super Scoop Up",
@@ -15,6 +33,40 @@
     },
     "number": "115",
     "image": "https://images.pokemontcg.io/dp1/115_hires.png"
+  },
+  "dp1-116": {
+    "id": "dp1-116",
+    "name": "Warp Point",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Item"
+    ],
+    "rules": [
+      "Your opponent switches 1 of his or her Defending Pokémon with 1 of his or her Benched Pokémon, if any. You switch 1 of your Active Pokémon with 1 of your Benched Pokémon, if any."
+    ],
+    "set": {
+      "id": "dp1",
+      "name": "Diamond & Pearl"
+    },
+    "number": "116",
+    "image": "https://images.pokemontcg.io/dp1/116_hires.png"
+  },
+  "dp1-119": {
+    "id": "dp1-119",
+    "name": "Switch",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Item"
+    ],
+    "rules": [
+      "Switch 1 of your Active Pokémon with 1 of your Benched Pokémon."
+    ],
+    "set": {
+      "id": "dp1",
+      "name": "Diamond & Pearl"
+    },
+    "number": "119",
+    "image": "https://images.pokemontcg.io/dp1/119_hires.png"
   },
   "ex10-102": {
     "id": "ex10-102",
@@ -288,6 +340,54 @@
     "number": "69",
     "image": "https://images.pokemontcg.io/ex11/69_hires.png"
   },
+  "ex11-70": {
+    "id": "ex11-70",
+    "name": "Holon's Magnemite",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic"
+    ],
+    "hp": "40",
+    "types": [
+      "Metal"
+    ],
+    "rules": [
+      "You may attach this as an Energy card from your hand to 1 of your Pokémon. While attached, this card is a Special Energy card and provides Colorless Energy."
+    ],
+    "attacks": [
+      {
+        "name": "Linear Attack",
+        "cost": [
+          "Metal"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "",
+        "text": "Choose 1 of your opponent's Pokémon. This attack does 10 damage to that Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)"
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Fire",
+        "value": "×2"
+      }
+    ],
+    "resistances": [
+      {
+        "type": "Grass",
+        "value": "-30"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex11",
+      "name": "Delta Species"
+    },
+    "number": "70",
+    "image": "https://images.pokemontcg.io/ex11/70_hires.png"
+  },
   "ex11-71": {
     "id": "ex11-71",
     "name": "Holon's Voltorb",
@@ -329,6 +429,44 @@
     },
     "number": "71",
     "image": "https://images.pokemontcg.io/ex11/71_hires.png"
+  },
+  "ex11-91": {
+    "id": "ex11-91",
+    "name": "Holon Farmer",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Supporter"
+    ],
+    "rules": [
+      "You can play only one Supporter card each turn. When you play this card, put it next to your Active Pokémon. When your turn ends, discard this card.",
+      "Discard a card from your hand. If you can't discard a card from your hand, you can't play this card.",
+      "Search your discard pile for 3 basic Energy cards and any combination of 3 Basic Pokémon or Evolution cards, show them to your opponent, and put them on top of your deck. Shuffle your deck afterward."
+    ],
+    "set": {
+      "id": "ex11",
+      "name": "Delta Species"
+    },
+    "number": "91",
+    "image": "https://images.pokemontcg.io/ex11/91_hires.png"
+  },
+  "ex11-95": {
+    "id": "ex11-95",
+    "name": "Holon Researcher",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Supporter"
+    ],
+    "rules": [
+      "You can play only one Supporter card each turn. When you play this card, put it next to your Active Pokémon. When your turn ends, discard this card.",
+      "Discard a card from your hand. If you can't discard a card from your hand, you can't play this card.",
+      "Search your deck for a Metal Energy card or a Basic Pokémon (or Evolution card) that has δ on its card, show it to your opponent, and put it into your hand. Shuffle your deck afterward."
+    ],
+    "set": {
+      "id": "ex11",
+      "name": "Delta Species"
+    },
+    "number": "95",
+    "image": "https://images.pokemontcg.io/ex11/95_hires.png"
   },
   "ex11-97": {
     "id": "ex11-97",
@@ -384,6 +522,112 @@
     },
     "number": "75",
     "image": "https://images.pokemontcg.io/ex12/75_hires.png"
+  },
+  "ex12-81": {
+    "id": "ex12-81",
+    "name": "Rainbow Energy",
+    "supertype": "Energy",
+    "subtypes": [
+      "Special"
+    ],
+    "rules": [
+      "Attach Rainbow Energy to 1 of your Pokémon. While in play, Rainbow Energy provides every type of Energy but provides only 1 Energy at a time. (Has no effect other than providing Energy.) When you attach this card from your hand to 1 of your Pokémon, put 1 damage counter on that Pokémon."
+    ],
+    "set": {
+      "id": "ex12",
+      "name": "Legend Maker"
+    },
+    "number": "81",
+    "image": "https://images.pokemontcg.io/ex12/81_hires.png"
+  },
+  "ex12-82": {
+    "id": "ex12-82",
+    "name": "React Energy",
+    "supertype": "Energy",
+    "subtypes": [
+      "Special"
+    ],
+    "rules": [
+      "React Energy provides Colorless Energy."
+    ],
+    "set": {
+      "id": "ex12",
+      "name": "Legend Maker"
+    },
+    "number": "82",
+    "image": "https://images.pokemontcg.io/ex12/82_hires.png"
+  },
+  "ex12-87": {
+    "id": "ex12-87",
+    "name": "Flygon ex",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Stage 2",
+      "ex"
+    ],
+    "hp": "150",
+    "types": [
+      "Colorless"
+    ],
+    "evolvesFrom": "Vibrava",
+    "rules": [
+      "When Pokémon-ex has been Knocked Out, your opponent takes 2 Prize cards."
+    ],
+    "abilities": [
+      {
+        "name": "Emerge Charge",
+        "text": "Once during your turn, when you play Flygon ex from your hand to evolve 1 of your Pokémon, you may search your discard pile for up to 2 Energy cards and attach them to Flygon ex.",
+        "type": "Poké-Power"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Reactive Blast",
+        "cost": [
+          "Lightning",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "40+",
+        "text": "You may discard any number of React Energy cards attached to Flygon ex. If you do, this attack does 40 damage plus 30 more damage for each Energy card you discarded."
+      },
+      {
+        "name": "Dragon Claw",
+        "cost": [
+          "Grass",
+          "Lightning",
+          "Colorless",
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 5,
+        "damage": "100",
+        "text": ""
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Colorless",
+        "value": "×2"
+      }
+    ],
+    "resistances": [
+      {
+        "type": "Lightning",
+        "value": "-30"
+      }
+    ],
+    "retreatCost": [
+      "Colorless",
+      "Colorless"
+    ],
+    "convertedRetreatCost": 2,
+    "set": {
+      "id": "ex12",
+      "name": "Legend Maker"
+    },
+    "number": "87",
+    "image": "https://images.pokemontcg.io/ex12/87_hires.png"
   },
   "ex12-88": {
     "id": "ex12-88",
@@ -478,6 +722,117 @@
     "number": "44",
     "image": "https://images.pokemontcg.io/ex13/44_hires.png"
   },
+  "ex13-54": {
+    "id": "ex13-54",
+    "name": "Vibrava δ",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Stage 1"
+    ],
+    "hp": "80",
+    "types": [
+      "Grass"
+    ],
+    "evolvesFrom": "Trapinch",
+    "attacks": [
+      {
+        "name": "Knock Away",
+        "cost": [
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "20+",
+        "text": "Flip a coin. If heads, this attack does 20 damage plus 10 more damage."
+      },
+      {
+        "name": "Cutting Wind",
+        "cost": [
+          "Grass",
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 3,
+        "damage": "40",
+        "text": ""
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Colorless",
+        "value": "×2"
+      }
+    ],
+    "resistances": [
+      {
+        "type": "Lightning",
+        "value": "-30"
+      },
+      {
+        "type": "Fighting",
+        "value": "-30"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex13",
+      "name": "Holon Phantoms"
+    },
+    "number": "54",
+    "image": "https://images.pokemontcg.io/ex13/54_hires.png"
+  },
+  "ex13-84": {
+    "id": "ex13-84",
+    "name": "Trapinch δ",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic"
+    ],
+    "hp": "50",
+    "types": [
+      "Grass"
+    ],
+    "attacks": [
+      {
+        "name": "Big Bite",
+        "cost": [
+          "Grass"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "10",
+        "text": "The Defending Pokémon can't retreat during your opponent's next turn."
+      },
+      {
+        "name": "Mud Slap",
+        "cost": [
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 2,
+        "damage": "20",
+        "text": ""
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Grass",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex13",
+      "name": "Holon Phantoms"
+    },
+    "number": "84",
+    "image": "https://images.pokemontcg.io/ex13/84_hires.png"
+  },
   "ex13-85": {
     "id": "ex13-85",
     "name": "Holon Adventurer",
@@ -496,6 +851,23 @@
     },
     "number": "85",
     "image": "https://images.pokemontcg.io/ex13/85_hires.png"
+  },
+  "ex13-90": {
+    "id": "ex13-90",
+    "name": "Rare Candy",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Item"
+    ],
+    "rules": [
+      "Choose 1 of your Basic Pokémon in play. If you have a Stage 1 or Stage 2 card that evolves from that Pokémon in your hand, put that card on the Basic Pokémon. (This counts as evolving that Pokémon.)"
+    ],
+    "set": {
+      "id": "ex13",
+      "name": "Holon Phantoms"
+    },
+    "number": "90",
+    "image": "https://images.pokemontcg.io/ex13/90_hires.png"
   },
   "ex14-85": {
     "id": "ex14-85",
@@ -618,6 +990,104 @@
     "number": "19",
     "image": "https://images.pokemontcg.io/ex15/19_hires.png"
   },
+  "ex15-56": {
+    "id": "ex15-56",
+    "name": "Nidoran ♀ δ",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic"
+    ],
+    "hp": "40",
+    "types": [
+      "Metal"
+    ],
+    "attacks": [
+      {
+        "name": "Tail Whip",
+        "cost": [
+          "Colorless"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "",
+        "text": "Flip a coin. If heads, the Defending Pokémon can't attack during your opponent's next turn."
+      },
+      {
+        "name": "Scratch",
+        "cost": [
+          "Colorless"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "10",
+        "text": ""
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Psychic",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless"
+    ],
+    "convertedRetreatCost": 1,
+    "set": {
+      "id": "ex15",
+      "name": "Dragon Frontiers"
+    },
+    "number": "56",
+    "image": "https://images.pokemontcg.io/ex15/56_hires.png"
+  },
+  "ex15-7": {
+    "id": "ex15-7",
+    "name": "Nidoqueen δ",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Stage 2"
+    ],
+    "hp": "100",
+    "types": [
+      "Metal"
+    ],
+    "evolvesFrom": "Nidorina",
+    "abilities": [
+      {
+        "name": "Invitation",
+        "text": "Once during your turn (before your attack), you may search your deck for a Basic Pokémon or Evolution card, show it to your opponent, and put it into your hand. Shuffle your deck afterward. This power can't be used if Nidoqueen is affected by a Special Condition.",
+        "type": "Poké-Power"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Vengeance",
+        "cost": [
+          "Colorless",
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 3,
+        "damage": "30+",
+        "text": "Does 30 damage plus 10 more damage for each Basic Pokémon and each Evolution card in your discard pile. You can't add more than 60 damage in this way."
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Psychic",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless",
+      "Colorless"
+    ],
+    "convertedRetreatCost": 2,
+    "set": {
+      "id": "ex15",
+      "name": "Dragon Frontiers"
+    },
+    "number": "7",
+    "image": "https://images.pokemontcg.io/ex15/7_hires.png"
+  },
   "ex15-75": {
     "id": "ex15-75",
     "name": "Holon Mentor",
@@ -636,6 +1106,41 @@
     },
     "number": "75",
     "image": "https://images.pokemontcg.io/ex15/75_hires.png"
+  },
+  "ex15-82": {
+    "id": "ex15-82",
+    "name": "TV Reporter",
+    "supertype": "Trainer",
+    "subtypes": [
+      "Supporter"
+    ],
+    "rules": [
+      "You can play only one Supporter card each turn. When you play this card, put it next to your Active Pokémon. When your turn ends, discard this card.",
+      "Draw 3 cards. Then discard any 1 card from your hand."
+    ],
+    "set": {
+      "id": "ex15",
+      "name": "Dragon Frontiers"
+    },
+    "number": "82",
+    "image": "https://images.pokemontcg.io/ex15/82_hires.png"
+  },
+  "ex15-87": {
+    "id": "ex15-87",
+    "name": "Boost Energy",
+    "supertype": "Energy",
+    "subtypes": [
+      "Special"
+    ],
+    "rules": [
+      "Boost Energy can be attached only to an Evolved Pokémon. Discard Boost Energy at the end of the turn it was attached. Boost Energy provides ColorlessColorlessColorless Energy. The Pokémon Boost Energy is attached to can't retreat. If the Pokémon Boost Energy is attached to isn't an Evolved Pokémon, discard Boost Energy."
+    ],
+    "set": {
+      "id": "ex15",
+      "name": "Dragon Frontiers"
+    },
+    "number": "87",
+    "image": "https://images.pokemontcg.io/ex15/87_hires.png"
   },
   "ex15-97": {
     "id": "ex15-97",
@@ -850,6 +1355,115 @@
     },
     "number": "92",
     "image": "https://images.pokemontcg.io/ex16/92_hires.png"
+  },
+  "ex8-20": {
+    "id": "ex8-20",
+    "name": "Magcargo",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Stage 1"
+    ],
+    "hp": "80",
+    "types": [
+      "Fire"
+    ],
+    "evolvesFrom": "Slugma",
+    "abilities": [
+      {
+        "name": "Smooth Over",
+        "text": "Once during your turn (before your attack), you may search your deck for a card. Shuffle your deck, then put that card on top of your deck. This power can't be used if Magcargo is affected by a Special Condition.",
+        "type": "Poké-Power"
+      }
+    ],
+    "attacks": [
+      {
+        "name": "Knock Over",
+        "cost": [
+          "Colorless"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "10",
+        "text": "You may discard any Stadium card in play."
+      },
+      {
+        "name": "Combustion",
+        "cost": [
+          "Fire",
+          "Colorless",
+          "Colorless"
+        ],
+        "convertedEnergyCost": 3,
+        "damage": "50",
+        "text": ""
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Water",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless",
+      "Colorless",
+      "Colorless"
+    ],
+    "convertedRetreatCost": 3,
+    "set": {
+      "id": "ex8",
+      "name": "Deoxys"
+    },
+    "number": "20",
+    "image": "https://images.pokemontcg.io/ex8/20_hires.png"
+  },
+  "ex8-74": {
+    "id": "ex8-74",
+    "name": "Slugma",
+    "supertype": "Pokémon",
+    "subtypes": [
+      "Basic"
+    ],
+    "hp": "50",
+    "types": [
+      "Fire"
+    ],
+    "attacks": [
+      {
+        "name": "Collect",
+        "cost": [
+          "Colorless"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "",
+        "text": "Draw a card."
+      },
+      {
+        "name": "Combustion",
+        "cost": [
+          "Fire"
+        ],
+        "convertedEnergyCost": 1,
+        "damage": "10",
+        "text": ""
+      }
+    ],
+    "weaknesses": [
+      {
+        "type": "Water",
+        "value": "×2"
+      }
+    ],
+    "retreatCost": [
+      "Colorless",
+      "Colorless"
+    ],
+    "convertedRetreatCost": 2,
+    "set": {
+      "id": "ex8",
+      "name": "Deoxys"
+    },
+    "number": "74",
+    "image": "https://images.pokemontcg.io/ex8/74_hires.png"
   },
   "ex9-84": {
     "id": "ex9-84",

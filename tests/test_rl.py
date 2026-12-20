@@ -3,7 +3,6 @@
 import random
 
 import numpy as np
-
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -204,3 +203,52 @@ def test_policy_agent_assesses_a_decision():
     probabilities, value = agent.assess(observe(game, game.pending.player))
     assert len(probabilities) == len(game.pending.options)
     assert abs(sum(probabilities) - 1) < 1e-5 and -1 <= value <= 1
+
+
+def test_recordings_without_deck_top_shift_only_nonzero_pointers():
+    items = [encode(observation) for observation, _ in random_observations(2)]
+    batch = collate(items)
+    legacy = {key: getattr(batch, key).copy() for key in batch.__slots__}
+    legacy["zones"] = legacy["zones"][:, :-1]
+    legacy["token_floats"] = legacy["token_floats"][..., :-3]
+    assert legacy["option_ints"][..., 4].any()
+    for pointers in (legacy["option_ints"][..., 4], legacy["decision"][..., 2]):
+        pointers[pointers > 0] -= 1
+    upgraded = upgrade_arrays(legacy)
+    for key in batch.__slots__:
+        assert np.array_equal(upgraded[key], getattr(batch, key)), key
+
+
+def test_private_top_card_and_attached_trainers_have_distinct_inputs():
+    from helpers import act, active, hand, start
+
+    from ptcg_rl.engine import load_deck
+    from ptcg_rl.rl.vocab import ATTACHED_CARDS
+
+    deck = load_deck("flygon_ex")
+    game = Game(decks=(deck, deck), seed=12, start=False)
+    active(game, 0, "Slugma", evolutions=["Magcargo"], energies=["L"])
+    active(game, 1, "Slugma")
+    hand(game, 0, "PlusPower")
+    start(game)
+    act(game, kind="play_trainer")
+    act(game, kind="use_power")
+    act(game, card="Flygon ex")
+    item = encode(observe(game, 0))
+    assert item.zones[ZONE_TOKENS.index((1, "deck_top")), CARDS["Flygon ex"] - 1] == 0.25
+    assert item.token_energy[0, ATTACHED_CARDS["PlusPower"] - 1] == 0.25
+    assert item.token_floats[0, 4] == pytest.approx(0.2)
+    assert item.token_floats[0, -3:].tolist() == [1, 0, 0]
+
+
+def test_checkpoint_without_turn_flags_ignores_new_columns():
+    net = PolicyValueNet(SMALL)
+    for state, vocab in ((net.state_dict(), net.checkpoint()["vocab"]), (_legacy(net), None)):
+        state["token_floats.weight"] = state["token_floats.weight"][:, :-3]
+        state["zone.weight"] = state["zone.weight"][:-1]
+        if vocab:
+            vocab = vocab | {"zones": vocab["zones"][:-1]}
+        upgraded = adapt_state(state, vocab, net.state_dict())
+        assert not upgraded["token_floats.weight"][:, -3:].any()
+        assert torch.equal(upgraded["token_floats.weight"][:, :-3], net.token_floats.weight[:, :-3])
+        assert torch.equal(upgraded["energy.weight"], net.energy.weight)

@@ -16,7 +16,7 @@ from ..engine.energy import POKEMON_AS_ENERGY, can_pay, energy_units_from_names
 from . import forward
 from .attacks import attack_cost, available_attacks
 from .evaluation import _probability_none, energy_left, prizes_needed
-from .position import Pokemon, Position, Side
+from .position import Pokemon, Position, Side, can_attach_to
 
 
 def _plain_energy(name: str) -> bool:
@@ -49,6 +49,8 @@ def _useful_energies(pokemon: Pokemon, attacking: Side, defending: Side, positio
     baseline = _payable(pokemon, [], attacking, defending, position)
     chosen: dict[frozenset[str], str] = {}
     for name in energy_names(attacking):
+        if not can_attach_to(name, pokemon):
+            continue
         payable = _payable(pokemon, [name], attacking, defending, position)
         if payable != baseline and payable not in chosen:
             chosen[payable] = name

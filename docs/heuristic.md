@@ -165,14 +165,19 @@ Risk of having no Pokémon left: −20 when only one Pokémon is in play and the
 
 **Energy left:** 8 points per energy card not yet discarded (attached, in hand, or unseen). Attaching keeps it; discarding energy to retreat or for Thunder Blast costs it. This was the fix for the retreat loop, and it was the biggest single gain against random.
 
+**Emerge Charge (Flygon EX only).** The discard contribution counts at most one Boost, three React and two Rainbow or Lightning combined. Holon's Castform and Holon's Magnemite cannot be recovered. The owner selected provisional values of 4 board points per eligible card to offset `energy_left`, plus 4 more (`emerge_charge_bonus`) when the player already attached or still has a known Energy with a legal target. Without that opportunity only the compensation applies. With it, six eligible cards give 48 gross board points, including 24 points of compensation. Retrieving a card removes its contribution as the discard changes.
+
+The caps estimate resources across future evolutions. Emerge Charge itself attaches at most two cards per evolution. The premium is a potential computed on the whole current reserve. Losing the last legal attachment option can therefore change the premium for several cards at once. The plan compares actual attacks and alternative attachments under Φ. A positive bonus does not guarantee a particular discard or force an attack.
+
 ## 3. Turn plan
 
 Rather than playing cards one after the other, the heuristic sets an objective for the turn and plays the cards that reach it.
 
 ### 3.1 New Active after a Knock Out
 
-1. If a Pokémon has no retreat cost (Jolteon ex, Espeon ex), promote it: it can retreat for free into the planned attacker.
-2. Otherwise, promote the best Pokémon for the turn's objective.
+When the opponent's attack or end-of-turn effects force a promotion, advance the model to our turn for each possible Active. Reset the attachment and other turn flags and draw one unknown card, unless the top card is already known. The default `plan_depth=1` then sees an attachment followed by an attack. A mid-turn Knock Out from a power leaves the current player and turn unchanged. The public `turn_ending` flag on the promotion decision distinguishes these cases.
+
+Prefer a winning plan over the free-retreat bonus. Otherwise the existing preference for a free retreat applies. The same rules cover a Flygon ex that can win with Boost Energy and Dragon Claw and a Nidoqueen δ that can win with Boost Energy and Vengeance.
 
 ### 3.2 Candidate plans
 
@@ -201,7 +206,15 @@ A deeper search, to the end of our next turn, is the next step. It may not add m
 
 ### 3.5 Option scores (for behaviour cloning)
 
-At every decision, each legal option gets the value of the best plan that starts with it. Decisions outside any plan (which card to discard, setup, mulligan draws) fall back on Φ after the option. Cloning uses the softmax of these scores rather than the argmax, which keeps the entropy PPO needs to explore.
+Main actions use the best plan starting with each option. Setup, counts and some follow-up choices have their own scoring rules. Scores for distinct decision types have different scales.
+
+**Evolve before ending the turn.** All greedy profiles default to `evolve_before_ending=1`. If an attack or a pass would win the ranking, prefer the highest-ranked eligible evolution. Preserve an immediate winning attack. When evolving the Active, compare the maximum damage available now against the opposing Active, capped at its remaining HP. Do not force the evolution if damage decreases. Ordinary evolutions qualify. A consumable shortcut qualifies when its best projected result reaches Stage 2. A shortcut to Stage 1 remains available through ordinary planning. The priority uses the next representable score above the selected ending, so it changes the argmax without introducing a calibrated weight. It has negligible effect on a softmax. Use `evolve_before_ending=0` to disable the override.
+
+**Discard before a search.** When deciding whether to play Holon Mentor or Holon Researcher, which card to discard, and which cards to pick, maximize planned end-of-turn Φ after the search. For each discard, enumerate legal combinations including duplicates and stopping early. Mentor takes up to three Basics with at most 100 HP each. Researcher takes up to one eligible card. The usual hand weight of 0.1 applies alongside the board and prize terms.
+
+The turn planner follows one greedy path through up to `plan_depth` additional actions, retaining the best ending along that path. At depth 2 it can bench Nidoran ♀ δ and play Rare Candy for Nidoqueen δ before attacking. When a search itself occurs inside a hypothetical future action, rank its outcomes by immediate Φ to avoid recursively restarting the planner. The agent recalculates the full plan at the next actual decision. See the [cloning experiment](rl-memo.md#planning-depth-for-the-teacher).
+
+Before the first search, the estimate treats unseen copies as available, bounded by deck size. Once prizes are known they are excluded. Each live pick conditions on the cards already taken, which are temporarily outside both hand and deck. Ties follow option order. The historical `mentor_discard=before_search` setting remains available. Earlier benchmark rows using `after_search` used sequential global Φ estimates and predate this change.
 
 ## 4. Opponent model
 

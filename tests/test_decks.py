@@ -7,8 +7,7 @@ import pytest
 
 from ptcg_rl.agents import agent_plays
 from ptcg_rl.arena import play_match
-from ptcg_rl.engine import Deck, Game, card_db, deck_names, load_deck, observe, parse_matchup
-from ptcg_rl.engine import carddb
+from ptcg_rl.engine import Deck, Game, card_db, carddb, deck_names, load_deck, observe, parse_matchup
 
 
 def test_a_deck_file_gives_its_title_and_60_cards():
@@ -52,7 +51,9 @@ def test_two_cards_cannot_share_a_name(tmp_path, monkeypatch):
 def test_agents_only_play_the_decks_they_know():
     assert agent_plays("random", "absolutions", "anything")
     assert agent_plays("greedy:plan_depth=0", "absolutions", "absolutions")
-    assert not agent_plays("greedy", "absolutions", "flygon_ex")  # it values both sides
+    assert agent_plays("greedy", "absolutions", "flygon_ex")
+    assert agent_plays("greedy", "flygon_ex", "absolutions")
+    assert agent_plays("greedy", "flygon_ex", "flygon_ex")
     assert not agent_plays("greedy_v2", "flygon_ex", "absolutions")
     with pytest.raises(ValueError, match="greedy doesn't play absolutions against other"):
         play_match(["greedy", "random"], 1, matchup=("absolutions", "other"))

@@ -48,6 +48,11 @@ def planned_actions(position: Position, evaluate: Callable[[Position], float], e
         if name in registry.PLANNABLE and _can_play_trainer(position, side, name):
             for probability, alternatives in forward.play_trainer(position, name, evaluate):
                 actions.append(alternatives)
+    for index, pokemon in enumerate(side.pokemon):
+        if pokemon.definition.power in registry.ACTIVATED:
+            outcomes = forward.use_power(position, index)
+            if outcomes:
+                actions.append(outcomes)
     if not side.retreated and side.can_retreat:
         for index in range(1, len(side.pokemon)):
             actions.append(forward.retreat(position, index))

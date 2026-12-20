@@ -12,6 +12,7 @@ TEXT_SETTINGS = {
     "attack_value": "marginal",  # "printed": 20 per prize taken plus 4 per damage counter (the owner's first table)
     "power_progress": "attacks",  # Cursed Eyes and Yellow Ray only count when they save an attack ("damage": always)
     "free_retreat_promote": "1",  # promote a Pokémon that retreats for free into the planned attacker
+    "evolve_before_ending": "1",  # prefer an evolution before a non-winning attack or pass if damage is preserved
     "always_attach": "all",  # the turn doesn't end while an energy can be attached, Castform and Voltorb included ("1": energy cards only, "0": off)
     "always_supporter": "0",  # 1: the turn doesn't end while a Supporter can be played
 }

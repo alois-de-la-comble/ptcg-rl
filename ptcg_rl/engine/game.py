@@ -22,8 +22,8 @@ from typing import Callable, Iterable
 
 from . import registry, rules
 from .carddb import AttackDef, CardDef, card_db
-from .decks import Deck, load_deck
 from .decisions import Decision, Option
+from .decks import Deck, load_deck
 from .energy import attack_damage_bonus, can_attach_as_energy, can_pay, card_energy_units, slot_energy_units
 from .rules import BENCH_SIZE, NO_ATTACK, NO_RETREAT, PROTECTED
 from .state import Card, PlayerState, PokemonSlot, first_of_each_name
@@ -103,6 +103,7 @@ class Game:
                 next_uid += 1
             self.players.append(player)
         self.turn = 0
+        self.turn_ending = False  # public timing of a forced promotion after an attack vs a mid-turn effect
         self.current = 0
         self.first_player: int | None = None
         self.stadium: Card | None = None
@@ -211,6 +212,7 @@ class Game:
         return heads
 
     def shuffle(self, player: PlayerState) -> None:
+        player.deck_top.clear()
         self.rng.shuffle(player.deck)
 
     def draw(self, player: PlayerState, count: int) -> int:
@@ -220,6 +222,8 @@ class Game:
             if not player.deck:
                 break
             card = player.deck.pop()
+            if player.deck_top:
+                player.deck_top.pop(0)
             card.shown = False
             player.hand.append(card)
             drawn += 1
@@ -286,27 +290,27 @@ class Game:
         slot.effects[effect] = self.turn + 1
 
     def can_evolve(self, slot: PokemonSlot) -> bool:
-        """Whether `slot` may evolve now, by an Evolution card or Rare Candy: not during either player's
+        """Whether `slot` may evolve now, by ordinary evolution: not during either player's
         first turn, nor the turn it was put into play or last evolved."""
         return self.turn > 2 and slot.turn_played < self.turn and slot.turn_evolved < self.turn
 
     # ------------------------------------------------------------------ choices (generators: use with `yield from`)
 
-    def ask(self, player: int, kind: str, options: list[Option], prompt: str = "", *, source: str | None = None, subject=None, actor=None):
+    def ask(self, player: int, kind: str, options: list[Option], prompt: str = "", *, source: str | None = None, subject=None, actor=None, private=False):
         """Yield a Decision and return the chosen Option."""
         if not options:
             raise RuntimeError(f"decision {kind} without options")
-        choice = yield Decision(player, kind, prompt, tuple(options), source, subject, actor)
+        choice = yield Decision(player, kind, prompt, tuple(options), source, subject, actor, private)
         return choice
 
     def choose_card(
-        self, player: int, cards: list[Card], prompt: str, *, allow_none=False, none_label="None", kind="choose_card", source=None, subject=None
+        self, player: int, cards: list[Card], prompt: str, *, allow_none=False, none_label="None", kind="choose_card", source=None, subject=None, private=False
     ):
         """Pick one card among `cards`; identical cards are one option. Returns the Card or None."""
         options = [Option("card", card.name, card.name, value=card) for card in first_of_each_name(cards)]
         if allow_none or not options:
             options.append(Option("skip", none_label))
-        choice = yield from self.ask(player, kind, options, prompt, source=source, subject=subject)
+        choice = yield from self.ask(player, kind, options, prompt, source=source, subject=subject, private=private)
         return choice.value
 
     def choose_slot(
@@ -336,6 +340,7 @@ class Game:
 
     def search_deck(self, player: PlayerState, matches: Callable[[Card], bool], up_to: int, prompt: str, *, source: str | None = None):
         """Search the deck for up to `up_to` cards matching `matches` (may fail to find), then shuffle."""
+        player.deck_top.clear()
         player.has_searched_deck = True
         found: list[Card] = []
         for _ in range(up_to):
@@ -352,6 +357,14 @@ class Game:
         if found:
             self.log_message(f"  P{player.index} finds {', '.join(card.name for card in found)}")
         return found
+
+    def choose_discard(self, player: PlayerState, candidates: list[Card], source: str, *, optional=False, subject=None):
+        """One card in a public discard pile. Preserve the zone in the observation."""
+        options = [Option("card", card.name, card.name, value=("discard", card.name)) for card in first_of_each_name(candidates)]
+        if optional:
+            options.append(Option("skip", "Stop"))
+        choice = yield from self.ask(player.index, "choose_card", options, f"{source}: choose from discard", source=source, subject=subject)
+        return None if choice.card is None else self.take_card(player.discard, choice.card)
 
     def discard_from_hand(self, player: PlayerState, prompt: str = "Discard a card from your hand", *, source: str | None = None):
         card = yield from self.choose_card(player.index, list(player.hand), prompt, kind="discard", source=source)
@@ -412,7 +425,7 @@ class Game:
             return 0
         owner = self.players[target.owner]
         if target is owner.active:
-            amount += attack_damage_bonus(attacker.definition, [card.name for card in attacker.energies])
+            amount += attack_damage_bonus(attacker.definition, [card.name for card in (*attacker.energies, *attacker.attached)])
             attacker_type = attacker.definition.type
             if target.definition.weakness == attacker_type:
                 amount *= 2
@@ -493,6 +506,7 @@ class Game:
             self.draw(player, 1)
         while True:
             option = yield from self.ask(player.index, "main", self.main_options(player), "Choose an action")
+            self.turn_ending = option.kind in ("end_turn", "attack")
             if option.kind == "end_turn":
                 self.log_message(f"  P{player.index} ends the turn")
                 break
@@ -506,13 +520,14 @@ class Game:
         player.discard.extend(player.supporter_zone)
         player.supporter_zone.clear()
         yield from self._checkup()
+        self.turn_ending = False
         self.current = 1 - self.current
 
     def _end_of_turn_effects(self, player: PlayerState):
         """The END_OF_TURN hooks of the cards attached to the Pokémon in play, the current player's first."""
         for each_player in (player, self.opponent(player)):
             for slot in each_player.in_play():
-                for card in list(slot.energies):
+                for card in [*slot.energies, *slot.attached]:
                     effect = registry.END_OF_TURN.get(card.name)
                     if effect is not None:
                         yield from _run_effect(effect(self, slot, card))
@@ -589,7 +604,7 @@ class Game:
         options: list[Option] = []
         energy_units = slot_energy_units(active)
         if player.bench and not player.retreated and len(energy_units) >= active.definition.retreat:
-            if not (active.effects and active.has_effect(NO_RETREAT, self.turn)):
+            if not active.has_effect(NO_RETREAT, self.turn) and not any(c.name in registry.BLOCKS_RETREAT for c in active.energies):
                 for slot, position in in_play[1:]:  # the Bench
                     options.append(Option("retreat", f"Retreat {active.name} for {slot.name}", slot.name, position, slot))
         if active.effects and active.has_effect(NO_ATTACK, self.turn):
@@ -649,8 +664,9 @@ class Game:
         else:
             self.limbo.append(card)
             yield from _run_effect(effect.play(self, player, card))
-            self.limbo.remove(card)
-            player.discard.append(card)
+            if card in self.limbo:  # an attached Trainer has already left limbo
+                self.limbo.remove(card)
+                player.discard.append(card)
 
     def _do_use_power(self, player: PlayerState, option: Option):
         slot = option.value

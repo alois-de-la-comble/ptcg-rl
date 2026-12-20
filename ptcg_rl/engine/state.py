@@ -51,6 +51,7 @@ class PokemonSlot:
     # Lasting effects (rules.PROTECTED, NO_RETREAT, NO_ATTACK…) -> the turn during which each applies.
     # They end when the Pokémon evolves or leaves the Active Spot.
     effects: dict[str, int] = field(default_factory=dict)
+    attached: list[Card] = field(default_factory=list)  # Trainers, separate from Energy
     power_used_turn: int = -1  # the turn its activated Poké-Power was last used (once per turn)
 
     @property
@@ -99,7 +100,7 @@ class PokemonSlot:
         return self.effects.get(effect, -1)
 
     def all_cards(self) -> list[Card]:
-        return [*self.stack, *self.energies]
+        return [*self.stack, *self.energies, *self.attached]
 
     def clear_conditions_and_effects(self) -> None:
         """When a Pokémon evolves or leaves the Active Spot."""
@@ -133,6 +134,7 @@ class PlayerState:
     mulligans: int = 0
     # Once the player has looked through their deck, they know its contents, hence their prizes by subtraction.
     has_searched_deck: bool = False
+    deck_top: list[Card] = field(default_factory=list)  # known to this player, next draw first
 
     def in_play(self) -> list[PokemonSlot]:
         """Active first, then the Bench in order."""

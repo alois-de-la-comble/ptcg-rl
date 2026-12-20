@@ -209,7 +209,34 @@ Two speed-ups are not implemented yet. Collecting the next batch while the GPU u
 - `fit`: cross-entropy on the teacher's answer, plus the value loss, with Adam and a cosine learning rate. One game in 20 is held out to measure agreement on games the network never saw. It ends with evaluation games against `greedy:plan_depth=0`.
 - `scripts/train.py --init runs/clone/latest.pt`: PPO starts from the clone (its network sizes replace `--width` and `--layers`) and adds `anchor_weight × KL(clone ‖ current)` to the loss. The weight starts at 0.5 (`--anchor`) and falls linearly to 0 over 200 iterations (`--anchor-iterations`). After that the anchor's forward pass is skipped. `--resume` finds the anchor in the checkpoint.
 
-**Costs.**
+### Planning depth for the teacher
+
+**Experiment to run before scaling up.** Compare `greedy:plan_depth=1` (current default) with `greedy:plan_depth=2` as teachers. Include depth 0 as a speed control. Depth 2 can plan a Basic followed by Rare Candy after a search. Test whether the extra actions improve the resulting clone enough to justify the recording cost.
+
+The planner runs during `record`. The policy target is the chosen action index. The clone learns by cross-entropy and has no planner at inference. The evaluation opponent in `fit` is a separate choice. In particular, a depth-0 opponent does not set the teacher depth.
+
+For a reproducible pilot, record the same seeds in separate directories. The 100 games below are an example for checking the workflow. Choose the comparison sample size from the desired precision.
+
+```bash
+for depth in 0 1 2
+do
+  uv run python scripts/clone.py record --matchup flygon_ex:flygon_ex \
+    --teacher "greedy:plan_depth=$depth" --games 100 --shard-games 10 \
+    --data "runs/flygon-d$depth-games"
+  uv run python scripts/clone.py fit --data "runs/flygon-d$depth-games" \
+    --run "runs/flygon-d$depth-clone" --eval-opponent greedy:plan_depth=1
+done
+```
+
+- Keep the deck pairing, model initialization, optimization budget and evaluation seeds fixed. Repeat on the Absolutions mirror and cross-deck matchups. Log decisions per second, training steps and total compute. A fixed number of games can yield different numbers of decisions.
+- Compare teachers on the same held-out observations to separate changes of action from changes of trajectory. Check discard and search decisions, evolution sequences and attacks enabled by a single attachment. Compare clone agreement on a shared reference set as well as against each clone's own teacher.
+- Evaluate the clones against the same opponents on paired seeds with seats swapped. Report win-rate differences and uncertainty. Record the selected teacher spec with the run. Use fresh directories after changing the heuristic, even when the spec is unchanged.
+
+**Pipeline check.** Two Flygon mirror games starting at seed 2 × 10¹⁵ produced 303 decisions at depth 2. Replaying those positions matched all 303 action labels. Depth 1 differed on 23. One CPU epoch with width 32 and one layer verified the training path. The comparative strength experiment remains open.
+
+### Earlier cloning measurements
+
+**Historical costs.** These figures predate exhaustive search with planned Φ. Measure throughput again before budgeting a recording.
 - The teacher: full `greedy` takes about 5 s per game for both seats on the M5, `greedy:plan_depth=0` 0.9 s. A game gives about 110 decisions.
 - Memory: about 2 KB per decision once padded, so 10,000 games (1.1M decisions) need about 2.5 GB when cloning.
 

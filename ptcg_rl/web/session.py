@@ -22,9 +22,9 @@ from typing import ClassVar
 from ..agents import Agent, agent_plays, make_agent
 from ..engine import Game, card_db, deck_names, load_deck, observe
 from ..engine.decisions import Decision
-from ..rl.hub import Manifest
-from ..engine.rules import PROTECTED
+from ..engine.rules import NO_ATTACK, NO_RETREAT, PROTECTED
 from ..engine.state import PlayerState, PokemonSlot
+from ..rl.hub import Manifest
 
 
 @dataclass
@@ -163,7 +163,7 @@ class Session:
         far, and whether it is done (it asks nothing more: the last card it may pick, or it stopped)."""
         option = decision.options[index]
         key = (decision.player, decision.source, decision.kind)
-        if decision.kind not in self.PICKS or option.kind not in ("card", "skip"):
+        if (decision.private and decision.player != self.human) or decision.kind not in self.PICKS or option.kind not in ("card", "skip"):
             self.picking = None
             return None
         if self.picking is None or self.picking["key"] != key:
@@ -204,7 +204,7 @@ class Session:
 
     def _answer(self, index: int) -> None:
         decision = self.game.pending
-        label = decision.options[index].label
+        label = "Private choice" if decision.private and decision.player != self.human else decision.options[index].label
         self.trail.append(TrailEntry(len(self.game.log), decision.player, decision.prompt, label))
         self.game.step(index)
 
@@ -241,7 +241,9 @@ class Session:
             "title": None,
             "actor": None,
         }
-        if option.kind == "attack":
+        if decision.private and decision.player != self.human:
+            event.update(label="Private choice", card=None, target=None)
+        elif option.kind == "attack":
             _, attack = option.value
             event.update(highlight="attack", title=attack.name, actor=(decision.player, 0))
         elif option.kind == "use" and decision.kind == "use_power":
@@ -327,6 +329,7 @@ class Session:
             "hand_count": len(player.hand),
             "deck": [card.name for card in reversed(player.deck)] if reveal else None,  # top card first
             "deck_count": len(player.deck),
+            "deck_top": [] if hidden else [card.name for card in player.deck_top],
             "prizes": [None if not reveal else card.name for card in player.prizes],
             "discard": [card.name for card in player.discard],
             "supporter_zone": [card.name for card in player.supporter_zone],
@@ -391,10 +394,14 @@ def _slot_view(slot: PokemonSlot | None, position: tuple[int, int], turn: int) -
         "hp": definition.hp,
         "damage": slot.damage,
         "energies": [card.name for card in slot.energies],
+        "attached": [card.name for card in slot.attached],
         "condition": slot.rotation,
         "poisoned": slot.poisoned,
         "burned": slot.burned,
         "protected": slot.effect_turn(PROTECTED) >= turn,
+        "no_attack": slot.has_effect(NO_ATTACK, turn),
+        "no_retreat": slot.has_effect(NO_RETREAT, turn),
+        "power_used": slot.power_used_turn == turn,
         "retreat": definition.retreat,
     }
 

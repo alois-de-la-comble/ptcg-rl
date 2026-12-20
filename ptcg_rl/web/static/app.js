@@ -449,7 +449,10 @@ function cardBack(size = "") {
 
 function energyPip(name) {
   const info = page.cards[name] || {};
-  if (name === "Multi Energy") return h("span", { class: "energy multi", title: name }, "★");
+  if (name === "PlusPower") return h("span", { class: "energy C", title: name }, "+10");
+  if (name === "Boost Energy") return h("span", { class: "energy C", title: name }, "3");
+  if (name === "React Energy") return h("span", { class: "energy C", title: name }, "R");
+  if (name === "Multi Energy" || name === "Rainbow Energy") return h("span", { class: "energy multi", title: name }, "★");
   if (name === "Holon's Castform") return h("span", { class: "energy castform", title: name + " (2 of any type)" }, "2");
   if (name === "Holon's Voltorb") return h("span", { class: "energy C", title: name + " (Colorless)" }, "C");
   const code = info.provides || "C";
@@ -568,6 +571,7 @@ function renderSide(side, isTop) {
       chip("Energy", side.flags.energy_attached), chip("Supporter", side.flags.supporter_played),
       chip("Stadium", side.flags.stadium_played), chip("Retreat", side.flags.retreated),
     ] : null,
+    side.deck_top?.length ? h("span", {}, "Next draw · ", side.deck_top[0]) : null,
     side.supporter_zone.length ? h("span", {}, "Supporter: ", side.supporter_zone.join(", ")) : null,
   );
 
@@ -631,13 +635,16 @@ function slotElement(slot, isActive) {
     slot.condition ? h("span", { class: "marker condition" }, CONDITION_LABELS[slot.condition]) : null,
     slot.poisoned ? h("span", { class: "marker poisoned" }, "Poisoned") : null,
     slot.burned ? h("span", { class: "marker burned" }, "Burned") : null,
+    slot.power_used ? h("span", { class: "marker condition" }, "Power used") : null,
+    slot.no_attack ? h("span", { class: "marker condition" }, "No attack") : null,
+    slot.no_retreat ? h("span", { class: "marker condition" }, "No retreat") : null,
     slot.protected ? h("span", { class: "marker protected", title: "Effects of attacks are prevented" }, "Protected") : null);
   const element = h("div", { class: `slot ${isActive ? "active" : ""}`, dataset: { position: positionKey(slot.position), uid: slot.uid } },
     card,
     h("div", { style: "width:100%" }, bar),
     h("span", { class: "hp" }, `${left}/${slot.hp} HP`),
     h("span", { class: "retreat" }, `retreat ${slot.retreat}`),
-    h("div", { class: "energies" }, slot.energies.map(energyPip)),
+    h("div", { class: "energies" }, [...slot.energies, ...(slot.attached || [])].map(energyPip)),
     markers);
   const matches = optionsForPosition(slot.position);
   if (matches.length) {

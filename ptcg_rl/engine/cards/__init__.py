@@ -6,6 +6,7 @@ set, and every deck that plays it shares it. The hooks a card can use are in reg
 
 from . import (  # noqa: F401
     dp1_diamond_pearl,
+    ex8_deoxys,
     ex9_emerald,
     ex10_unseen_forces,
     ex11_delta_species,

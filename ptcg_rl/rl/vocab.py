@@ -21,6 +21,7 @@ import json
 from ptcg_rl.engine import card_db
 from ptcg_rl.engine.carddb import DATA_DIR
 from ptcg_rl.engine.energy import can_attach_as_energy
+from ptcg_rl.engine.registry import ATTACHED_TRAINERS
 
 VOCAB_FILE = DATA_DIR / "vocab.json"
 CARD_VOCABULARIES = ("cards", "attacks", "sources", "energy_cards")
@@ -31,8 +32,8 @@ def _index(names) -> dict[str, int]:
     return {name: index for index, name in enumerate(names, start=1)}
 
 
-def _can_be_energy(card) -> bool:
-    return can_attach_as_energy(card)
+def _can_be_attached(card) -> bool:
+    return can_attach_as_energy(card) or card.name in ATTACHED_TRAINERS
 
 
 def card_pool_names() -> dict[str, list[str]]:
@@ -47,7 +48,7 @@ def card_pool_names() -> dict[str, list[str]]:
         "cards": sorted(card.name for card in cards),
         "attacks": attacks,
         "sources": sorted({*(card.name for card in cards), *attacks, *powers}),
-        "energy_cards": sorted(card.name for card in cards if _can_be_energy(card)),
+        "energy_cards": sorted(card.name for card in cards if _can_be_attached(card)),
     }
 
 
@@ -65,8 +66,9 @@ CARD_NAMES: tuple[str, ...] = tuple(_SAVED["cards"])
 CARDS = _index(CARD_NAMES)
 ATTACKS = _index(_SAVED["attacks"])
 SOURCES = _index(_SAVED["sources"])
-# Cards that can be attached as Energy, counted per Pokémon.
-ENERGY_CARDS = _index(_SAVED["energy_cards"])
+# Keep the original table name in checkpoints and the original row order.
+ATTACHED_CARDS = _index(_SAVED["energy_cards"])
+ENERGY_CARDS = ATTACHED_CARDS
 
 DECISION_KINDS = _index(
     [
@@ -92,8 +94,8 @@ OPTION_KINDS = _index(
 )
 
 # Where a card is: a Pokémon in play (one token each), or a zone token (the card counts of a zone).
-ZONES = _index(["active", "bench", "hand", "discard", "unseen", "prizes", "supporter", "limbo"])
-# The zone of a Holon Transceiver option (the only choice that names a zone).
+ZONES = _index(["active", "bench", "hand", "discard", "unseen", "prizes", "supporter", "limbo", "deck_top"])
+# A card chosen from the deck or discard pile.
 OPTION_ZONES = _index(["deck", "discard"])
 CONDITIONS = _index(["asleep", "confused", "paralyzed"])
 

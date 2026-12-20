@@ -71,6 +71,10 @@ CAN_ATTACH: dict[str, Callable] = {}
 ON_ATTACH_FROM_HAND: dict[str, Callable] = {}
 # attached card name -> fn(game, slot, card): at the end of every turn, for each Pokémon in play (the
 # current player's first), before the Supporter is discarded and before Pokémon Checkup.
+ATTACHED_TRAINERS: set[str] = set()
+BLOCKS_RETREAT: set[str] = set()
+# Stage 2 -> Basic, including lines whose middle stage is absent from the pool.
+BASIC_STAGE: dict[str, str] = {}
 END_OF_TURN: dict[str, Callable] = {}
 # attached card name -> fn(attacker: CardDef) -> int: extra damage the attacker's attacks do to the
 # Defending Pokémon, before Weakness and Resistance, for each such card attached (only if the attack does

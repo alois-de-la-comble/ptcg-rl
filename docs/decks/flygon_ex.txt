@@ -1,0 +1,31 @@
+Pokémon:
+4 Holon's Castform HP 44
+3 Flygon ex LM 87
+2 Vibrava δ HP 54
+4 Trapinch δ HP 84
+2 Nidoqueen δ DF 7
+2 Nidoran ♀ δ DF 56
+2 Magcargo DX 20
+2 Slugma DX 74
+1 Holon's Magnemite DS 70
+
+Trainers:
+3 TV Reporter DF 82
+2 Holon Mentor DF 75
+1 Holon Scientist DS 97
+1 Holon Adventurer HP 85
+1 Holon Farmer DS 91
+1 Holon Researcher DS 95
+4 Holon Transceiver DS 98
+4 Rare Candy HP 90
+3 Windstorm CG 85
+2 PlusPower DP 109
+2 Warp Point DP 116
+1 Switch DP 119
+2 Giant Stump LM 75
+
+Energy:
+1 Basic Lightning Energy PK 106
+4 Boost Energy DF 87
+3 Rainbow Energy LM 81
+3 React Energy LM 82

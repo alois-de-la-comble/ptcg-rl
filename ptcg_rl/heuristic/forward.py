@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from ..engine.carddb import card_db
 from ..engine.energy import can_pay, energy_units_from_names
-from ..engine.registry import ON_BENCH_FROM_HAND, ON_EVOLVE_FROM_HAND
+from ..engine.registry import END_OF_TURN, ON_BENCH_FROM_HAND, ON_EVOLVE_FROM_HAND
 from . import registry
 from .attacks import attack_cost, attack_hits, available_attacks
-from .position import Pokemon, Position, Side
+from .position import Pokemon, Position, Side, can_attach_to
 
 KEEP_IN_DECK = 6  # draw effects stop short of leaving fewer cards than this in the deck
 
@@ -51,6 +51,8 @@ def add_to_hand(side: Side, names) -> None:
 
 def take_from_deck(side: Side, name: str) -> None:
     """A card searched out of the deck: no longer unseen."""
+    side.deck_top = ()
+    side.__dict__.pop("deck_pool", None)
     if side.unseen[name] > 0:
         side.unseen[name] -= 1
     side.deck_count = max(0, side.deck_count - 1)
@@ -59,6 +61,11 @@ def take_from_deck(side: Side, name: str) -> None:
 def draw_unknown(side: Side, count: int) -> None:
     """Hidden draws: the cards stay unknown (the evaluation values them at the unseen average)."""
     count = max(0, min(count, side.deck_count))
+    if side.deck_top:
+        known, side.deck_top = side.deck_top[:count], side.deck_top[count:]
+        side.known_hand.extend(known)
+        side.unseen.subtract(known)
+        side.__dict__.pop("deck_pool", None)
     side.hand_count += count
     side.deck_count -= count
 
@@ -72,14 +79,16 @@ def remove_pokemon(side: Side, index: int) -> Pokemon:
 
 def discard_pokemon(side: Side, index: int) -> None:
     pokemon = remove_pokemon(side, index)
-    side.discard.extend(pokemon.stack + pokemon.energies)
+    side.discard.extend([*pokemon.stack, *pokemon.energies, *pokemon.attached])
 
 
 def promote(side: Side, index: int) -> None:
     """Make `side.pokemon[index]` the Active (the previous Active, if any, goes to the Bench)."""
     new_active = side.pokemon.pop(index)
     if side.active is not None:
-        side.pokemon[0].is_active = False
+        old = side.pokemon[0]
+        old.is_active = old.no_attack = old.no_retreat = old.poisoned_or_burned = False
+        old.condition = None
     new_active.is_active = True
     side.pokemon.insert(0, new_active)
 
@@ -126,6 +135,16 @@ def end_turn(position: Position) -> None:
     if position.phase == "over":
         return
     previous = position.side(position.current)
+    previous.powers_locked = False
+    for pokemon in previous.pokemon:
+        pokemon.power_used = pokemon.no_attack = pokemon.no_retreat = False
+        if pokemon.attached:
+            previous.discard.extend(pokemon.attached)
+            pokemon.attached = ()
+        if any(name in END_OF_TURN for name in pokemon.energies):
+            previous.discard.extend(name for name in pokemon.energies if name in END_OF_TURN)
+            pokemon.energies = [name for name in pokemon.energies if name not in END_OF_TURN]
+            pokemon.__dict__.pop("energy_units", None)
     previous.discard.extend(previous.supporter_zone)
     previous.supporter_zone.clear()
     previous.unknown_cards_drawn_since_their_turn = 0  # they held all their cards at the end of their turn
@@ -142,11 +161,25 @@ def end_turn(position: Position) -> None:
 # ---------------------------------------------------------------- Poké-Powers
 
 
-def power_outcomes(position: Position, side: Side, power: str) -> list[Position]:
+def use_power(position: Position, index: int) -> list[Position]:
+    side = position.side(position.current)
+    pokemon = side.pokemon[index]
+    power = pokemon.definition.power
+    if (power not in registry.ACTIVATED or pokemon.power_used or not side.deck_count
+            or pokemon.condition or pokemon.poisoned_or_burned or side.powers_locked):
+        return []
+    base = position.copy()
+    player = base.side(side.index)
+    player.pokemon[index].power_used = True
+    return registry.POWERS[power](base, player) or [base]
+
+
+def power_outcomes(position: Position, side: Side, power: str, index: int | None = None) -> list[Position]:
     """Each way `side` can use `power` (copies of `position`); empty if it can't be used."""
     if side.powers_locked or side.profile.decline_power(power, side, position):
         return []
-    outcomes = registry.POWERS[power](position, side)
+    model = registry.POWERS[power]
+    outcomes = model(position, side, index) if power in registry.ON_EVOLVED_SLOT else model(position, side)
     for outcome in outcomes:
         check_knock_outs(outcome)
     return outcomes
@@ -168,15 +201,19 @@ def devolve(position: Position, owner: int, index: int) -> Position:
     pokemon = side.pokemon[index]
     top = pokemon.stack.pop()
     pokemon.definition = card_db()[pokemon.stack[-1]]
+    for name in pokemon.energies.copy():
+        if not can_attach_to(name, pokemon):
+            pokemon.energies.remove(name)
+            side.discard.append(name)
     add_to_hand(side, [top])
     return outcome
 
 
-def with_power_choices(position: Position, side: Side, power: str | None) -> list[Position]:
+def with_power_choices(position: Position, side: Side, power: str | None, index: int | None = None) -> list[Position]:
     """The position without the power, plus each way of using it."""
     if power is None:
         return [position]
-    return [position, *power_outcomes(position, position.side(side.index), power)]
+    return [position, *power_outcomes(position, position.side(side.index), power, index)]
 
 
 # ---------------------------------------------------------------- main-phase actions
@@ -198,7 +235,7 @@ def evolve(position: Position, name: str, board_position: int) -> list[Position]
     evolved = side.pokemon[index].evolved_into(card_db()[name])
     evolved.turn_evolved = outcome.turn
     side.pokemon[index] = evolved
-    return with_power_choices(outcome, side, card_db()[name].power if name in ON_EVOLVE_FROM_HAND else None)
+    return with_power_choices(outcome, side, card_db()[name].power if name in ON_EVOLVE_FROM_HAND else None, index)
 
 
 def attach(position: Position, name: str, board_position: int) -> list[Position]:
@@ -252,28 +289,43 @@ def attack(position: Position, source_name: str, attack_name: str, forced_target
         outcome = position.copy()
         outcome_attacking = outcome.side(attacking.index)
         outcome_defending = outcome.other(outcome_attacking)
-        for hit in hits:
-            outcome_defending.pokemon[hit.target].damage += hit.damage
+        # Hits are fixed. Resolve costs using the pre-hit HP of the defender.
         if effect is not None:
             effect(outcome, outcome_attacking, outcome_defending)
+        for hit in hits:
+            outcome_defending.pokemon[hit.target].damage += hit.damage
         check_knock_outs(outcome)
         end_turn(outcome)
         outcomes.append(outcome)
     return outcomes
 
 
-def attack_continuations(position: Position) -> list[Position]:
-    """Every way the current player's Active can attack now (each target choice), the turn ended."""
+def payable_attacks(position: Position):
     attacking = position.side(position.current)
     active = attacking.active
-    if active is None or active.condition in ("asleep", "paralyzed"):
-        return []
+    if active is None or active.no_attack or active.condition in ("asleep", "paralyzed"):
+        return
     defending = position.other(attacking)
-    outcomes = []
     for source, attack_definition in available_attacks(active, position):
         if can_pay(active.energy_units, attack_cost(active, source, attack_definition, attacking, defending)):
-            outcomes.extend(attack(position, source.name, attack_definition.name))
-    return outcomes
+            yield source, attack_definition
+
+
+def active_damage_now(position: Position) -> int:
+    """Best damage to the opposing Active with the current attachments, capped at a KO."""
+    side = position.side(position.current)
+    defending = position.other(side)
+    damage = max((
+        hit.damage for source, move in payable_attacks(position)
+        for hits in attack_hits(side.active, source, move, side, defending, position.stadium_owner)
+        for hit in hits if hit.target == 0
+    ), default=0)
+    return min(damage, defending.active.hp_left) if defending.active else 0
+
+
+def attack_continuations(position: Position) -> list[Position]:
+    """Every way the current player's Active can attack now (each target choice), the turn ended."""
+    return [outcome for source, move in payable_attacks(position) for outcome in attack(position, source.name, move.name)]
 
 
 def end_turn_now(position: Position) -> list[Position]:
@@ -288,6 +340,9 @@ def end_turn_now(position: Position) -> list[Position]:
 def search_best(position: Position, side_index: int, candidates: list[str], up_to: int, evaluate) -> Position:
     """Take up to `up_to` cards from the deck into the hand, one at a time, while each improves Φ."""
     current = position
+    if position.side(side_index).deck_top:
+        current = position.copy()
+        current.side(side_index).deck_top = ()
     for _ in range(up_to):
         best, best_value = None, evaluate(current)
         for name in candidates:
@@ -319,21 +374,6 @@ def discard_worst(position: Position, side: Side, evaluate) -> str | None:
     if best is not None:
         position.me, position.opponent, position.cache = best.me, best.opponent, {}
     return best_name
-
-
-def discard_then_search(position: Position, side_index: int, candidates: list[str], up_to: int, evaluate) -> Position:
-    """A discard followed by a search: each discard is judged by the position after the best
-    search, so that a card isn't discarded for the very Basic it evolves from."""
-    best, best_value = position, None
-    for name in dict.fromkeys(position.side(side_index).known_hand):
-        discarded = position.copy()
-        remove_from_hand(discarded.side(side_index), name)
-        discarded.side(side_index).discard.append(name)
-        searched = search_best(discarded, side_index, candidates, up_to, evaluate)
-        value = evaluate(searched)
-        if best_value is None or value > best_value:
-            best, best_value = searched, value
-    return best
 
 
 def play_trainer(position: Position, name: str, evaluate) -> list[tuple[float, list[Position]]]:

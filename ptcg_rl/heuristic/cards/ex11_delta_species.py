@@ -3,8 +3,9 @@
 from ...engine.carddb import card_db
 from ...engine.energy import energy_units_from_names
 from .. import forward, registry
-from ..attacks import Hit, active_damage
+from ..attacks import Hit, active_damage, damage_to
 from ..position import Pokemon
+from ..search import discard_search
 
 
 @registry.effect("Eevee", "Call for Family")
@@ -57,6 +58,7 @@ def fastwave(attacker, defending, stadium_owner):
 def evolutionary_swirl(position, side):
     outcome = position.copy()
     opponent = outcome.side(position.other(side).index)
+    opponent.deck_top = ()
     opponent.deck_count += opponent.hand_count
     opponent.unseen.update(opponent.known_hand)
     opponent.known_hand.clear()
@@ -78,7 +80,7 @@ def holon_scientist(position, side, evaluate):
     return [(1.0, [position])]
 
 
-HOLON_SUPPORTERS = ("Holon Mentor", "Holon Scientist", "Holon Adventurer")
+HOLON_SUPPORTERS = ("Holon Mentor", "Holon Scientist", "Holon Adventurer", "Holon Farmer", "Holon Researcher")
 
 
 def can_fetch_supporter(side):
@@ -87,7 +89,9 @@ def can_fetch_supporter(side):
 
 @registry.trainer("Holon Transceiver", plan=True, supporter_search=can_fetch_supporter)
 def transceiver(position, side, evaluate):
-    alternatives = [position]
+    failed = position.copy() if side.deck_top else position
+    failed.side(side.index).deck_top = ()
+    alternatives = [failed]
     for supporter in HOLON_SUPPORTERS:
         if side.deck_pool[supporter] > 0:
             alternatives.append(fetch(position, side.index, supporter, False))
@@ -110,3 +114,47 @@ def fetch(position, index, card, from_discard):
 @registry.choice("choose_card", "Holon Transceiver")
 def choose_supporter(position, decision, option, evaluate, ending_value):
     return [fetch(position, position.me.index, option["card"], option["zone"] == "discard")]
+
+
+@registry.hits("Holon's Magnemite", "Linear Attack", targeted=True)
+def linear_attack(attacker, defending, stadium_owner):
+    return [[Hit(i, damage_to(attacker, target, 10))] for i, target in enumerate(defending.pokemon)]
+
+
+@discard_search("Holon Researcher", 1)
+def researcher_target(name):
+    definition = card_db()[name]
+    return (definition.is_pokemon and definition.is_delta) or name == "Metal Energy"
+
+
+def recover(side, name):
+    side.discard.remove(name)
+    side.unseen[name] += 1
+    side.deck_count += 1
+    side.deck_top = ()
+
+
+@registry.trainer("Holon Farmer")
+def farmer(position, side, evaluate):
+    def eligible(name):
+        return card_db()[name].is_pokemon or card_db()[name].is_basic_energy
+
+    if any(map(eligible, side.discard)):
+        forward.discard_worst(position, side, evaluate)
+        side = position.side(side.index)
+    else:
+        cost = min(filter(eligible, side.known_hand), key=side.profile.card_values.__getitem__)
+        forward.remove_from_hand(side, cost)
+        side.discard.append(cost)
+    for category in ("is_basic_energy", "is_pokemon"):
+        cards = [name for name in side.discard if getattr(card_db()[name], category)]
+        for name in sorted(cards, key=side.profile.card_values.__getitem__, reverse=True)[:3]:
+            recover(side, name)
+    return [(1.0, [position])]
+
+
+@registry.choice("choose_card", "Holon Farmer")
+def choose_recovery(position, decision, option, evaluate, ending_value):
+    outcome = position.copy()
+    recover(outcome.me, option["card"])
+    return [outcome]

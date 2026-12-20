@@ -1,7 +1,9 @@
 """EX Holon Phantoms."""
 
 from ...engine.carddb import card_db
+from ...engine.cards.ex13_holon_phantoms import candy_matches
 from .. import forward, registry
+from ..attacks import Hit, active_damage
 
 
 @registry.effect("Holon's Castform", "Delta Draw")
@@ -52,3 +54,44 @@ def discard(position, decision, option, evaluate, ending_value):
     if is_delta(option["card"]):
         forward.draw_unknown(outcome.me, 1)
     return [outcome]
+
+
+@registry.effect("Trapinch δ", "Big Bite")
+def big_bite(position, attacking, defending):
+    if not defending.active.protected:
+        defending.active.no_retreat = True
+
+
+@registry.hits("Vibrava δ", "Knock Away")
+def knock_away(attacker, defending, stadium_owner):
+    return [[Hit(0, active_damage(attacker, defending.active, 25))]]  # expected coin bonus
+
+
+registry.SHORTCUTS.add("Rare Candy")
+
+
+def candy_targets(side):
+    for index, pokemon in enumerate(side.pokemon):
+        for name in dict.fromkeys(side.known_hand):
+            if candy_matches(pokemon.definition, card_db()[name]):
+                yield forward.board_position_of(side, index), name
+
+
+def candy_outcomes(position, side, target=None):
+    return [result for slot, name in candy_targets(side) if target is None or slot == target
+            for result in forward.evolve(position, name, slot)]
+
+
+@registry.trainer("Rare Candy", plan=lambda position, side: any(candy_targets(side)))
+def rare_candy(position, side, evaluate):
+    return [(1.0, candy_outcomes(position, side))]
+
+
+@registry.choice("choose_target", "Rare Candy")
+def choose_basic(position, decision, option, evaluate, ending_value):
+    return candy_outcomes(position, position.me, option["target"][1])
+
+
+@registry.choice("choose_card", "Rare Candy")
+def choose_evolution(position, decision, option, evaluate, ending_value):
+    return forward.evolve(position, option["card"], decision["subject"][1])

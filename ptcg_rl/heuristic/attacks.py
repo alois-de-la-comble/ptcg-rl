@@ -14,7 +14,7 @@ from ..engine import rules
 from ..engine.carddb import ALL_TYPES, AttackDef, CardDef
 from ..engine.energy import attack_damage_bonus, can_pay
 from .position import Pokemon, Position, Side
-from .registry import HITS, TARGETS
+from .registry import DAMAGE, HITS, TARGETS
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,8 @@ def active_damage(attacker: Pokemon, target: Pokemon, amount: int, *, ignore_res
     if amount <= 0 or (target.protected and not ignore_effects):
         return 0
     amount += attack_damage_bonus(attacker.definition, attacker.energies)
+    if attacker.attached:
+        amount += attack_damage_bonus(attacker.definition, attacker.attached)
     attacker_type = attacker.definition.type
     if target.definition.weakness == attacker_type:
         amount *= 2
@@ -85,16 +87,21 @@ def attack_hits(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking
     model = HITS.get(key)
     if model is not None:
         return model(attacker, defending, stadium_owner)
-    return [[Hit(0, active_damage(attacker, defending.active, attack.damage))]]
+    damage = DAMAGE.get(key)
+    amount = damage(attacker, attacking, defending.active) if damage else attack.damage
+    return [[Hit(0, active_damage(attacker, defending.active, amount))]]
 
 
-def damage_to_active(attacker: Pokemon, source: CardDef, attack: AttackDef, defending: Side, target: Pokemon, stadium_owner: int | None) -> int:
+def damage_to_active(
+    attacker: Pokemon, source: CardDef, attack: AttackDef, defending: Side, target: Pokemon, stadium_owner: int | None, attacking: Side,
+) -> int:
     """Most damage the attack could do to this target alone in the Active spot."""
     model = HITS.get((source.name, attack.name))
     if model is None:
-        return active_damage(attacker, target, attack.damage)
+        damage = DAMAGE.get((source.name, attack.name))
+        return active_damage(attacker, target, damage(attacker, attacking, target) if damage else attack.damage)
     # Special damage models only read these inputs. The projected opponent has no Supporter in play.
-    key = (attacker.name, tuple(attacker.energies), model, target.name, target.damage, target.protected, stadium_owner == defending.index)
+    key = (attacker.name, tuple(attacker.energies), attacker.attached, model, target.name, target.damage, target.protected, stadium_owner == defending.index)
     if key not in _SPECIAL_DAMAGE_MEMO:
         projected = replace(defending, pokemon=[replace(target, is_active=True)], supporter_zone=[])
         outcomes = model(attacker, projected, stadium_owner)

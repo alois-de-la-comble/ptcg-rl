@@ -26,8 +26,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from ptcg_rl.agents import make_agent
+from ptcg_rl.agents import agent_plays, make_agent
 from ptcg_rl.arena import play_game
+from ptcg_rl.engine import load_deck
+from ptcg_rl.engine.decks import MIRROR
 
 from .board import Board
 from .encode import Batch, collate, encode, upgrade_arrays
@@ -44,20 +46,29 @@ TEACHER_SEED = 2 * 10**15  # far from the training seeds (0, ...) and the evalua
 @dataclass
 class RecordConfig:
     data_dir: str = "runs/greedy-games"
-    teacher: str = "greedy"  # 5 s per game on an M5; "greedy:plan_depth=0" takes 0.9 s
+    teacher: str = "greedy"  # plan_depth=1 by default, passed to both agents
     games: int = 10000  # about 1.1M decisions, 2.5 GB in memory when cloning
     shard_games: int = 100
     workers: int = 8
     first_seed: int = TEACHER_SEED
     gamma: float = 0.999  # the value targets are discounted as PPO's are
     draw_reward: float = -0.1
+    matchup: tuple[str, str] = MIRROR
 
 
 def record_teacher_games(config: RecordConfig) -> None:
     """Play config.games teacher games and write them in shards; shards already on disk are kept."""
+    for deck, against in (config.matchup, config.matchup[::-1]):
+        if not agent_plays(config.teacher, deck, against):
+            raise ValueError(f"{config.teacher} cannot play {deck} against {against}")
     directory = Path(config.data_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "record.json").write_text(json.dumps(asdict(config), indent=2))
+    metadata = directory / "record.json"
+    if metadata.exists() and any(directory.glob("shard_*.npz")):
+        previous = json.loads(metadata.read_text())
+        if previous["teacher"] != config.teacher or tuple(previous.get("matchup", MIRROR)) != config.matchup:
+            raise ValueError("Recording uses a different teacher or matchup. Use a separate data directory.")
+    metadata.write_text(json.dumps(asdict(config), indent=2))
     shards = math.ceil(config.games / config.shard_games)
     todo = [shard for shard in range(shards) if not _shard_path(directory, shard).exists()]
     print(f"{config.teacher}: {config.games} games in {shards} shards, {shards - len(todo)} already recorded", flush=True)
@@ -92,6 +103,7 @@ def _record_shard(task: tuple[RecordConfig, int]) -> tuple[int, int]:
     encoded, actions, targets, game_numbers = [], [], [], []
     first = shard * config.shard_games
     last = min(config.games, first + config.shard_games)
+    decks = (load_deck(config.matchup[0]), load_deck(config.matchup[1]))
     for number in range(first, last):
         trajectories: dict[int, list[tuple]] = {0: [], 1: []}
 
@@ -99,7 +111,7 @@ def _record_shard(task: tuple[RecordConfig, int]) -> tuple[int, int]:
             trajectories[decision.player].append((encode(observation), choice))
 
         agents = [make_agent(config.teacher), make_agent(config.teacher)]
-        game = play_game(agents, config.first_seed + number, on_decision=record)
+        game = play_game(agents, config.first_seed + number, decks=decks, on_decision=record)
         for player, steps in trajectories.items():
             result = config.draw_reward if game.winner is None else (1.0 if game.winner == player else -1.0)
             remaining = np.arange(len(steps) - 1, -1, -1)

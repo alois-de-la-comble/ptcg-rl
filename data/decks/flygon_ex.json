@@ -1,0 +1,139 @@
+{
+  "title": "Flygon EX",
+  "player": "Steffen From",
+  "event": "World Championships 2007 — Masters, 2nd place",
+  "format": "DX-DP",
+  "source": "https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Steffen%20From-DK",
+  "cards": [
+    {
+      "count": 4,
+      "id": "ex13-44",
+      "name": "Holon's Castform"
+    },
+    {
+      "count": 3,
+      "id": "ex12-87",
+      "name": "Flygon ex"
+    },
+    {
+      "count": 2,
+      "id": "ex13-54",
+      "name": "Vibrava δ"
+    },
+    {
+      "count": 4,
+      "id": "ex13-84",
+      "name": "Trapinch δ"
+    },
+    {
+      "count": 2,
+      "id": "ex15-7",
+      "name": "Nidoqueen δ"
+    },
+    {
+      "count": 2,
+      "id": "ex15-56",
+      "name": "Nidoran ♀ δ"
+    },
+    {
+      "count": 2,
+      "id": "ex8-20",
+      "name": "Magcargo"
+    },
+    {
+      "count": 2,
+      "id": "ex8-74",
+      "name": "Slugma"
+    },
+    {
+      "count": 1,
+      "id": "ex11-70",
+      "name": "Holon's Magnemite"
+    },
+    {
+      "count": 3,
+      "id": "ex15-82",
+      "name": "TV Reporter"
+    },
+    {
+      "count": 2,
+      "id": "ex15-75",
+      "name": "Holon Mentor"
+    },
+    {
+      "count": 1,
+      "id": "ex11-97",
+      "name": "Holon Scientist"
+    },
+    {
+      "count": 1,
+      "id": "ex13-85",
+      "name": "Holon Adventurer"
+    },
+    {
+      "count": 1,
+      "id": "ex11-91",
+      "name": "Holon Farmer"
+    },
+    {
+      "count": 1,
+      "id": "ex11-95",
+      "name": "Holon Researcher"
+    },
+    {
+      "count": 4,
+      "id": "ex11-98",
+      "name": "Holon Transceiver"
+    },
+    {
+      "count": 4,
+      "id": "ex13-90",
+      "name": "Rare Candy"
+    },
+    {
+      "count": 3,
+      "id": "ex14-85",
+      "name": "Windstorm"
+    },
+    {
+      "count": 2,
+      "id": "dp1-109",
+      "name": "PlusPower"
+    },
+    {
+      "count": 2,
+      "id": "dp1-116",
+      "name": "Warp Point"
+    },
+    {
+      "count": 1,
+      "id": "dp1-119",
+      "name": "Switch"
+    },
+    {
+      "count": 2,
+      "id": "ex12-75",
+      "name": "Giant Stump"
+    },
+    {
+      "count": 1,
+      "id": "ex16-106",
+      "name": "Lightning Energy"
+    },
+    {
+      "count": 4,
+      "id": "ex15-87",
+      "name": "Boost Energy"
+    },
+    {
+      "count": 3,
+      "id": "ex12-81",
+      "name": "Rainbow Energy"
+    },
+    {
+      "count": 3,
+      "id": "ex12-82",
+      "name": "React Energy"
+    }
+  ]
+}

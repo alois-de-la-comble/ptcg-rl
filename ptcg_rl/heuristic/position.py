@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from ..engine import rules
 from ..engine.carddb import CardDef, card_db
 from ..engine.energy import can_attach_as_energy, energy_units_from_names
-from ..engine.registry import CAN_ATTACH
+from ..engine.registry import BLOCKS_RETREAT, CAN_ATTACH
 
 if TYPE_CHECKING:
     from ..decks import DeckProfile
@@ -47,6 +47,16 @@ class Pokemon:
     stack: list[str] = field(default_factory=list)  # [Basic, evolution]: the cards it returns to a hand
     condition: str | None = None  # "asleep", "paralyzed" or "confused" (the rotation of the card)
 
+    attached: tuple[str, ...] = ()
+    power_used: bool = False
+    no_attack: bool = False
+    no_retreat: bool = False
+    poisoned_or_burned: bool = False
+
+    @property
+    def retreat_blocked(self):
+        return self.no_retreat or not BLOCKS_RETREAT.isdisjoint(self.energies)
+
     @classmethod
     def new_in_play(cls, name: str, turn: int) -> Pokemon:
         """A Basic put into play on `turn` (from the hand or the deck): no damage, no energy."""
@@ -66,7 +76,10 @@ class Pokemon:
 
     def evolved_into(self, evolution: CardDef) -> Pokemon:
         """The same Pokémon after evolving: damage and energy stay."""
-        return replace(self, definition=evolution, stack=[*self.stack, evolution.name], energies=list(self.energies))
+        return replace(
+            self, definition=evolution, stack=[*self.stack, evolution.name], energies=list(self.energies),
+            power_used=False, condition=None, no_attack=False, no_retreat=False, poisoned_or_burned=False,
+        )
 
     # The copies call the constructor rather than dataclasses.replace, about twice as fast (the
     # planner copies millions of times). Like replace, they start without the cached properties.
@@ -74,6 +87,7 @@ class Pokemon:
         return Pokemon(
             self.definition, self.damage, list(self.energies), self.is_active, self.turn_played,
             self.turn_evolved, self.protected, list(self.stack), self.condition,
+            self.attached, self.power_used, self.no_attack, self.no_retreat, self.poisoned_or_burned,
         )
 
 
@@ -101,6 +115,7 @@ class Side:
     # Unknown cards that entered the hand after the player's last turn ended (Evolutionary Swirl's
     # draws). What the player did last turn says nothing about them (see unknown_cards_that_may_match).
     unknown_cards_drawn_since_their_turn: int = 0
+    deck_top: tuple[str, ...] = ()
 
     @property
     def active(self) -> Pokemon | None:
@@ -120,6 +135,7 @@ class Side:
         return (
             active is not None
             and bool(self.bench)
+            and not active.retreat_blocked
             and active.condition not in ("asleep", "paralyzed")
             and len(active.energy_units) >= active.definition.retreat
         )
@@ -142,7 +158,7 @@ class Side:
             self.hand_count, Counter(self.unseen), None if self.prize_cards is None else Counter(self.prize_cards),
             self.deck_count, self.prizes_left, list(self.discard), list(self.supporter_zone), self.energy_attached,
             self.supporter_played, self.stadium_played, self.retreated, self.powers_locked, self.profile,
-            self.unknown_cards_drawn_since_their_turn,
+            self.unknown_cards_drawn_since_their_turn, self.deck_top,
         )
 
 
@@ -205,6 +221,11 @@ def _pokemon(view: dict, is_active: bool) -> Pokemon:
         protected=view["protected"],
         stack=list(view["stack"]),
         condition=view["condition"],
+        attached=tuple(view.get("attached", ())),
+        power_used=view.get("power_used", False),
+        no_attack=view.get("no_attack", False),
+        no_retreat=view.get("no_retreat", False),
+        poisoned_or_burned=view.get("poisoned", False) or view.get("burned", False),
     )
 
 
@@ -229,6 +250,7 @@ def _side(view: dict, index: int, is_viewer: bool, profile: DeckProfile) -> Side
         retreated=view["retreated"],
         powers_locked=view["powers_locked"],
         profile=profile,
+        deck_top=tuple(view.get("deck_top", ())),
     )
 
 

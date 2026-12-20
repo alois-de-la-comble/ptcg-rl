@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..registry import attack, on_evolve_from_hand, trainer
+from ..registry import CAN_ATTACH, attack, on_evolve_from_hand, trainer
 from .common import choose_opponent_pokemon
 
 # ---------------------------------------------------------------- Espeon ex
@@ -43,6 +43,11 @@ def devo_flash(game, player, slot):
     if target is None:
         return
     card = target.stack.pop()
+    for energy in target.energies.copy():
+        valid = CAN_ATTACH.get(energy.name)
+        if valid and not valid(target):
+            target.energies.remove(energy)
+            opponent.discard.append(energy)
     game.add_to_hand(opponent, [card])
     game.log_message(f"  Devo Flash returns {card.name} to P{opponent.index}'s hand")
 

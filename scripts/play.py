@@ -43,11 +43,13 @@ def main() -> None:
     parser.add_argument(
         "--agent", default="random", help=f"{', '.join(AGENTS)}, optionally with settings: greedy:reply=1"
     )
+    parser.add_argument("--deck", default="absolutions", help="your deck")
+    parser.add_argument("--agent-deck", default="absolutions", help="opponent deck")
     args = parser.parse_args()
     make_agent(args.agent)  # fail now on an unknown agent or setting
 
     packaged = getattr(sys, "frozen", False)
-    session = Session.new(args.seed, args.seat, args.agent)
+    session = Session.new(args.seed, args.seat, args.agent, args.deck, args.agent_deck)
     try:
         server = serve(session, args.host, 8000 if args.port is None else args.port)
     except OSError as error:

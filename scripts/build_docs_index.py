@@ -71,6 +71,13 @@ DOCS = [
         "fr": ("Expérience archivée · La banque de positions difficiles", "Comment repérer les erreurs et tester d’autres coups sur de nouvelles donnes. Comparez le rejeu de positions difficiles et l’apprentissage d’une préférence vérifiée après PPO."),
     },
     {
+        "file": "adding-a-deck.md",
+        "title": "Adding a deck",
+        "summary": "Import a tournament list, document rulings, test new effects and prepare the deck for human play and heuristic evaluation.",
+        "kind": "do",
+        "icon": "🃏",
+    },
+    {
         "file": "training-on-ubuntu.md",
         "kind": "do",
         "icon": "🖥️",

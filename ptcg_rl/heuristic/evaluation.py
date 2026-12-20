@@ -13,6 +13,7 @@ from functools import cache
 
 from ..engine.carddb import CardDef, card_db
 from ..engine.energy import can_pay, energy_units_from_names
+from ..engine.registry import BASIC_STAGE
 from . import registry
 from .attacks import attack_cost, attack_hits, available_attacks, damage_to_active, missing_energy
 from .position import FIRST_TURNS, Pokemon, Position, Side, can_attach_to, is_attachable_energy, position_from_observation
@@ -148,6 +149,8 @@ def evolutions_of() -> dict[str, tuple[CardDef, ...]]:
     for definition in card_db().values():
         if definition.is_evolution:
             result.setdefault(definition.evolves_from, []).append(definition)
+    for name, basic in BASIC_STAGE.items():
+        result.setdefault(basic, []).append(card_db()[name])
     return {name: tuple(definitions) for name, definitions in result.items()}
 
 
@@ -167,6 +170,18 @@ def can_play_supporter_now(side: Side, position: Position) -> bool:
 def evolution_factor(side: Side, pokemon: Pokemon, evolution: CardDef, position: Position) -> float:
     """How likely a Basic is to attack as `evolution`: 1 in hand and free to evolve now, 0.75 in hand
     but waiting for next turn, 0.8 one Prof. Elm away, 0.5 otherwise, 0 if no copy is left."""
+    if BASIC_STAGE.get(evolution.name) == pokemon.name:
+        # Either skip a stage, or wait at least one turn for the middle evolution.
+        def available(name):
+            if name in side.known_hand:
+                return 1.0
+            return 0.5 if side.deck_pool[name] else 0.0
+
+        shortcut = max((available(name) for name in registry.SHORTCUTS), default=0.0)
+        if not position.is_current(side) or position.turn == 1:
+            shortcut *= 0.75
+        middle = available(evolution.evolves_from) if evolution.evolves_from in card_db() else 0.0
+        return available(evolution.name) * max(shortcut, 0.75 * middle)
     if evolution.name in side.known_hand:
         return 1.0 if can_evolve_now(side, pokemon, position) else 0.75
     if side.deck_pool[evolution.name] == 0:
@@ -224,6 +239,17 @@ def _marginal_attack_value(hits, attacking: Side, defending: Side, position: Pos
     return POINTS_PER_PRIZE * progress_added
 
 
+def _attachments_needed(form, cost, side):
+    missing = missing_energy(form.energy_units, cost)
+    if missing > 1 and form.definition.is_evolution:
+        for name in side.known_hand:
+            if card_db()[name].is_energy and can_attach_to(name, form):
+                units = energy_units_from_names([name])
+                if len(units) > 1 and can_pay(form.energy_units + units, cost):
+                    return 1
+    return missing
+
+
 def attack_options(side: Side, position: Position) -> list[AttackOption]:
     """For each Pokémon, the best attack for each amount of missing energy (only those that beat
     every cheaper one)."""
@@ -242,7 +268,7 @@ def attack_options(side: Side, position: Position) -> list[AttackOption]:
         for form, factor in forms:
             for source, attack in available_attacks(form, position):
                 cost = attack_cost(form, source, attack, side, defending)
-                missing = missing_energy(form.energy_units, cost)
+                missing = _attachments_needed(form, cost, side)
                 outcomes = attack_hits(form, source, attack, side, defending, position.stadium_owner)
                 mode = text_setting(position.settings, "attack_value")
                 value = factor * max((attack_value(hits, side, defending, mode, position) for hits in outcomes), default=0.0)
@@ -267,11 +293,13 @@ def _raw_attacks(side: Side, position: Position) -> list[tuple[Pokemon, CardDef,
     result = []
     for pokemon in side.pokemon:
         forms = [pokemon] + [
-            pokemon.evolved_into(evolution) for evolution in evolutions_of().get(pokemon.name, ()) if evolution.name in side.known_hand
+            pokemon.evolved_into(evolution) for evolution in evolutions_of().get(pokemon.name, ())
+            if evolution.name in side.known_hand
+            and (evolution.evolves_from == pokemon.name or not registry.SHORTCUTS.isdisjoint(side.known_hand))
         ]
         for form in forms:
             for source, attack in available_attacks(form, position):
-                missing = missing_energy(form.energy_units, attack_cost(form, source, attack, side, defending))
+                missing = _attachments_needed(form, attack_cost(form, source, attack, side, defending), side)
                 result.append((form, source, attack, missing))
     position.cache[key] = result
     return result
@@ -303,7 +331,7 @@ def _incoming_damage(target: Pokemon, attacking: Side, position: Position, budge
     defending = position.other(attacking)
     return max(
         (
-            damage_to_active(form, source, attack, defending, target, position.stadium_owner)
+            damage_to_active(form, source, attack, defending, target, position.stadium_owner, attacking)
             for form, source, attack, missing in _raw_attacks(attacking, position)
             if missing <= budget
         ),
@@ -341,6 +369,8 @@ def can_switch_before_first_attack(side: Side, position: Position) -> bool:
     active = side.active
     if active is None:
         return True
+    if active.retreat_blocked:
+        return False
     if position.is_current(side):
         attachment = 0 if side.energy_attached else 1
         return not side.retreated and len(active.energy_units) + attachment >= active.definition.retreat
@@ -391,6 +421,8 @@ def threat_value(side: Side, position: Position) -> float:
         best = (best_from(turn + 1, used, energy_spent, front_cleared)[0], None)  # no attack this turn
         for option in options:
             if option.pokemon_index in used:
+                continue
+            if turn == 0 and option.form.no_attack:
                 continue
             if turn == 0 and not option.form.is_active and not switch_first:
                 continue
@@ -568,13 +600,15 @@ def hand_value(side: Side, position: Position) -> float:
     need_penalty = float(settings.get("need_penalty", NO_SUPPORTER_PENALTY))
     pair_points = float(settings.get("evolution_pair", EVOLUTION_PAIR_POINTS))
     card_value = side.profile.card_value
+    pairs = side.profile.evolution_pairs(side) if pair_points else None
     for name in side.known_hand:
         value = card_value(name, side, position)
-        # An Evolution with its Basic next to it (an Eevee in hand or in play) is a Pokémon that can
-        # come into play and evolve; alone it waits for an Eevee. One bonus per Evolution card, and
-        # like the card itself it is discounted for the second copy.
-        if pair_points and card_db()[name].is_evolution and has_pokemon_to_evolve(name, side):
-            value += pair_points
+        # Apply the bonus once, on the profile's chosen card or on the direct evolution by default.
+        if pair_points:
+            paired = (copies[name] < pairs[name] if pairs is not None
+                      else card_db()[name].is_evolution and has_pokemon_to_evolve(name, side))
+            if paired:
+                value += pair_points
         total += value * copy_discount ** copies[name]
         copies[name] += 1
     unknown = side.unknown_hand_count

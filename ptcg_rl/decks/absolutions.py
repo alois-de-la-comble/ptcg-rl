@@ -130,9 +130,6 @@ class Absolutions(DeckProfile):
             and opponent_hand_holds_no_supporter(position.other(side), position)
         )
 
-    def after_discard_search(self, position: Position) -> bool:
-        return self._setting(position, "mentor_discard") == "after_search"
-
 
 def _losing_at_prizes(side: Side, position: Position) -> bool:
     """More prizes left than the opponent, or as many while their ready attacker can KO our Active."""

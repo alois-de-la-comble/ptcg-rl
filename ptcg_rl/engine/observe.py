@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from .rules import PROTECTED
+from .rules import NO_ATTACK, NO_RETREAT, PROTECTED
 from .state import PlayerState, PokemonSlot
 
 
@@ -17,6 +17,10 @@ def _pokemon_view(slot: PokemonSlot | None, turn: int) -> dict | None:
         "stack": [card.name for card in slot.stack],
         "hp": definition.hp,
         "damage": slot.damage,
+        "attached": [card.name for card in slot.attached],
+        "power_used": slot.power_used_turn == turn,
+        "no_retreat": slot.has_effect(NO_RETREAT, turn),
+        "no_attack": slot.has_effect(NO_ATTACK, turn),
         "energies": [card.name for card in slot.energies],
         "condition": slot.rotation,
         "poisoned": slot.poisoned,
@@ -63,6 +67,7 @@ def observe(game, player: int) -> dict:
     mine = _public_view(game, viewer)
     mine.update(
         hand=[card.name for card in viewer.hand],
+        deck_top=[card.name for card in viewer.deck_top],
         unseen_cards=_name_counts([*viewer.deck, *viewer.prizes]),
         # Known once the player has looked through their deck; the deck is then unseen_cards - prize_cards.
         prize_cards=_name_counts(viewer.prizes) if viewer.has_searched_deck else None,
@@ -87,11 +92,11 @@ def observe(game, player: int) -> dict:
         "bench_limit": game.bench_limit(),
         "me": mine,
         "opponent": theirs,
-        "decision": None if decision is None or decision.player != player else _decision_view(decision),
+        "decision": None if decision is None or decision.player != player else _decision_view(decision, game.turn_ending),
     }
 
 
-def _decision_view(decision) -> dict:
+def _decision_view(decision, turn_ending: bool) -> dict:
     """The pending question, without the engine-internal payload of its options.
 
     Besides the human-readable prompt and labels, the structured fields say what a label would: which
@@ -99,6 +104,7 @@ def _decision_view(decision) -> dict:
     zone a card comes from when there is a choice of zones, and the number of a count."""
     return {
         "kind": decision.kind,
+        **({"turn_ending": turn_ending} if decision.kind == "promote" else {}),
         "prompt": decision.prompt,
         "source": decision.source,
         "subject": decision.subject,

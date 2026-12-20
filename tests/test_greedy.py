@@ -425,3 +425,99 @@ def test_the_plan_does_not_count_on_a_declined_evolutionary_swirl():
     assert len(forward.evolve(position, "Vaporeon ex", 1)) == 2  # without the power, and with it
     position.settings = {"swirl_rule": "1"}
     assert len(forward.evolve(position, "Vaporeon ex", 1)) == 1  # only without it
+
+
+def test_evolve_before_ending_is_shared_and_can_be_disabled():
+    game = new_game()
+    active(game, 0, "Absol ex")
+    bench(game, 0, "Eevee")
+    active(game, 1, "Absol ex")
+    hand(game, 0, "Espeon ex")
+    start(game)
+    assert _choice(game)["kind"] == "evolve"
+    assert _choice(game, GreedyAgent(settings={"evolve_before_ending": "0"}))["kind"] == "end_turn"
+
+
+def test_mid_turn_power_ko_does_not_grant_an_early_turn():
+    game = new_game()
+    active(game, 0, "Eevee", damage=40)
+    bench(game, 0, "Jirachi ex")
+    bench(game, 0, "Absol ex")
+    active(game, 1, "Absol ex")
+    hand(game, 1, "Jolteon ★")
+    start(game, current=1)
+    game.step(game.pending.find(kind="play_basic", card="Jolteon ★"))
+    game.step(game.pending.find(kind="use"))
+    decision = observe(game, 0)["decision"]
+    assert decision["kind"] == "promote" and not decision["turn_ending"]
+    position = heuristic_position(game)
+    [(_, [predicted])] = GreedyAgent()._outcomes(position, decision, decision["options"][0])
+    assert predicted.current == 1 and predicted.turn == game.turn
+
+
+def test_mentor_scores_every_discard_and_pick_by_planned_phi():
+    from ptcg_rl.heuristic import forward
+    from ptcg_rl.heuristic.search import DISCARD_SEARCHES
+
+    game = new_game()
+    active(game, 0, "Absol ex", energies=["D"])
+    active(game, 1, "Absol ex")
+    hand(game, 0, "Holon Mentor", "Jolteon ex", "Super Scoop Up")
+    start(game)
+    game.players[0].has_searched_deck = True  # known prizes keep the comparison exact
+    game.step(game.pending.find(kind="play_trainer", card="Holon Mentor"))
+    agent = GreedyAgent()
+    position = heuristic_position(game)
+    model = DISCARD_SEARCHES["Holon Mentor"]
+    scores = agent.option_scores(observe(game, 0))
+    for option, score in zip(game.pending.options, scores):
+        after = forward.discard_from_hand(position, option.card)
+        assert score == max(agent.end_of_turn_value(p) for _, p in model.hands(after, model.limit))
+    optimum = max(scores)
+    game.step(scores.index(optimum))
+    while game.pending.kind == "search":
+        scores = agent.option_scores(observe(game, 0))
+        assert max(scores) == optimum
+        game.step(scores.index(optimum))
+    assert agent.end_of_turn_value(heuristic_position(game)) == optimum
+
+
+def test_discard_search_uses_combinations_even_when_no_single_pick_improves_phi(monkeypatch):
+    game = new_game()
+    active(game, 0, "Absol ex")
+    active(game, 1, "Absol ex")
+    hand(game, 0, "Holon Mentor", "Jolteon ex", "Windstorm")
+    start(game)
+    game.step(game.pending.find(kind="play_trainer", card="Holon Mentor"))
+
+    # An artificial complementary pair distinguishes exhaustive search from sequential improvement.
+    def value(position):
+        return float({"Eevee", "Jolteon ex", "Holon's Castform"} <= set(position.me.known_hand))
+
+    agent = GreedyAgent()
+    monkeypatch.setattr(agent, "end_of_turn_value", value)
+    assert _choice(game, agent)["card"] == "Windstorm"
+    while game.pending.kind in ("discard", "search"):
+        game.step(agent.choose(observe(game, 0)))
+    assert value(heuristic_position(game)) == 1
+
+
+def test_mentor_enumerates_legal_counts_and_excludes_known_prizes():
+    from collections import Counter
+
+    from ptcg_rl.heuristic.search import DISCARD_SEARCHES
+
+    game = new_game()
+    active(game, 0, "Absol ex")
+    active(game, 1, "Absol ex")
+    hand(game, 0, "Windstorm", "Holon Mentor")
+    position = heuristic_position(start(game))
+    side = position.me
+    side.unseen = Counter({"Eevee": 3, "Jirachi ex": 1, "Jolteon ★": 1, "Lightning Energy": 1})
+    side.prize_cards = Counter({"Eevee": 1, "Jolteon ★": 1})
+    side.deck_count = 4
+    search = DISCARD_SEARCHES["Holon Mentor"]
+    choices = [picks for picks, _ in search.hands(position, search.limit)]
+    assert sorted(choices) == sorted([
+        (), ("Eevee",), ("Jirachi ex",), ("Eevee", "Eevee"), ("Eevee", "Jirachi ex"), ("Eevee", "Eevee", "Jirachi ex"),
+    ])

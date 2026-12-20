@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..decisions import Option
 from ..energy import COLORLESS, provides_type
 from ..registry import attack, energy_units, on_evolve_from_hand, trainer
-from .common import is_holon_supporter
+from .common import choose_opponent_pokemon, has_another_card, is_holon_supporter
 
 # ---------------------------------------------------------------- Pokémon
 
@@ -107,6 +107,48 @@ def holon_transceiver(game, player, card):
 # ---------------------------------------------------------------- Pokémon played as Energy
 
 
+@energy_units("Holon's Magnemite", pokemon=True)
 @energy_units("Holon's Voltorb", pokemon=True)
 def holon_voltorb_energy(others):
     return [COLORLESS]
+
+
+@attack("Holon's Magnemite", "Linear Attack")
+def linear_attack(ctx):
+    target = yield from choose_opponent_pokemon(ctx, "Linear Attack")
+    ctx.damage(target, 10)
+
+
+@trainer("Holon Researcher", playable=has_another_card)
+def researcher(game, player, card):
+    yield from game.discard_from_hand(player, "Holon Researcher: discard a card", source=card.name)
+
+    def eligible(candidate):
+        definition = candidate.definition
+        return (definition.is_pokemon and definition.is_delta) or candidate.name == "Metal Energy"
+
+    found = yield from game.search_deck(player, eligible, 1, "Holon Researcher: choose a card", source=card.name)
+    game.add_to_hand(player, found)
+
+
+def _can_farm(game, player, card):
+    return len(player.hand) > 1 and any(c.definition.is_pokemon or c.definition.is_basic_energy for c in player.discard + player.hand)
+
+
+@trainer("Holon Farmer", playable=_can_farm)
+def farmer(game, player, card):
+    if any(c.definition.is_pokemon or c.definition.is_basic_energy for c in player.discard):
+        yield from game.discard_from_hand(player, "Holon Farmer: discard a card", source=card.name)
+    else:
+        costs = [c for c in player.hand if c.definition.is_pokemon or c.definition.is_basic_energy]
+        cost = yield from game.choose_card(player.index, costs, "Holon Farmer: discard a card", kind="discard", source=card.name)
+        player.hand.remove(cost)
+        player.discard.append(cost)
+    player.deck_top.clear()
+    for matches in (lambda c: c.definition.is_basic_energy, lambda c: c.definition.is_pokemon):
+        candidates = [c for c in player.discard if matches(c)]
+        for _ in range(min(3, len(candidates))):
+            selected = yield from game.choose_discard(player, candidates, card.name)
+            candidates.remove(selected)
+            player.deck.append(selected)
+    game.shuffle(player)

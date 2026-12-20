@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache, cached_property
 from pathlib import Path
 
@@ -182,4 +182,8 @@ def card_db() -> dict[str, CardDef]:
                 "give one of them a suffix, e.g. \"Eevee (DF)\""
             )
         by_name[card_def.name] = card_def
+    # The API omits the delta marker in evolvesFrom. Use the actual pool key.
+    for name, card in by_name.items():
+        if card.evolves_from and card.evolves_from not in by_name and card.evolves_from + " δ" in by_name:
+            by_name[name] = replace(card, evolves_from=card.evolves_from + " δ")
     return by_name

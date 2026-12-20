@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 
+from ptcg_rl.engine.decks import matchup_argument
 from ptcg_rl.rl.clone import CloneConfig, RecordConfig, clone, record_teacher_games
 from ptcg_rl.rl.network import NetConfig
 
@@ -22,7 +23,9 @@ def main() -> None:
 
     record, defaults = commands.add_parser("record", help="play and save the teacher's games"), RecordConfig()
     record.add_argument("--data", default=defaults.data_dir, help="directory of the shards")
-    record.add_argument("--teacher", default=defaults.teacher, help='agent spec (default "greedy"; "greedy:plan_depth=0" is 5 times faster)')
+    record.add_argument("--teacher", default=defaults.teacher, help='agent spec, e.g. "greedy:plan_depth=2" (default depth 1)')
+    record.add_argument("--matchup", type=matchup_argument, default=defaults.matchup, metavar="DECK:AGAINST",
+                        help="seat 0 and seat 1 decks for recording (default absolutions:absolutions)")
     record.add_argument("--games", type=int, default=defaults.games)
     record.add_argument("--shard-games", type=int, default=defaults.shard_games)
     record.add_argument("--workers", type=int, default=defaults.workers)
@@ -43,7 +46,8 @@ def main() -> None:
 
     if args.command == "record":
         record_teacher_games(
-            RecordConfig(data_dir=args.data, teacher=args.teacher, games=args.games, shard_games=args.shard_games, workers=args.workers)
+            RecordConfig(data_dir=args.data, teacher=args.teacher, matchup=args.matchup, games=args.games,
+                         shard_games=args.shard_games, workers=args.workers)
         )
     else:
         clone(

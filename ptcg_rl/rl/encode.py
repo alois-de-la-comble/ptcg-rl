@@ -2,11 +2,11 @@
 
 An observation becomes tokens plus a few global numbers:
 - one token per zone that holds cards: hand, discard, unseen cards, known prizes, Supporter zone,
-  limbo, for each side. Its numbers are the count of each card name in it (the network turns them into
+  limbo, for each side, plus the viewer’s known top card. Its numbers are the count of each card name in it (the network turns them into
   a sum of card vectors). There are always ZONE_TOKENS of them, in a fixed order, so they need no padding;
 - one token per Pokémon in play, with its card, the Basic at the bottom of its stack, its owner, its
   position, numbers (HP left, damage, number of Energy, conditions, turn flags), and the count of each
-  Energy card attached to it.
+  attached card, including Trainers.
 
 Arrays indexed by card name (zone counts, attached Energy) are as wide as their vocabulary. The
 vocabularies only grow at the end, so an array recorded with fewer cards is padded with zeros
@@ -33,11 +33,11 @@ import numpy as np
 from ptcg_rl.engine.game import PRIZES
 
 from .vocab import (
+    ATTACHED_CARDS,
     ATTACKS,
     CARDS,
     CONDITIONS,
     DECISION_KINDS,
-    ENERGY_CARDS,
     OPTION_KINDS,
     OPTION_ZONES,
     SOURCES,
@@ -60,6 +60,7 @@ ZONE_TOKENS = (
     (OPPONENT, "unseen"),
     (OPPONENT, "supporter"),
     (OPPONENT, "limbo"),
+    (ME, "deck_top"),
 )
 FIRST_POKEMON = 1 + len(ZONE_TOKENS)  # sequence index of the first Pokémon token
 
@@ -67,7 +68,9 @@ FIRST_POKEMON = 1 + len(ZONE_TOKENS)  # sequence index of the first Pokémon tok
 TOKEN_INTS = ("card", "base", "zone", "owner", "position")
 # Float fields of a Pokémon token: HP, damage, HP left, stack size, number of Energy, conditions, flags.
 _CONDITION_OFFSET = 5
-TOKEN_FLOATS = _CONDITION_OFFSET + len(CONDITIONS) + 6
+LEGACY_TOKEN_FLOATS = _CONDITION_OFFSET + len(CONDITIONS) + 6
+SLOT_FLAGS = ("power_used", "no_retreat", "no_attack")
+TOKEN_FLOATS = LEGACY_TOKEN_FLOATS + len(SLOT_FLAGS)
 DECISION_INTS = ("kind", "source", "subject")
 OPTION_INTS = ("kind", "card", "attack", "zone", "target")
 OPTION_FLOATS = 4
@@ -80,7 +83,7 @@ class Encoded:
     zones: np.ndarray  # (len(ZONE_TOKENS), len(CARDS)) float32, count of each card / 4
     token_ints: np.ndarray  # (T, len(TOKEN_INTS)) int64
     token_floats: np.ndarray  # (T, TOKEN_FLOATS) float32
-    token_energy: np.ndarray  # (T, len(ENERGY_CARDS)) float32, count of each attached Energy card / 4
+    token_energy: np.ndarray  # (T, len(ATTACHED_CARDS)) float32, count of each attached card / 4
     globals: np.ndarray  # (GLOBALS,) float32
     decision: np.ndarray  # (len(DECISION_INTS),) int64
     option_ints: np.ndarray  # (O, len(OPTION_INTS)) int64
@@ -119,9 +122,9 @@ def encode(observation: dict) -> Encoded:
                 )
             )
             token_floats.append(_pokemon_floats(pokemon, turn))
-            energy = [0.0] * len(ENERGY_CARDS)
-            for name in pokemon["energies"]:
-                energy[ENERGY_CARDS[name] - 1] += 0.25
+            energy = [0.0] * len(ATTACHED_CARDS)
+            for name in (*pokemon["energies"], *pokemon["attached"]):
+                energy[ATTACHED_CARDS[name] - 1] += 0.25
             token_energy.append(energy)
 
     zone_counts = (
@@ -136,6 +139,7 @@ def encode(observation: dict) -> Encoded:
         opponent["unseen_cards"],
         Counter(opponent["supporter_zone"]),
         Counter(opponent["limbo"]),
+        Counter(me["deck_top"]),
     )
     zones = np.zeros((len(ZONE_TOKENS), len(CARDS)), dtype=np.float32)
     for row, counts in enumerate(zone_counts):
@@ -168,7 +172,7 @@ def encode(observation: dict) -> Encoded:
         zones=zones,
         token_ints=np.array(token_ints, dtype=np.int64).reshape(-1, len(TOKEN_INTS)),
         token_floats=np.array(token_floats, dtype=np.float32).reshape(-1, TOKEN_FLOATS),
-        token_energy=np.array(token_energy, dtype=np.float32).reshape(-1, len(ENERGY_CARDS)),
+        token_energy=np.array(token_energy, dtype=np.float32).reshape(-1, len(ATTACHED_CARDS)),
         globals=np.array(_global_floats(observation), dtype=np.float32),
         decision=np.array(
             [
@@ -200,6 +204,7 @@ def _pokemon_floats(pokemon: dict, turn: int) -> list[float]:
     floats[flags_at + 3] = float(pokemon["turn_played"] == turn)
     floats[flags_at + 4] = float(pokemon["turn_evolved"] == turn)
     floats[flags_at + 5] = float(pokemon["turn_played"] < turn and pokemon["turn_evolved"] < turn)
+    floats[LEGACY_TOKEN_FLOATS:] = [float(pokemon[name]) for name in SLOT_FLAGS]
     return floats
 
 
@@ -244,7 +249,7 @@ class Batch:
     zones: np.ndarray  # (B, len(ZONE_TOKENS), len(CARDS))
     token_ints: np.ndarray  # (B, T, len(TOKEN_INTS)); padding is all zeros
     token_floats: np.ndarray  # (B, T, TOKEN_FLOATS)
-    token_energy: np.ndarray  # (B, T, len(ENERGY_CARDS))
+    token_energy: np.ndarray  # (B, T, len(ATTACHED_CARDS))
     token_mask: np.ndarray  # (B, T) bool, True for real tokens
     globals: np.ndarray  # (B, GLOBALS)
     decision: np.ndarray  # (B, len(DECISION_INTS))
@@ -261,7 +266,7 @@ def collate(items: list[Encoded]) -> Batch:
         zones=np.stack([item.zones for item in items]),
         token_ints=np.zeros((size, tokens, len(TOKEN_INTS)), dtype=np.int64),
         token_floats=np.zeros((size, tokens, TOKEN_FLOATS), dtype=np.float32),
-        token_energy=np.zeros((size, tokens, len(ENERGY_CARDS)), dtype=np.float32),
+        token_energy=np.zeros((size, tokens, len(ATTACHED_CARDS)), dtype=np.float32),
         token_mask=np.zeros((size, tokens), dtype=bool),
         globals=np.stack([item.globals for item in items]),
         decision=np.stack([item.decision for item in items]),
@@ -318,13 +323,22 @@ def upgrade_arrays(arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
       at the end, with a count of 0.
     """
     arrays = dict(arrays)
+    old_layout = arrays["zones"].shape[-2] == len(ZONE_TOKENS) - 1
     if "token_energy" not in arrays:
         floats = arrays["token_floats"]
-        energy_cards = floats.shape[-1] - TOKEN_FLOATS
+        energy_cards = floats.shape[-1] - (LEGACY_TOKEN_FLOATS if old_layout else TOKEN_FLOATS)
         arrays["token_energy"] = floats[..., 4 : 4 + energy_cards]
         arrays["token_floats"] = np.concatenate([floats[..., :4], floats[..., 4 + energy_cards :]], axis=-1)
         arrays["zones"] = arrays["zones"][..., :-1]
-    for name, width in (("zones", len(CARDS)), ("token_energy", len(ENERGY_CARDS))):
+    # The private top-of-deck zone was appended before the Pokémon tokens.
+    # Older training batches point one token earlier. Zero always means no target.
+    if old_layout:
+        arrays["zones"] = np.pad(arrays["zones"], [(0, 0)] * (arrays["zones"].ndim - 2) + [(0, 1), (0, 0)])
+        for field, column in (("decision", 2), ("option_ints", 4)):
+            arrays[field] = arrays[field].copy()
+            pointers = arrays[field][..., column]
+            pointers[pointers > 0] += 1
+    for name, width in (("zones", len(CARDS)), ("token_energy", len(ATTACHED_CARDS)), ("token_floats", TOKEN_FLOATS)):
         missing = width - arrays[name].shape[-1]
         if missing < 0:
             raise ValueError(f"{name} has {arrays[name].shape[-1]} columns, more than the {width} names of the vocabulary")

@@ -39,3 +39,20 @@ Sources: [PTCG Legends, Rules by Era (2007-2010)](https://www.ptcglegends.com/ru
 | Jirachi ex — Shield Beam | Also blocks Poké-Powers triggered on play (Cursed Eyes, Evolutionary Thunder…). | Card text ("can't use any Poké-Powers") |
 | Holon's Castform | Has no δ: it does not count for Delta Draw / Holon Adventurer. | Card image |
 | Deck searches | You may always "find nothing" (hidden zone). | Standard rule |
+
+## Flygon EX, DX–DP
+
+Use the printings in [the deck list](decks/flygon_ex.md). The [later errata](https://assets.pokemon.com/assets/cms/pdf/tcg/tcg_errata.pdf) for Rare Candy and PlusPower do not apply here. Direct access to the EX compendium was unavailable during this pass. The linked discussions reproduce the relevant Rules Team answers. Other entries follow the original card text in [the set data](https://github.com/PokemonTCG/pokemon-tcg-data/tree/master/cards/en) or state the simulator convention.
+
+| Cards | Ruling |
+|---|---|
+| Rare Candy | A legal Basic and an evolution in hand are required. A Basic played this turn can evolve immediately to Stage 1 or 2, including on game turn two. Game turn one still bans Trainers. This counts as evolving from hand, consumes the evolution for that turn and triggers Emerge Charge. See the [2003–06 rulings](https://www.pokebeach.com/forums/threads/rare-candy-and-wallys-training-read-before-asking.11094/). The δ marker is not part of the species name. |
+| Flygon ex, React Energy | Emerge Charge can stop after zero, one or two Energy cards from the discard. It does not use the normal attachment. Reactive Blast checks its cost before the player chooses how many React cards to discard. |
+| Rainbow Energy, Boost Energy | Rainbow puts a counter on its recipient only when attached from hand. Boost supplies three Colorless, prevents normal retreat and leaves at turn end. It requires an evolved recipient and falls off immediately on moving or devolving to a Basic. See the [Boost ruling](https://www.pokebeach.com/forums/threads/double-rainbow-energy.8013/). Switching remains legal. |
+| Trapinch δ, Vibrava δ, Nidoran ♀ δ | Big Bite prevents retreat, Tail Whip on heads prevents attacks. Both last through the opponent's next turn unless cleared earlier. Knock Away gains 10 on heads. |
+| Nidoqueen δ, Holon's Magnemite | Invitation reveals a Pokémon. Vengeance counts each Pokémon card in the discard, including Holon's Castform and Magnemite, to a maximum of six. They are Special Energy only while attached. Linear Attack may hit either the Active or a Benched Pokémon. |
+| Magcargo, Slugma | Smooth Over shuffles before placing the chosen card on top. Only the player searching sees the card. Any later shuffle clears the knowledge. Knock Over can remove either player's Stadium. Collect draws one. |
+| Holon Farmer | Discard first. Recover as many as possible in each category, up to three Pokémon and three basic Energy. The cost card is eligible. See the [December 2005 ruling](https://www.pokebeach.com/forums/threads/holon-farmer.55/). In the simulator the play must be able to recover at least one card. |
+| Holon Researcher, TV Reporter | Researcher discards before searching for Metal Energy or a δ Pokémon. Reporter draws before discarding, so any of the draws can pay the discard. |
+| PlusPower | Attach to any one of the player's Pokémon. Each copy adds 10 to attack damage against the Active before Weakness and Resistance. It travels with the Pokémon and expires at turn end. It does not modify counter placement. |
+| Warp Point, Switch | Each side with a Bench switches, opponent first, with that side choosing. Warp Point requires at least one Bench. Switch requires the user's Bench. Neither consumes a retreat. |

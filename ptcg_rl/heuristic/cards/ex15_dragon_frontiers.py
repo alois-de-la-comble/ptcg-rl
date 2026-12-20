@@ -3,6 +3,7 @@
 from ...engine.carddb import card_db
 from .. import forward, registry
 from ..attacks import Hit, damage_to
+from ..search import discard_search
 
 
 @registry.hits("Rayquaza ex δ", "Special Circuit", targeted=True)
@@ -27,23 +28,39 @@ def delta_mind(attacker, defending, stadium_owner):
     ]
 
 
-def mentor_basics(side):
-    return [name for name, count in side.deck_pool.items() if count > 0 and card_db()[name].is_basic_pokemon and card_db()[name].hp <= 100]
+@discard_search("Holon Mentor", 3, plan=lambda position, side: side.hand_count >= 2, setting="mentor_discard")
+def mentor_basic(name):
+    definition = card_db()[name]
+    return definition.is_basic_pokemon and definition.hp <= 100
 
 
-@registry.trainer("Holon Mentor", plan=lambda position, side: side.hand_count >= 2)
-def mentor(position, side, evaluate):
-    basics = mentor_basics(side)
-    if side.profile.after_discard_search(position):
-        return [(1.0, [forward.discard_then_search(position, side.index, basics, 3, evaluate)])]
-    forward.discard_worst(position, side, evaluate)
-    return [(1.0, [forward.search_best(position, side.index, basics, 3, evaluate)])]
+@registry.power("Invitation", activated=True)
+def invitation(position, side):
+    outcomes = []
+    for name, count in side.deck_pool.items():
+        if count and card_db()[name].is_pokemon:
+            outcome = position.copy()
+            player = outcome.side(side.index)
+            forward.take_from_deck(player, name)
+            forward.add_to_hand(player, [name])
+            outcomes.append(outcome)
+    side.deck_top = ()
+    return [position, *outcomes]
 
 
-@registry.choice("discard", "Holon Mentor")
-def discard(position, decision, option, evaluate, ending_value):
-    outcome = forward.discard_from_hand(position, option["card"])
-    side = outcome.me
-    if side.profile.after_discard_search(position):
-        return [forward.search_best(outcome, side.index, mentor_basics(side), 3, evaluate)]
-    return [outcome]
+@registry.damage("Nidoqueen δ", "Vengeance")
+def vengeance(attacker, attacking, target):
+    return 30 + 10 * min(6, sum(card_db()[name].is_pokemon for name in attacking.discard))
+
+
+registry.PRINTED_DAMAGE_ONLY["Nidoran ♀ δ", "Tail Whip"] = "Ignore the flip in forecasts. Respect the attack lock once observed."
+
+
+@registry.trainer("TV Reporter")
+def reporter(position, side, evaluate):
+    forward.draw_unknown(side, 3)
+    if side.unknown_hand_count:
+        side.hand_count -= 1  # assume one of the draws is expendable
+    else:
+        forward.discard_worst(position, side, evaluate)
+    return [(1.0, [position])]

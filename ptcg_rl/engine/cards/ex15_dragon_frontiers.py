@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from ..registry import attack, cost_modifier, trainer
+from ..energy import COLORLESS
+from ..registry import BASIC_STAGE, BLOCKS_RETREAT, attack, can_attach, cost_modifier, end_of_turn, energy_units, power, trainer
+from ..rules import NO_ATTACK
 from .common import choose_opponent_pokemon, has_another_card
 
 # ---------------------------------------------------------------- Pokémon
@@ -47,3 +49,49 @@ def holon_mentor(game, player, card):
         source="Holon Mentor",
     )
     game.add_to_hand(player, found)
+
+
+BASIC_STAGE["Nidoqueen δ"] = "Nidoran ♀ δ"
+
+
+@power("Nidoqueen δ", usable=lambda game, player, slot: bool(player.deck))
+def invitation(game, player, slot):
+    found = yield from game.search_deck(player, lambda c: c.definition.is_pokemon, 1, "Invitation: choose a Pokémon", source="Invitation")
+    game.add_to_hand(player, found)
+
+
+@attack("Nidoqueen δ", "Vengeance")
+def vengeance(ctx):
+    count = sum(card.definition.is_pokemon for card in ctx.player.discard)
+    ctx.damage(ctx.defender, 30 + 10 * min(6, count))
+
+
+@attack("Nidoran ♀ δ", "Tail Whip")
+def tail_whip(ctx):
+    if ctx.game.flip("Tail Whip") and not ctx.game.is_protected(ctx.defender):
+        ctx.game.until_next_turn(ctx.defender, NO_ATTACK)
+
+
+@trainer("TV Reporter", playable=lambda game, player, card: bool(player.deck))
+def reporter(game, player, card):
+    game.draw(player, 3)
+    yield from game.discard_from_hand(player, "TV Reporter: discard a card", source=card.name)
+
+
+BLOCKS_RETREAT.add("Boost Energy")
+
+
+@energy_units("Boost Energy")
+def boost(others):
+    return [COLORLESS] * 3
+
+
+@can_attach("Boost Energy")
+def boost_evolved(slot):
+    return len(slot.stack) > 1
+
+
+@end_of_turn("Boost Energy")
+def discard_boost(game, slot, card):
+    slot.energies.remove(card)
+    game.players[slot.owner].discard.append(card)
