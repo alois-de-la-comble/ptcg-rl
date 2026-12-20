@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Advanced concepts of reinforcement learning</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f6f2; --surface: #fff; --text: #1d1c1a; --muted: #66635c;
+    --border: #dedad1; --accent: #c2410c; --blue: #1d4ed8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161513; --surface: #201f1c; --text: #eeece6; --muted: #a29e94;
+      --border: #3a3832; --accent: #fb923c; --blue: #93b4fd;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 16px 72px; }
+  a { color: var(--blue); }
+  .eyebrow { color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .eyebrow a { color: inherit; }
+  h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.15; margin: 8px 0 12px; letter-spacing: -.02em; }
+  .lede { max-width: 680px; color: var(--muted); font-size: 19px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  .toc a { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; color: var(--text); font-size: 13px; text-decoration: none; }
+  .toc a:hover, .toc a:focus-visible { border-color: var(--accent); }
+  section { margin-top: 44px; }
+  h2 { font-size: 24px; line-height: 1.25; margin: 0 0 8px; letter-spacing: -.01em; }
+  p { margin: 12px 0; }
+  .tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { padding: 10px 14px; text-align: left; vertical-align: top; }
+  tbody tr, thead { border-bottom: 1px solid var(--border); }
+  tbody tr:last-child { border-bottom: 0; }
+  footer { margin-top: 48px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="eyebrow"><a href="index.html">ptcg-rl docs</a> · <a href="ppo.html">PPO tutorial</a></div>
+  <h1>Advanced concepts of reinforcement learning</h1>
+  <p class="lede">How to tell whether a card-game agent is learning, whether its critic can rank moves, and whether a stronger result will hold up against other opponents.</p>
+  <nav class="toc" aria-label="On this page">
+    <a href="#data">Training data</a>
+    <a href="#hidden">Hidden information</a>
+    <a href="#credit">Credit and rewards</a>
+    <a href="#critic">Critic checks</a>
+    <a href="#rollouts">Rollouts</a>
+    <a href="#evaluation">Self-play evaluation</a>
+  </nav>
+</header>
+
+<section id="data">
+  <h2>Which policy generated the data?</h2>
+  <p>The <strong>behaviour policy</strong> picked the actions in your data. The <strong>target policy</strong> is the one you want to evaluate or improve. In on-policy learning they coincide at collection time. PPO reuses a recent batch for several updates and compares the new action probabilities with the probabilities recorded when the batch was played. Check both the age of the batch and the change in probabilities as games span more updates. The overlap between collection and updates is described in the <a href="ppo.html#loop">PPO training loop</a>.</p>
+  <p>Off-policy methods such as Q-learning can also learn from earlier checkpoints or a different player. Coverage still matters. If your data almost never includes playing a Supporter early, a fitted Q can give that option an optimistic score with little evidence. This is especially important when training on a fixed dataset, where the model cannot play new games to check the estimate. A small exploration probability or a wider mixture of behaviour policies can give online training more examples of those decisions.</p>
+</section>
+
+<section id="hidden">
+  <h2>What did the player know?</h2>
+  <p>Two games can have identical boards and hands from your seat, yet lead to different results because of the opponent's hidden hand or the deck order. The history can also matter. Seeing the opponent search for an Energy tells you something about their hand, and their decision to hold it may be informative if you can model how they play.</p>
+  <p>A policy can use a history encoder or features that track public reveals. A simulator can sample hidden states consistent with what the player knew at the decision. When comparing two actions, start each pair of rollouts with the same sampled hidden cards. During the rest of play, each simulated player still sees only its own observation. A policy that searches a single replay with the true hidden cards can appear stronger by planning around information unavailable in a real match. See <a href="ppo.html#policy-value-disagreement">the policy–value comparison</a> for a one-step example.</p>
+</section>
+
+<section id="credit">
+  <h2>What gets credit, and what gets rewarded?</h2>
+  <p>A win might hinge on an Energy attached five turns before the final attack. A terminal reward eventually reaches that decision, but any one game adds noise from all the draws and choices in between. <strong>Bootstrapping</strong> uses the critic's prediction for part of the future return. It can reduce variance and can also propagate a wrong prediction. GAE controls the blend between short-horizon estimates and the realized outcome. See <a href="ppo.html#td">TD errors and GAE</a>.</p>
+  <p>Know what counts as a step when discounting. At γ = 0.99, a reward one step away has weight 0.99 and the same reward three steps away has weight about 0.97. If you split a choice into three selections, discounting each selection can change how heavily the completed effect counts. Decide whether those sub-choices should advance the discount clock.</p>
+  <p><strong>Reward shaping</strong> can provide a denser signal, but a proxy can change what the agent learns to do. Rewarding hand size can teach the agent to draw until it decks out. Potential-based shaping uses γΦ(next) − Φ(current) with the same discount as the task. These terms telescope over a trajectory. With zero terminal potential, their discounted sum depends only on the starting position, so they preserve the ranking of policies from that start.</p>
+</section>
+
+<section id="critic">
+  <h2>Can the critic rank moves?</h2>
+  <p>A critic can predict returns well across easy wins and losses and still misorder two strong moves from the same board. Check its return predictions and its move rankings on held-out games.</p>
+  <ul>
+    <li><strong>Return prediction.</strong> Group similar V predictions and compare their means with realized returns under the same continuation policies. Use the same discount and draw payoff as the value target. A value of +0.4 is an expected return on that scale.</li>
+    <li><strong>Move ranking.</strong> Compare one-step successor scores with paired full-game rollout estimates at the same decision. Inspect results by decision kind, such as a main action versus a search target, and check whether the rollout gap is large relative to its uncertainty.</li>
+  </ul>
+</section>
+
+<section id="rollouts">
+  <h2>How much of a rollout gain survives retesting?</h2>
+  <p>If you simulate ten options and report the best average, you tend to pick one helped by sampling noise. This is <strong>selection bias</strong>. Pick an option on one batch of simulated games, then estimate its gain on fresh games. Use matched deals within each batch and compute uncertainty from the paired differences. If a probe compares only the policy's favourite moves and the critic's favourite, the estimate applies to those tested moves.</p>
+  <p>Rollout values also depend on how both players continue. A setup move may look weak because the current policy misses its payoff, and a risky attack may look strong because the current opponent misses the reply. Try other continuations if the question is whether the move remains good against different play.</p>
+</section>
+
+<section id="evaluation">
+  <h2>Is the checkpoint stronger outside self-play?</h2>
+  <p>When both seats use the same checkpoint, decisive games give that checkpoint one win and one loss across the two seats. Those games are useful training data. To measure progress, evaluate against a fixed opponent panel, including the heuristic and earlier snapshots. Keep the matchup scores as well as the average. A can beat B, B beat C, and C beat A, so a single win rate against the latest checkpoint can miss a regression.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th scope="col">Question</th><th scope="col">Comparison</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Did the model improve?</th><td>Run both checkpoints against the same opponents on the same deals, with seats swapped. Compute uncertainty at the deal level so paired games stay together.</td></tr>
+        <tr><th scope="row">Does it transfer?</th><td>Hold out deals used for the final estimate. If the goal is stronger play on other decks, test held-out deck matchups as well.</td></tr>
+        <tr><th scope="row">Did the training change help?</th><td>Compare runs with and without the change at a matched budget. Repeat training seeds to measure run-to-run variation and report both game decisions and wall-clock time when speed matters.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<footer><a href="index.html">All docs</a> · <a href="ppo.html#policy-and-value">Policy and value in PPO</a></footer>
+</main>
+</body>
+</html>

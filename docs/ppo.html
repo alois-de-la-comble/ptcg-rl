@@ -352,6 +352,26 @@ return Output(logits=logits, value=self.value(summary).squeeze(-1))</code></pre>
   <div class="callout">
     <p><b>This is how games decided by luck get weighted down.</b> Nothing has to detect them. A game lost to a hopeless deal has an advantage near 0 for every decision, so it teaches almost nothing. Section 9 lists two ways to go further.</p>
   </div>
+
+  <h3 id="policy-and-value">Why have both a policy π and a value V?</h3>
+  <p>Suppose you can either attach an Energy or bench Absol ex. <b>π(a | s)</b> gives the probability of each legal option in the current position <i>s</i>. It learns those probabilities directly, so it can try several lines during training or keep mixing them when an opponent can exploit a predictable strategy. <b>V(s)</b> gives one number for the position. It estimates the expected return if play continues under the current policy and opponent. In PPO that number gives the actor a baseline. A win teaches the actor more from an even position than from one it was already very likely to win.</p>
+  <p>You can also learn <b>Q(s, a)</b>, the expected return after committing to option <i>a</i> first, then continuing. With Q-learning, the target uses the best estimated continuation. At play time you can simply take the legal option with the highest Q, or sample from the scores to mix your play.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><th>How to choose from n legal options</th><th>What the network evaluates</th></tr>
+      <tr><td>Sample from π or take its most likely option</td><td>One observation in one forward pass. The policy scores all n options using the same encoded position.</td></tr>
+      <tr><td>Take the option with the highest Q</td><td>A network with an action-scoring head can also score all n options from one encoded position.</td></tr>
+      <tr><td>Simulate each option and compare V</td><td>Up to n successor observations with a single simulated outcome per option. They can share one batched call, with one encoded position per successor. A branch that ends the game already has an outcome.</td></tr>
+    </table>
+  </div>
+
+  <h4>Breaking a choice into steps</h4>
+  <p>Picking three cards out of twenty gives 1,140 unordered combinations. You can instead pick one card at a time, keeping the cards already picked in the input. This scores 20 + 19 + 18 = 57 candidates along the path it takes. The first pick matters because of the combinations it opens up, so the model needs to learn the value of those continuations. The engine already presents multi-part effects as successive decisions. The same decomposition works with π, Q, or a V trained on partial selections. For a deterministic selection step with no reward or discount, Q for adding a card equals V of the resulting partial selection, as long as both values assume the same continuation.</p>
+
+  <h4 id="policy-value-disagreement">When the policy and value disagree</h4>
+  <p>π can prefer attaching an Energy in the current position, while the value is higher in the position reached by benching Absol ex. To compare their preferences, play <b>each legal option</b> up to the next pending decision and score what follows from the original player's perspective. If the opponent is now deciding, flip the sign of their value. If the game ended, use the outcome. This compares the options available at one decision. The TD error in section 5 follows only the option that was actually played.</p>
+  <p>For a draw or coin flip, the ideal comparison averages over possible outcomes. The branch probe (<code>ptcg_rl/rl/branch.py</code>) uses one sampled redeal of hidden cards and the same starting random seed for all options at a position. It computes <dfn>lookahead regret</dfn> as the highest successor score minus the average successor score weighted by π. For example, if π gives 75 % to attaching and 25 % to benching, with successor scores of +0.20 and +0.36, the gap is 0.36 − (0.75 × 0.20 + 0.25 × 0.36) = 0.12.</p>
+  <p>A large gap flags a decision to inspect. A lucky draw or a mistake by the critic can change the ranking, and V estimates play under the current policy. The probe checks selected options by playing them to the end many times under that policy, using matched redeals and seeds for each option. The resulting averages give a better estimate of which option works with that continuation.</p>
 </section>
 
 <!-- ===================================================================== 5 -->
@@ -817,7 +837,7 @@ loss = loss + anchor_weight * anchor_kl</code></pre>
     <div class="opt"><span>Play Holon Mentor</span><div class="bar"><span style="width:55%"></span></div><span class="p">+0.10</span></div>
     <div class="opt"><span>End turn</span><div class="bar"><span style="width:30%"></span></div><span class="p">−0.40</span></div>
   </div>
-  <p>Its strengths: no ratio, no clipping, few settings, and steady training. Its weaknesses: the lesson is the raw result, with all the luck of section 4 and no value to subtract it. And it always takes the best-looking option, so it can't mix strategies. With hidden information, being predictable is a weakness: an opponent that knows you always keep a Super Scoop Up for the KO can play around it.</p>
+  <p>Deep Monte Carlo has few settings and uses the raw game result, with all the luck of section 4. A greedy Q policy picks the same option whenever it sees the same observation. That can be exploitable with hidden information. Sampling from Q scores can mix the choices, and an actor can learn the mixture directly. See <a href="#policy-and-value">why have both π and V</a> for the distinction.</p>
 
   <h3>AlphaZero, in more detail</h3>
   <figure>
@@ -852,7 +872,7 @@ loss = loss + anchor_weight * anchor_kl</code></pre>
       <tr><th></th><th>PPO</th><th>Deep Monte Carlo</th><th>AlphaZero</th></tr>
       <tr><td><b>Lesson per decision</b></td><td>Advantage: result compared with the value, spread over time by GAE</td><td>The raw result</td><td>What a search preferred</td></tr>
       <tr><td><b>Luck in the lesson</b></td><td>Reduced by the value</td><td>All of it</td><td>Reduced by the search and the value</td></tr>
-      <tr><td><b>Hidden cards</b></td><td>Fine: a policy that draws at random can mix strategies</td><td>Fine to play, but always predictable</td><td>Hard: needs guessed hidden states</td></tr>
+      <tr><td><b>Hidden cards</b></td><td>Can learn a mixed strategy</td><td>Can mix by sampling from Q scores</td><td>Needs sampled hidden states</td></tr>
       <tr><td><b>Needs a fast copy of the game</b></td><td>No</td><td>No</td><td>Yes</td></tr>
       <tr><td><b>Network calls per decision</b></td><td>1</td><td>1</td><td>Hundreds</td></tr>
       <tr><td><b>Settings to tune</b></td><td>Several</td><td>Few</td><td>Several, plus the search</td></tr>
@@ -862,6 +882,9 @@ loss = loss + anchor_weight * anchor_kl</code></pre>
   <div class="callout blue">
     <p><b>The plan.</b> PPO first: it fits what exists, handles hidden cards, and its value weighs luck down. Deep Monte Carlo is the fallback if PPO proves unstable. A search can come later at play time only: a trained network plus a small search over guessed hidden states, as a "think harder" mode when it plays you.</p>
   </div>
+
+  <h3 id="rl-next">What to learn next</h3>
+  <p>Continue with <a href="advanced-rl.html">Advanced concepts of reinforcement learning</a> for training data, hidden information, reward design, critic diagnostics and measuring progress in self-play.</p>
 </section>
 
 <!-- ===================================================================== glossary -->

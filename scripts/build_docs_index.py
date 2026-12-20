@@ -50,6 +50,13 @@ DOCS = [
         "fr": ("Apprendre en jouant avec PPO", "Comment un réseau apprend à jouer à partir des victoires et des défaites. Suivez l’entraînement pas à pas et comparez PPO, Deep Monte Carlo et AlphaZero."),
     },
     {
+        "file": "advanced-rl.html",
+        "title": "Advanced concepts of reinforcement learning",
+        "summary": "Training data, hidden information, rewards, critic diagnostics, rollout bias and self-play evaluation, with examples from the card game.",
+        "kind": "learn",
+        "icon": "🔬",
+    },
+    {
         "file": "training-on-ubuntu.md",
         "kind": "do",
         "icon": "🖥️",
