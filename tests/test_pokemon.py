@@ -1,5 +1,7 @@
 from helpers import act, active, bench, hand, names, new_game, prizes, start, take
 
+from ptcg_rl.engine.rules import PROTECTED
+
 # ---------------------------------------------------------------- attacks
 
 
@@ -78,7 +80,7 @@ def test_fastwave_ignores_agility_protection():
     game = new_game()
     active(game, 0, "Eevee", energies=["M", "L"], evolutions=["Vaporeon ex"])
     jolteon_star = active(game, 1, "Jolteon ★")
-    jolteon_star.protected_turn = 5
+    jolteon_star.effects[PROTECTED] = 5
     start(game)
     act(game, kind="attack", label="Fastwave")
     assert jolteon_star.damage == 40

@@ -11,8 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import cache
 
+from ..engine import rules
 from ..engine.carddb import ALL_TYPES, AttackDef, CardDef
-from ..engine.energy import can_pay, darkness_energy_bonus
+from ..engine.energy import attack_damage_bonus, can_pay
 from .position import Pokemon, Position, Side
 
 # Attacks that let the attacker choose any of the opponent's Pokémon.
@@ -30,28 +31,22 @@ class Hit:
 
 
 def available_attacks(attacker: Pokemon, position: Position) -> list[tuple[CardDef, AttackDef]]:
-    """(card the attack is printed on, attack). Mew ex (Versatile) also has every attack in play."""
-    sources = [attacker.definition]
-    if attacker.definition.body == "Versatile":
-        for side in (position.me, position.opponent):
-            for pokemon in side.pokemon:
-                if pokemon.definition not in sources:
-                    sources.append(pokemon.definition)
-    return [(source, attack) for source in sources for attack in source.attacks]
+    """(card the attack is printed on, attack), as Game.available_attacks lists them (rules.attack_sources:
+    Mew ex's Versatile also has every attack in play)."""
+    own = attacker.definition
+    if own.body is None:  # the usual case, without building the generator below
+        return [(own, attack) for attack in own.attacks]
+    in_play = (pokemon.definition for side in (position.me, position.opponent) for pokemon in side.pokemon)
+    return [(source, attack) for source in rules.attack_sources(own, in_play) for attack in source.attacks]
 
 
 def attack_cost(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking: Side, defending: Side) -> list[str]:
-    """Cost after the attacker's cost-reducing Poké-Bodies, as Game.attack_cost computes it."""
-    cost = list(attack.cost)
-    body = attacker.definition.body
-    if source is not attacker.definition or body is None:
-        return cost
-    if body == "Rage Aura" and attacking.prizes_left > defending.prizes_left:
-        cost = [energy_type for energy_type in cost if energy_type != "C"]
-    if body == "Star Light" and any(pokemon.definition.is_ex or pokemon.definition.stage == 2 for pokemon in defending.pokemon):
-        if "C" in cost:
-            cost.remove("C")
-    return cost
+    """Cost after the attacker's cost-changing Poké-Body, as Game.attack_cost computes it (rules.attack_cost)."""
+    own = attacker.definition
+    if own.body is None:  # the usual case, without building the generator below
+        return list(attack.cost)
+    opponent_pokemon = (pokemon.definition for pokemon in defending.pokemon)
+    return rules.attack_cost(own, source, attack, attacking.prizes_left, defending.prizes_left, opponent_pokemon)
 
 
 def missing_energy(units: list[frozenset[str]], cost: list[str]) -> int:
@@ -71,7 +66,7 @@ def _damage_to_active(attacker: Pokemon, target: Pokemon, amount: int, *, ignore
     """Attack damage to the Defending Pokémon: Weakness, Resistance and Agility apply."""
     if amount <= 0 or (target.protected and not ignore_effects):
         return 0
-    amount += darkness_energy_bonus(attacker.definition, attacker.energies)
+    amount += attack_damage_bonus(attacker.definition, attacker.energies)
     attacker_type = attacker.definition.type
     if target.definition.weakness == attacker_type:
         amount *= 2

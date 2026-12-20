@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 
+from .rules import PROTECTED
 from .state import PlayerState, PokemonSlot
 
 
@@ -21,7 +22,7 @@ def _pokemon_view(slot: PokemonSlot | None, turn: int) -> dict | None:
         "poisoned": slot.poisoned,
         "burned": slot.burned,
         # Agility: attacks can't affect it during this turn or the next one.
-        "protected": slot.protected_turn >= turn,
+        "protected": slot.effects.get(PROTECTED, -1) >= turn,
         "turn_played": slot.turn_played,  # game turn its Basic was put into play (0 = setup)
         "turn_evolved": slot.turn_evolved,  # -1 if never evolved
     }

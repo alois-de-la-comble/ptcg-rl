@@ -2,24 +2,37 @@
 
 An energy unit is the set of type codes it can pay for; a basic Lightning Energy is
 one unit {"L"}, Holon's Castform is two units that can each pay any type.
+
+A basic Energy card provides one unit of its type. Every other card that can be attached as Energy
+(Special Energy, Pokémon played as Energy) says what it provides with an ENERGY_UNITS hook in its set's
+file (cards/), and its other rules with the hooks of registry.py.
 """
 
 from __future__ import annotations
 
-from .carddb import ALL_TYPES, CardDef, card_db
+from .carddb import CardDef, card_db
+from .registry import DAMAGE_MODIFIERS, ENERGY_UNITS, POKEMON_AS_ENERGY
 from .state import Card, PokemonSlot
 
 COLORLESS = frozenset({"C"})
 
-# Pokémon cards that can be attached as Special Energy.
-POKEMON_AS_ENERGY = {"Holon's Castform", "Holon's Voltorb"}
-# Special Energy cards that provide one unit of their type, like a basic Energy (their other effects are elsewhere).
-TYPED_SPECIAL_ENERGY = {"Darkness Energy"}
-DARKNESS_ENERGY_BONUS = 10  # per Darkness Energy card on a Darkness attacker, to the Active, before Weakness and Resistance
+__all__ = [
+    "COLORLESS", "POKEMON_AS_ENERGY", "attack_damage_bonus", "can_attach_as_energy", "can_pay", "card_energy_units",
+    "darkness_energy_bonus", "energy_units_from_names", "is_special_energy", "is_special_energy_name", "provides_type",
+    "slot_energy_units",
+]
 
 
 def can_attach_as_energy(card_def: CardDef) -> bool:
     return card_def.is_energy or card_def.name in POKEMON_AS_ENERGY
+
+
+def is_special_energy_name(name: str) -> bool:
+    """Any card attached as Energy that is not a basic Energy card."""
+    if name in POKEMON_AS_ENERGY:
+        return True
+    card_def = card_db()[name]
+    return card_def.is_energy and not card_def.is_basic_energy
 
 
 def is_special_energy(card: Card) -> bool:
@@ -27,21 +40,23 @@ def is_special_energy(card: Card) -> bool:
     return (card_def.is_energy and not card_def.is_basic_energy) or card_def.name in POKEMON_AS_ENERGY
 
 
+def _basic_unit(card_def: CardDef) -> list[frozenset[str]]:
+    return [frozenset({card_def.provides})]
+
+
+def _hook(name: str):
+    hook = ENERGY_UNITS.get(name)
+    if hook is None:
+        raise ValueError(f"{name} is not an energy")
+    return hook
+
+
 def card_energy_units(card: Card, slot: PokemonSlot) -> list[frozenset[str]]:
     """Energy units provided by one card attached to `slot`."""
     card_def = card.definition
-    if card_def.is_basic_energy or card_def.name in TYPED_SPECIAL_ENERGY:
-        return [frozenset({card_def.provides})]
-    if card_def.name == "Multi Energy":
-        # Provides Colorless if the Pokémon has any *other* Special Energy (two Multi cancel each other).
-        if any(is_special_energy(other) for other in slot.energies if other is not card):
-            return [COLORLESS]
-        return [ALL_TYPES]
-    if card_def.name == "Holon's Castform":
-        return [ALL_TYPES, ALL_TYPES]
-    if card_def.name == "Holon's Voltorb":
-        return [COLORLESS]
-    raise ValueError(f"{card_def.name} is not an energy")
+    if card_def.is_basic_energy:
+        return _basic_unit(card_def)
+    return _hook(card.name)([other.name for other in slot.energies if other is not card])
 
 
 def slot_energy_units(slot: PokemonSlot) -> list[frozenset[str]]:
@@ -52,31 +67,29 @@ def slot_energy_units(slot: PokemonSlot) -> list[frozenset[str]]:
 def energy_units_from_names(energy_names: list[str]) -> list[frozenset[str]]:
     """`slot_energy_units` for a Pokémon described by the names of its attached cards (an observation)."""
     definitions = card_db()
-    special_count = sum(
-        1 for name in energy_names if name in POKEMON_AS_ENERGY or not definitions[name].is_basic_energy
-    )
     units: list[frozenset[str]] = []
-    for name in energy_names:
+    for index, name in enumerate(energy_names):
         card_def = definitions[name]
-        if card_def.is_basic_energy or name in TYPED_SPECIAL_ENERGY:
+        if card_def.is_basic_energy:
             units.append(frozenset({card_def.provides}))
-        elif name == "Multi Energy":
-            units.append(COLORLESS if special_count > 1 else ALL_TYPES)
-        elif name == "Holon's Castform":
-            units.extend((ALL_TYPES, ALL_TYPES))
-        elif name == "Holon's Voltorb":
-            units.append(COLORLESS)
         else:
-            raise ValueError(f"{name} is not an energy")
+            units.extend(_hook(name)([*energy_names[:index], *energy_names[index + 1 :]]))
     return units
 
 
-def darkness_energy_bonus(attacker_definition: CardDef, energy_names) -> int:
-    """Extra damage the attack does to the Active Pokémon (compendium: only if it does damage at all;
-    only for a Darkness Pokémon or one with "Dark" in its name; each Darkness Energy card counts)."""
-    if attacker_definition.type != "D" and "Dark" not in attacker_definition.name:
-        return 0
-    return DARKNESS_ENERGY_BONUS * sum(1 for name in energy_names if name == "Darkness Energy")
+def attack_damage_bonus(attacker_definition: CardDef, attached_names) -> int:
+    """Extra damage an attack does to the Defending Pokémon, before Weakness and Resistance, from the cards
+    attached to the attacker (Darkness Energy). The caller only adds it if the attack does damage at all."""
+    bonus = 0
+    for name in attached_names:
+        modifier = DAMAGE_MODIFIERS.get(name)
+        if modifier is not None:
+            bonus += modifier(attacker_definition)
+    return bonus
+
+
+# The name the frozen heuristic (heuristic_v2) imports.
+darkness_energy_bonus = attack_damage_bonus
 
 
 def can_pay(available: list[frozenset[str]], cost: list[str] | tuple[str, ...]) -> bool:
@@ -101,3 +114,4 @@ def can_pay(available: list[frozenset[str]], cost: list[str] | tuple[str, ...]) 
 
 def provides_type(card: Card, slot: PokemonSlot, energy_type: str) -> bool:
     return any(energy_type in unit for unit in card_energy_units(card, slot))
+

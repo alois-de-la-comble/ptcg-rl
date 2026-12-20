@@ -18,6 +18,8 @@ Sources: [PTCG Legends, Rules by Era (2007-2010)](https://www.ptcglegends.com/ru
 | Turn limit | 200 turns → draw. Safety net for RL; never reached in practice (deck out comes first). | Engine choice |
 | Effects of attacks | Cleared when the Pokémon evolves, retreats or is switched to the Bench. | Standard rule |
 | Paralysis | Removed during the Checkup after its owner's turn. | Standard rule |
+| Activated Poké-Powers | Used from the main phase, once per turn per Pokémon, not while the Pokémon has a Special Condition, nor during a Shield Beam lock. A Pokémon that evolves is a new Pokémon: it may use its new Poké-Power the turn it evolves, even if its previous stage used one. Retreating or being switched does not give a second use. | Rules by Era; compendium, *Poké-Powers* |
+| Effects until the opponent's next turn | An effect on a Pokémon "during your opponent's next turn" (Agility, can't retreat, can't attack) applies during that turn only, and ends early when the Pokémon evolves or leaves the Active Spot. | Standard rule |
 
 ## Cards
 

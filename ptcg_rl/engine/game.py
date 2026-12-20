@@ -7,6 +7,9 @@ until the next Decision. `Game.pending` is the Decision currently waiting.
 Card effects (cards/) ask their own questions with `yield from game.<helper>(...)`,
 using the helpers of the "choices" section below.
 
+The core names no card: what a card changes in the rules goes through the hooks of registry.py,
+registered by its set's file in cards/.
+
 Rules: 2007 format (after Diamond & Pearl). See PLAN.md and docs/rulings.md.
 """
 
@@ -17,14 +20,14 @@ from dataclasses import dataclass
 from types import GeneratorType
 from typing import Callable, Iterable
 
-from . import registry
+from . import registry, rules
 from .carddb import AttackDef, CardDef, card_db
 from .decks import Deck, load_deck
 from .decisions import Decision, Option
-from .energy import can_attach_as_energy, can_pay, card_energy_units, darkness_energy_bonus, slot_energy_units
+from .energy import attack_damage_bonus, can_attach_as_energy, can_pay, card_energy_units, slot_energy_units
+from .rules import BENCH_SIZE, NO_ATTACK, NO_RETREAT, PROTECTED
 from .state import Card, PlayerState, PokemonSlot, first_of_each_name
 
-BENCH_SIZE = 5
 HAND_SIZE = 7
 PRIZES = 6
 
@@ -232,7 +235,7 @@ class Game:
             player.hand.append(card)
 
     def bench_limit(self) -> int:
-        return 3 if self.stadium is not None and self.stadium.name == "Giant Stump" else BENCH_SIZE
+        return rules.bench_limit(None if self.stadium is None else self.stadium.name)
 
     def position(self, slot: PokemonSlot) -> tuple[int, int]:
         """(owner, position) of a Pokémon in play: position 0 = Active, i+1 = Bench i."""
@@ -276,7 +279,16 @@ class Game:
         return player.powers_locked_turn != self.turn and slot.rotation is None and not slot.poisoned and not slot.burned
 
     def is_protected(self, target: PokemonSlot, ignore_effects: bool = False) -> bool:
-        return not ignore_effects and target.protected_turn == self.turn
+        return not ignore_effects and target.has_effect(PROTECTED, self.turn)
+
+    def until_next_turn(self, slot: PokemonSlot, effect: str) -> None:
+        """A lasting effect on `slot` during the opponent's next turn (rules.PROTECTED, NO_RETREAT, NO_ATTACK)."""
+        slot.effects[effect] = self.turn + 1
+
+    def can_evolve(self, slot: PokemonSlot) -> bool:
+        """Whether `slot` may evolve now, by an Evolution card or Rare Candy: not during either player's
+        first turn, nor the turn it was put into play or last evolved."""
+        return self.turn > 2 and slot.turn_played < self.turn and slot.turn_evolved < self.turn
 
     # ------------------------------------------------------------------ choices (generators: use with `yield from`)
 
@@ -375,25 +387,19 @@ class Game:
         self.log_message(f"  P{player.index} evolves {slot.name} into {card.name}")
         slot.stack.append(card)
         slot.turn_evolved = self.turn
+        slot.power_used_turn = -1  # an evolved Pokémon is a new Pokémon: it may use its own Poké-Power
         slot.clear_conditions_and_effects()
         power = registry.ON_EVOLVE_FROM_HAND.get(card.name)
         if from_hand and power and self.can_use_power(player, slot):
             yield from _run_effect(power(self, player, slot))
 
     def attach_energy(self, player: PlayerState, card: Card, slot: PokemonSlot):
-        if card.name == "Holon's Castform":  # attaching it returns an Energy card from that Pokémon to the hand
+        """Attach `card` from the hand to `slot` as Energy."""
+        effect = registry.ON_ATTACH_FROM_HAND.get(card.name)
+        if effect is not None:
             self.limbo.append(card)
-            returned = yield from self.choose_card(
-                player.index,
-                list(slot.energies),
-                "Holon's Castform: return an Energy card to your hand",
-                source="Holon's Castform",
-                subject=self.position(slot),
-            )
+            yield from _run_effect(effect(self, player, card, slot))
             self.limbo.remove(card)
-            slot.energies.remove(returned)
-            self.add_to_hand(player, [returned])
-            self.log_message(f"  {returned.name} returns to P{player.index}'s hand")
         slot.energies.append(card)
         self.log_message(f"  P{player.index} attaches {card.name} to {slot.name}")
 
@@ -406,7 +412,7 @@ class Game:
             return 0
         owner = self.players[target.owner]
         if target is owner.active:
-            amount += darkness_energy_bonus(attacker.definition, [card.name for card in attacker.energies])
+            amount += attack_damage_bonus(attacker.definition, [card.name for card in attacker.energies])
             attacker_type = attacker.definition.type
             if target.definition.weakness == attacker_type:
                 amount *= 2
@@ -495,18 +501,32 @@ class Game:
                 break
             yield from getattr(self, f"_do_{option.kind}")(player, option)
             yield from self._check_knock_outs()
+        if registry.END_OF_TURN:
+            yield from self._end_of_turn_effects(player)
         player.discard.extend(player.supporter_zone)
         player.supporter_zone.clear()
         yield from self._checkup()
         self.current = 1 - self.current
 
+    def _end_of_turn_effects(self, player: PlayerState):
+        """The END_OF_TURN hooks of the cards attached to the Pokémon in play, the current player's first."""
+        for each_player in (player, self.opponent(player)):
+            for slot in each_player.in_play():
+                for card in list(slot.energies):
+                    effect = registry.END_OF_TURN.get(card.name)
+                    if effect is not None:
+                        yield from _run_effect(effect(self, slot, card))
+        yield from self._check_knock_outs()
+
     def main_options(self, player: PlayerState) -> list[Option]:
-        """Every legal main-phase action: cards from the hand, then retreat, attacks, end turn."""
+        """Every legal main-phase action: cards from the hand, then Poké-Powers, retreat, attacks, end turn."""
         in_play = self.in_play_with_positions(player)
         bench_has_room = len(player.bench) < self.bench_limit()
         options: list[Option] = []
         for card in first_of_each_name(player.hand):
             options.extend(self._hand_card_options(player, card, in_play, bench_has_room))
+        if registry.POWERS:
+            options.extend(self._power_options(player, in_play))
         options.extend(self._active_pokemon_options(player, in_play))
         options.append(Option("end_turn", "End turn"))
         return options
@@ -525,16 +545,15 @@ class Game:
         options: list[Option] = []
         if bench_has_room and card_def.is_basic_pokemon:
             options.append(Option("play_basic", f"Bench {name}", name))
-        players_first_turn = self.turn <= 2
-        if card_def.is_evolution and not players_first_turn:
+        if card_def.is_evolution:
             for slot, position in in_play:
-                if slot.name == card_def.evolves_from and slot.turn_played < self.turn and slot.turn_evolved < self.turn:
+                if slot.name == card_def.evolves_from and self.can_evolve(slot):
                     options.append(Option("evolve", f"Evolve {slot.name} into {name}", name, position, slot))
         if not player.energy_attached and can_attach_as_energy(card_def):
+            can_attach = registry.CAN_ATTACH.get(name)
             for slot, position in in_play:
-                if name == "Holon's Castform" and not slot.energies:
-                    continue  # it must return an Energy card already attached
-                options.append(Option("attach", f"Attach {name} to {slot.name}", name, position, slot))
+                if can_attach is None or can_attach(slot):
+                    options.append(Option("attach", f"Attach {name} to {slot.name}", name, position, slot))
         if card_def.is_trainer and self._can_play_trainer(player, card):
             options.append(Option("play_trainer", f"Play {name}", name))
         return options
@@ -549,6 +568,20 @@ class Game:
             return False
         return registry.TRAINERS[card_def.name].playable(self, player, card)
 
+    def _power_options(self, player: PlayerState, in_play: PokemonWithPositions) -> list[Option]:
+        """The activated Poké-Powers `player` may use now, one option per Pokémon."""
+        options: list[Option] = []
+        for slot, position in in_play:
+            effect = registry.POWERS.get(slot.name)
+            if (
+                effect is not None
+                and slot.power_used_turn != self.turn
+                and self.can_use_power(player, slot)
+                and effect.usable(self, player, slot)
+            ):
+                options.append(Option("use_power", f"Use {slot.definition.power} ({slot.name})", slot.name, position, slot))
+        return options
+
     def _active_pokemon_options(self, player: PlayerState, in_play: PokemonWithPositions) -> list[Option]:
         active = player.active
         if active is None or active.rotation in ("asleep", "paralyzed"):
@@ -556,8 +589,11 @@ class Game:
         options: list[Option] = []
         energy_units = slot_energy_units(active)
         if player.bench and not player.retreated and len(energy_units) >= active.definition.retreat:
-            for slot, position in in_play[1:]:  # the Bench
-                options.append(Option("retreat", f"Retreat {active.name} for {slot.name}", slot.name, position, slot))
+            if not (active.effects and active.has_effect(NO_RETREAT, self.turn)):
+                for slot, position in in_play[1:]:  # the Bench
+                    options.append(Option("retreat", f"Retreat {active.name} for {slot.name}", slot.name, position, slot))
+        if active.effects and active.has_effect(NO_ATTACK, self.turn):
+            return options
         for source, attack in self.available_attacks(active):
             if can_pay(energy_units, self.attack_cost(player, active, source, attack)):
                 label = attack.name if source is active.definition else f"{attack.name} (from {source.name})"
@@ -566,30 +602,19 @@ class Game:
 
     def available_attacks(self, slot: PokemonSlot) -> list[tuple[CardDef, AttackDef]]:
         """(card the attack is printed on, attack) pairs this Pokémon may use, ignoring energy."""
-        sources = [slot.definition]
-        if slot.definition.body == "Versatile":  # Mew ex: attacks of every Pokémon in play, both sides
-            for player in self.players:
-                for pokemon in player.in_play():
-                    if pokemon.definition not in sources:
-                        sources.append(pokemon.definition)
-        return [(source, attack) for source in sources for attack in source.attacks]
+        own = slot.definition
+        if own.body is None:  # the usual case, without building the generator below
+            return [(own, attack) for attack in own.attacks]
+        in_play = (pokemon.definition for player in self.players for pokemon in player.in_play())
+        return [(source, attack) for source in rules.attack_sources(own, in_play) for attack in source.attacks]
 
     def attack_cost(self, player: PlayerState, slot: PokemonSlot, source: CardDef, attack: AttackDef) -> list[str]:
-        """Energy cost after the attacker's cost-reducing Poké-Bodies (Rage Aura, Star Light)."""
-        cost = list(attack.cost)
-        body = slot.definition.body
-        # A copied attack gets no discount from the original's Poké-Body.
-        if source is not slot.definition or body is None:
-            return cost
+        """Energy cost after the attacker's cost-changing Poké-Body (rules.attack_cost)."""
+        if slot.definition.body is None:  # the usual case, without building the generator below
+            return list(attack.cost)
         opponent = self.opponent(player)
-        if body == "Rage Aura" and len(player.prizes) > len(opponent.prizes):
-            cost = [energy_type for energy_type in cost if energy_type != "C"]
-        if body == "Star Light" and any(
-            pokemon.definition.is_ex or pokemon.definition.stage == 2 for pokemon in opponent.in_play()
-        ):
-            if "C" in cost:
-                cost.remove("C")
-        return cost
+        opponent_pokemon = (pokemon.definition for pokemon in opponent.in_play())
+        return rules.attack_cost(slot.definition, source, attack, len(player.prizes), len(opponent.prizes), opponent_pokemon)
 
     # ------------------------------------------------------------------ main-phase actions (dispatched on Option.kind)
 
@@ -626,6 +651,12 @@ class Game:
             yield from _run_effect(effect.play(self, player, card))
             self.limbo.remove(card)
             player.discard.append(card)
+
+    def _do_use_power(self, player: PlayerState, option: Option):
+        slot = option.value
+        slot.power_used_turn = self.turn
+        self.log_message(f"  P{player.index}'s {slot.name} uses {slot.definition.power}")
+        yield from _run_effect(registry.POWERS[slot.name].use(self, player, slot))
 
     def _do_retreat(self, player: PlayerState, option: Option):
         active = player.active

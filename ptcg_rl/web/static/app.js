@@ -23,7 +23,7 @@ const page = {
 const HAND_KINDS = new Set(["play_basic", "evolve", "attach", "play_trainer", "card"]);
 const KIND_GROUPS = [
   ["play_basic", "Bench a Basic"], ["evolve", "Evolve"], ["attach", "Attach"], ["play_trainer", "Play a Trainer"],
-  ["retreat", "Retreat"], ["attack", "Attack"], ["end_turn", null],
+  ["use_power", "Use a Poké-Power"], ["retreat", "Retreat"], ["attack", "Attack"], ["end_turn", null],
 ];
 const CONDITION_LABELS = { asleep: "Asleep", paralyzed: "Paralyzed", confused: "Confused" };
 

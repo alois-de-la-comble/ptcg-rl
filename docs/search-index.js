@@ -109,7 +109,7 @@ window.DOCS_INDEX = {
    "kind": "look up",
    "icon": "📜",
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rulings.md",
-   "minutes": 3,
+   "minutes": 4,
    "language": "en"
   },
   {
@@ -1026,7 +1026,7 @@ window.DOCS_INDEX = {
    "heading": "General rules",
    "subheadings": [],
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rulings.md#general-rules",
-   "text": "Point Applied Source --- --- --- First turn The first player draws, can attack, but can play no Trainer card (Item, Supporter, Stadium). Rules by Era 2007-2010; compendium, Starting the Game (May 2007) Evolution No evolving on a player's own first turn, or a Pokémon put into play that turn. Standard rule Mulligan The opponent may draw up to 1 card per mulligan (choice 0..n), before placing Pokémon. Rules by Era Setup Pokémon are placed face down: observe() hides the opponent's during setup. Standard rule Deck lists Open: each player knows the other's deck and its 60 cards ( observe() gives the deck name and, as unseen cards, the full list). Tournament lists of the era are public. Project choice Weakness / Resistance As printed (×2, −30); not applied to the Bench. Rules by Era Simultaneous win The player meeting more win conditions wins; on a tie the game is a draw (Sudden Death is not simulated). Compendium, Win States (Mar 2005) Turn limit 200 turns → draw. Safety net for RL; never reached in practice (deck out comes first). Engine choice Effects of attacks Cleared when the Pokémon evolves, retreats or is switched to the Bench. Standard rule Paralysis Removed during the Checkup after its owner's turn. Standard rule"
+   "text": "Point Applied Source --- --- --- First turn The first player draws, can attack, but can play no Trainer card (Item, Supporter, Stadium). Rules by Era 2007-2010; compendium, Starting the Game (May 2007) Evolution No evolving on a player's own first turn, or a Pokémon put into play that turn. Standard rule Mulligan The opponent may draw up to 1 card per mulligan (choice 0..n), before placing Pokémon. Rules by Era Setup Pokémon are placed face down: observe() hides the opponent's during setup. Standard rule Deck lists Open: each player knows the other's deck and its 60 cards ( observe() gives the deck name and, as unseen cards, the full list). Tournament lists of the era are public. Project choice Weakness / Resistance As printed (×2, −30); not applied to the Bench. Rules by Era Simultaneous win The player meeting more win conditions wins; on a tie the game is a draw (Sudden Death is not simulated). Compendium, Win States (Mar 2005) Turn limit 200 turns → draw. Safety net for RL; never reached in practice (deck out comes first). Engine choice Effects of attacks Cleared when the Pokémon evolves, retreats or is switched to the Bench. Standard rule Paralysis Removed during the Checkup after its owner's turn. Standard rule Activated Poké-Powers Used from the main phase, once per turn per Pokémon, not while the Pokémon has a Special Condition, nor during a Shield Beam lock. A Pokémon that evolves is a new Pokémon: it may use its new Poké-Power the turn it evolves, even if its previous stage used one. Retreating or being switched does not give a second use. Rules by Era; compendium, Poké-Powers Effects until the opponent's next turn An effect on a Pokémon \"during your opponent's next turn\" (Agility, can't retreat, can't attack) applies during that turn only, and ends early when the Pokémon evolves or leaves the Active Spot. Standard rule"
   },
   {
    "doc": "rulings.md",

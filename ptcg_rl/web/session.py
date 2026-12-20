@@ -23,6 +23,7 @@ from ..agents import Agent, agent_plays, make_agent
 from ..engine import Game, card_db, deck_names, load_deck, observe
 from ..engine.decisions import Decision
 from ..rl.hub import Manifest
+from ..engine.rules import PROTECTED
 from ..engine.state import PlayerState, PokemonSlot
 
 
@@ -393,7 +394,7 @@ def _slot_view(slot: PokemonSlot | None, position: tuple[int, int], turn: int) -
         "condition": slot.rotation,
         "poisoned": slot.poisoned,
         "burned": slot.burned,
-        "protected": slot.protected_turn >= turn,
+        "protected": slot.effect_turn(PROTECTED) >= turn,
         "retreat": definition.retreat,
     }
 

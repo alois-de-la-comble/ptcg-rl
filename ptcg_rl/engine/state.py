@@ -48,8 +48,10 @@ class PokemonSlot:
     rotation: str | None = None
     poisoned: bool = False
     burned: bool = False
-    # Turn number during which effects of attacks done to this Pokémon are prevented (Agility).
-    protected_turn: int = -1
+    # Lasting effects (rules.PROTECTED, NO_RETREAT, NO_ATTACK…) -> the turn during which each applies.
+    # They end when the Pokémon evolves or leaves the Active Spot.
+    effects: dict[str, int] = field(default_factory=dict)
+    power_used_turn: int = -1  # the turn its activated Poké-Power was last used (once per turn)
 
     @property
     def definition(self) -> CardDef:
@@ -88,6 +90,14 @@ class PokemonSlot:
     def confused(self) -> bool:
         return self.rotation == "confused"
 
+    def has_effect(self, effect: str, turn: int) -> bool:
+        """Whether the lasting effect `effect` applies during `turn`."""
+        return self.effects.get(effect, -1) == turn
+
+    def effect_turn(self, effect: str) -> int:
+        """The turn during which `effect` applies, -1 if it doesn't."""
+        return self.effects.get(effect, -1)
+
     def all_cards(self) -> list[Card]:
         return [*self.stack, *self.energies]
 
@@ -96,7 +106,8 @@ class PokemonSlot:
         self.rotation = None
         self.poisoned = False
         self.burned = False
-        self.protected_turn = -1
+        if self.effects:
+            self.effects.clear()
 
     def __repr__(self) -> str:
         energy_names = ",".join(energy.name.split()[0] for energy in self.energies)

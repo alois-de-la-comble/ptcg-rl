@@ -20,6 +20,7 @@ import json
 
 from ptcg_rl.engine import card_db
 from ptcg_rl.engine.carddb import DATA_DIR
+from ptcg_rl.engine.energy import can_attach_as_energy
 
 VOCAB_FILE = DATA_DIR / "vocab.json"
 CARD_VOCABULARIES = ("cards", "attacks", "sources", "energy_cards")
@@ -31,7 +32,7 @@ def _index(names) -> dict[str, int]:
 
 
 def _can_be_energy(card) -> bool:
-    return card.is_energy or card.name in ("Holon's Castform", "Holon's Voltorb")
+    return can_attach_as_energy(card)
 
 
 def card_pool_names() -> dict[str, list[str]]:
@@ -84,7 +85,10 @@ DECISION_KINDS = _index(
     ]
 )
 OPTION_KINDS = _index(
-    ["play_basic", "evolve", "attach", "play_trainer", "use", "retreat", "attack", "end_turn", "card", "target", "count", "skip"]
+    [
+        "play_basic", "evolve", "attach", "play_trainer", "use", "retreat", "attack", "end_turn", "card", "target", "count", "skip",
+        "use_power",  # an activated Poké-Power, in the main phase
+    ]
 )
 
 # Where a card is: a Pokémon in play (one token each), or a zone token (the card counts of a zone).

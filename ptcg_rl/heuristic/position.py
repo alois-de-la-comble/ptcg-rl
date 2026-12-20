@@ -10,22 +10,26 @@ from collections import Counter
 from dataclasses import dataclass, field, fields, replace
 from functools import cache, cached_property
 
+from ..engine import rules
 from ..engine.carddb import CardDef, card_db
-from ..engine.energy import POKEMON_AS_ENERGY, energy_units_from_names
+from ..engine.energy import can_attach_as_energy, energy_units_from_names
+from ..engine.registry import CAN_ATTACH
 
 FIRST_TURNS = 2  # nobody evolves during their own first turn: game turns 1 and 2
-BENCH_SIZE = 5
-GIANT_STUMP_BENCH = 3
+BENCH_SIZE = rules.BENCH_SIZE
+GIANT_STUMP_BENCH = rules.bench_limit("Giant Stump")
 
 
 @cache  # asked tens of millions of times, about a few dozen names
 def is_attachable_energy(name: str) -> bool:
-    return card_db()[name].is_energy or name in POKEMON_AS_ENERGY
+    return can_attach_as_energy(card_db()[name])
 
 
 def can_attach_to(name: str, pokemon: Pokemon) -> bool:
-    """Whether the energy card `name` can go on `pokemon`: Holon's Castform only on a Pokémon with energy."""
-    return name != "Holon's Castform" or bool(pokemon.energies)
+    """Whether the energy card `name` can go on `pokemon` (the engine's CAN_ATTACH hook: Holon's Castform
+    only on a Pokémon with energy). The hook reads the Pokémon's `energies`, which a heuristic Pokémon has too."""
+    can_attach = CAN_ATTACH.get(name)
+    return can_attach is None or can_attach(pokemon)
 
 
 @dataclass
@@ -164,7 +168,7 @@ class Position:
 
     @property
     def bench_limit(self) -> int:
-        return GIANT_STUMP_BENCH if self.stadium == "Giant Stump" else BENCH_SIZE
+        return rules.bench_limit(self.stadium)
 
     def copy(self) -> Position:
         """An independent copy to modify (the cache is not copied: it describes this position only)."""
