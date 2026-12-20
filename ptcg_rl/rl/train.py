@@ -152,7 +152,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         print(
             f"bank: {len(bank)} positions, capacity {b.capacity}; each worker mines {b.mine} decisions and verifies the top "
             f"{b.verify} per iteration ({b.options} options + the value head's favourite, up to {b.rollouts} full-game rollouts, "
-            f"held-out gain > {b.threshold} by {b.z} SE); {b.restart:.0%} of new games restart from the bank; "
+            f"held-out gain > {b.threshold} by {b.z} SE); up to {b.restart:.0%} of new games restart from the bank (all of it from {b.restart_full} positions on); "
             f"{b.rows} positions per update, weight {b.weight}"
         )
     bank_rng = np.random.default_rng([config.seed, start, 17])

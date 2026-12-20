@@ -63,6 +63,42 @@ The models below are the ones listed in [`data/models.json`](data/models.json):
 
 These opponents need no download and play every deck: `random`, which picks a legal move at random, and `greedy`, the **heuristic**, a player written by hand with a Pokémon TCG player. The first bar for a trained model is to beat `greedy` more than 60 % of the time: `alois-destiny-mirror-v1` beats it 83 % of the time.
 
+## Train with a bank of hard positions
+
+`--bank` adds a **bank of hard positions** to PPO training. During self-play, the workers look for decisions where the policy disagrees with its own value head. They play each option of those decisions to the end of the game many times, reshuffling the cards the player cannot see. When another option is clearly better than the policy's choice, the position goes into the bank. Training then restarts some games from bank positions and adds a training row for each option it measured, until the policy plays a good move there. The 15 **puzzles** of [`data/puzzles`](data/puzzles) are positions the current model gets wrong; they are scored at every evaluation and never go into the bank.
+
+To continue an existing run with the bank, and to compare it with the same run without it:
+
+1. Start each new run in its own folder, with a copy of the old run's last checkpoint. `--resume` only needs `latest.pt`: it holds the weights, Adam's state, the snapshots and the iteration. The old folder is not touched.
+
+   ```bash
+   mkdir -p runs/bank-1 runs/control-1
+   cp runs/<old-run>/latest.pt runs/bank-1/
+   cp runs/<old-run>/latest.pt runs/control-1/
+   ```
+
+2. `--resume` does not bring back the old run's options: they come from the command line. Print the checkpoint's iteration and options, and repeat on the command line the ones that differ from the defaults, the learning rate first: without `--learning-rate`, the default one replaces the run's.
+
+   ```bash
+   uv run python -c "import torch; c = torch.load('runs/<old-run>/latest.pt', weights_only=False); print(c['iteration']); print(c['train_config'])"
+   ```
+
+3. Run the bank, then the control, one after the other so that their timings compare. `--iterations` is the total count, not the number of new iterations: for 1,000 more from a checkpoint at iteration 5,450, give 6,450.
+
+   ```bash
+   uv run python scripts/train.py --run runs/bank-1 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan_depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 --bank 2>&1 | tee -a runs/bank-1.log
+   ```
+
+   ```bash
+   uv run python scripts/train.py --run runs/control-1 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan_depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 2>&1 | tee -a runs/control-1.log
+   ```
+
+Each iteration line ends with the bank: its size, the positions added (`+`) and retired as solved (`s`) or too old (`a`), the candidates verified and accepted, and for the rejected ones whether the policy or the value head was right. Each evaluation also scores the puzzles. To compare the two runs' checkpoints on the puzzles:
+
+```bash
+uv run python scripts/puzzles.py --checkpoint runs/bank-1/latest.pt --checkpoint runs/control-1/latest.pt --details
+```
+
 ## What's next
 
 ### Objective 1: find a secret deck for the 2007 format
