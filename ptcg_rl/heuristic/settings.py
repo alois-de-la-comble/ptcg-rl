@@ -11,20 +11,15 @@ TEXT_SETTINGS = {
     "progress": "damage",  # "attacks": damage counts as prize progress only by the attacks it saves
     "attack_value": "marginal",  # "printed": 20 per prize taken plus 4 per damage counter (the owner's first table)
     "power_progress": "attacks",  # Cursed Eyes and Yellow Ray only count when they save an attack ("damage": always)
-    "mentor_discard": "after_search",  # Holon Mentor's discard is judged after its best search ("before_search")
-    "swirl_rule": "0",  # 1: decline Evolutionary Swirl against an opponent who played no Supporter last turn
-    "setup_absol": "0",  # 1: bench Absol ex at setup like any other Basic
     "free_retreat_promote": "1",  # promote a Pokémon that retreats for free into the planned attacker
-    "stump_rule": "1",  # Giant Stump is played only if it strictly improves the end of turn
     "always_attach": "all",  # the turn doesn't end while an energy can be attached, Castform and Voltorb included ("1": energy cards only, "0": off)
     "always_supporter": "0",  # 1: the turn doesn't end while a Supporter can be played
-    "hold_powers": "1",  # Absol ex and Jolteon ★ stay in hand until benching them is worth their power
 }
 
 # Numeric parameters of the evaluation, read with evaluation.setting (default: the module's constant).
 NUMERIC_SETTINGS = {
     "need_floor", "points_floor", "horizon", "gamma", "switch_cost", "energy_left", "attached_energy",
-    "evolution_base", "cursed_eyes_reserve", "copy_discount", "need_penalty", "evolution_pair", "low_deck",
+    "evolution_base", "copy_discount", "need_penalty", "evolution_pair", "low_deck",
     "last_pokemon",
 }
 

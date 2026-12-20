@@ -1,9 +1,8 @@
 """What an attack would do, computed from a Position: cost after Poké-Bodies, energy still
 missing, and damage to each possible target.
 
-This mirrors the engine's attack effects (engine/cards/pokemon.py) closely enough to value
-attacks. Effects beyond damage are ignored for now: the paralysis of Thundershock, the energy
-discarded by Thunder Blast, the Poké-Power lock of Shield Beam, the draws and searches.
+This mirrors the engine's attack effects (engine/cards/) closely enough to value
+attacks. The forward model separately applies non-damage effects.
 """
 
 from __future__ import annotations
@@ -15,11 +14,7 @@ from ..engine import rules
 from ..engine.carddb import ALL_TYPES, AttackDef, CardDef
 from ..engine.energy import attack_damage_bonus, can_pay
 from .position import Pokemon, Position, Side
-
-# Attacks that let the attacker choose any of the opponent's Pokémon.
-TARGET_ANY = {("Espeon ex", "Snap Tail"), ("Rayquaza ex δ", "Special Circuit"), ("Lickitung δ", "Delta Mind")}
-# Attacks whose damage to the Active isn't the printed damage (attack_hits computes them)
-SPECIAL_ACTIVE_DAMAGE = {("Absol ex", "Psychic Pulse"), ("Jolteon ex", "Second Bite"), ("Espeon ex", "Psyloop"), ("Vaporeon ex", "Fastwave")}
+from .registry import HITS, TARGETS
 
 
 @dataclass(frozen=True)
@@ -62,7 +57,7 @@ def _missing_energy(units: tuple[frozenset[str], ...], cost: tuple[str, ...]) ->
     return len(cost)
 
 
-def _damage_to_active(attacker: Pokemon, target: Pokemon, amount: int, *, ignore_resistance=False, ignore_effects=False) -> int:
+def active_damage(attacker: Pokemon, target: Pokemon, amount: int, *, ignore_resistance=False, ignore_effects=False) -> int:
     """Attack damage to the Defending Pokémon: Weakness, Resistance and Agility apply."""
     if amount <= 0 or (target.protected and not ignore_effects):
         return 0
@@ -75,68 +70,36 @@ def _damage_to_active(attacker: Pokemon, target: Pokemon, amount: int, *, ignore
     return max(0, amount)
 
 
-def _damage_to(attacker: Pokemon, target: Pokemon, amount: int) -> int:
+def damage_to(attacker: Pokemon, target: Pokemon, amount: int) -> int:
     """Attack damage to any target: Weakness and Resistance only apply to the Active."""
     if target.is_active:
-        return _damage_to_active(attacker, target, amount)
+        return active_damage(attacker, target, amount)
     return 0 if target.protected else amount
 
 
 def attack_hits(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking: Side, defending: Side, stadium_owner: int | None) -> list[list[Hit]]:
     """Each way the attack can resolve (one per target choice), as the hits it does."""
-    defender = defending.active
     key = (source.name, attack.name)
-    if key in TARGET_ANY:
-        outcomes = []
-        for target_index, target in enumerate(defending.pokemon):
-            if key == ("Rayquaza ex δ", "Special Circuit"):
-                damage = _damage_to(attacker, target, 50 if target.definition.has_power_or_body else 30)
-            elif key == ("Espeon ex", "Snap Tail"):
-                damage = _damage_to(attacker, target, 30)
-            else:  # Delta Mind places damage counters: no Weakness or Resistance
-                damage = 0 if target.protected else (30 if target.definition.is_delta else 10)
-            outcomes.append([Hit(target_index, damage)])
-        return outcomes
-    if defender is None:
+    if defending.active is None and TARGETS.get(attack.name) != key:
         return []
-    if key == ("Absol ex", "Psychic Pulse"):
-        hits = [Hit(0, _damage_to_active(attacker, defender, 30))]
-        for target_index, target in enumerate(defending.pokemon[1:], start=1):
-            if target.damage > 0:
-                hits.append(Hit(target_index, _damage_to(attacker, target, 10)))
-        return [hits]
-    if key == ("Jolteon ex", "Second Bite"):
-        amount = 20 + 10 * (defender.damage // 10)
-    elif key == ("Espeon ex", "Psyloop"):
-        amount = 60 + 30 * (len(defending.supporter_zone) + (stadium_owner == defending.index))
-    elif key == ("Vaporeon ex", "Fastwave"):
-        return [[Hit(0, _damage_to_active(attacker, defender, 40, ignore_resistance=True, ignore_effects=True))]]
-    else:
-        amount = attack.damage
-    return [[Hit(0, _damage_to_active(attacker, defender, amount))]]
+    model = HITS.get(key)
+    if model is not None:
+        return model(attacker, defending, stadium_owner)
+    return [[Hit(0, active_damage(attacker, defending.active, attack.damage))]]
 
 
-def damage_to_active(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking: Side, target: Pokemon, stadium_owner: int | None) -> int:
-    """Most damage the attack could do to `target` if it were the Defending Pokémon."""
-    key = (source.name, attack.name)
-    if key not in TARGET_ANY and key not in SPECIAL_ACTIVE_DAMAGE:  # fast path: printed damage
-        return _damage_to_active(attacker, target, attack.damage)
-    # The special attacks read only these: the same inputs give the same damage.
-    memo_key = (attacker.name, tuple(attacker.energies), key, target.name, target.damage, target.protected, stadium_owner == 1 - attacking.index)
-    if memo_key not in _SPECIAL_DAMAGE_MEMO:
-        _SPECIAL_DAMAGE_MEMO[memo_key] = _special_damage_to_active(attacker, source, attack, attacking, target, stadium_owner)
-    return _SPECIAL_DAMAGE_MEMO[memo_key]
+def damage_to_active(attacker: Pokemon, source: CardDef, attack: AttackDef, defending: Side, target: Pokemon, stadium_owner: int | None) -> int:
+    """Most damage the attack could do to this target alone in the Active spot."""
+    model = HITS.get((source.name, attack.name))
+    if model is None:
+        return active_damage(attacker, target, attack.damage)
+    # Special damage models only read these inputs. The projected opponent has no Supporter in play.
+    key = (attacker.name, tuple(attacker.energies), model, target.name, target.damage, target.protected, stadium_owner == defending.index)
+    if key not in _SPECIAL_DAMAGE_MEMO:
+        projected = replace(defending, pokemon=[replace(target, is_active=True)], supporter_zone=[])
+        outcomes = model(attacker, projected, stadium_owner)
+        _SPECIAL_DAMAGE_MEMO[key] = max((hit.damage for hits in outcomes for hit in hits if hit.target == 0), default=0)
+    return _SPECIAL_DAMAGE_MEMO[key]
 
 
 _SPECIAL_DAMAGE_MEMO: dict[tuple, int] = {}
-
-
-def _special_damage_to_active(attacker: Pokemon, source: CardDef, attack: AttackDef, attacking: Side, target: Pokemon, stadium_owner: int | None) -> int:
-    as_active = replace(target, is_active=True)
-    defending = Side(
-        index=1 - attacking.index, is_viewer=False, pokemon=[as_active], known_hand=[], hand_count=0, unseen=None,
-        prize_cards=None, deck_count=0, prizes_left=6, discard=[], supporter_zone=[], energy_attached=False,
-        supporter_played=False, stadium_played=False, retreated=False, powers_locked=False,
-    )
-    outcomes = attack_hits(attacker, source, attack, attacking, defending, stadium_owner)
-    return max((hit.damage for hits in outcomes for hit in hits if hit.target == 0), default=0)

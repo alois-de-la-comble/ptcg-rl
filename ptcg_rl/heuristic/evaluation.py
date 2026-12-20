@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from functools import cache
 
 from ..engine.carddb import CardDef, card_db
-from ..engine.energy import POKEMON_AS_ENERGY, can_pay, energy_units_from_names
+from ..engine.energy import can_pay, energy_units_from_names
+from . import registry
 from .attacks import attack_cost, attack_hits, available_attacks, damage_to_active, missing_energy
 from .position import FIRST_TURNS, Pokemon, Position, Side, can_attach_to, is_attachable_energy, position_from_observation
 from .settings import text_setting
@@ -35,9 +36,6 @@ def setting(position: Position, name: str, default: float) -> float:
     sweeps, e.g. "greedy:gamma=0.7"), the module's default otherwise."""
     return float(position.settings.get(name, default))
 
-ELM = "Professor Elm's Training Method"
-TRANSCEIVER = "Holon Transceiver"
-HOLON_SUPPORTERS = ("Holon Mentor", "Holon Scientist", "Holon Adventurer")
 
 # ---------------------------------------------------------------- 2.1 prizes, with progress
 
@@ -97,7 +95,7 @@ def _probability_none(pool: Counter, matches, draws: float) -> float:
     total = sum(pool.values())
     matching = sum(count for name, count in pool.items() if matches(name))
     probability = 1.0
-    for drawn in range(int(round(draws))):
+    for drawn in range(round(draws)):
         if total - drawn <= 0:
             break
         probability *= max(0.0, (total - matching - drawn) / (total - drawn))
@@ -173,7 +171,7 @@ def evolution_factor(side: Side, pokemon: Pokemon, evolution: CardDef, position:
         return 1.0 if can_evolve_now(side, pokemon, position) else 0.75
     if side.deck_pool[evolution.name] == 0:
         return 0.0
-    if ELM in side.known_hand and can_play_supporter_now(side, position):
+    if not registry.EVOLUTION_SEARCH.isdisjoint(side.known_hand) and can_play_supporter_now(side, position):
         return 0.8
     return 0.5
 
@@ -302,9 +300,10 @@ def incoming_damage(target: Pokemon, side: Side, position: Position, energy_budg
 
 
 def _incoming_damage(target: Pokemon, attacking: Side, position: Position, budget: int) -> int:
+    defending = position.other(attacking)
     return max(
         (
-            damage_to_active(form, source, attack, attacking, target, position.stadium_owner)
+            damage_to_active(form, source, attack, defending, target, position.stadium_owner)
             for form, source, attack, missing in _raw_attacks(attacking, position)
             if missing <= budget
         ),
@@ -495,9 +494,6 @@ def evolution_bases(side: Side) -> int:
     return count
 
 
-CURSED_EYES_RESERVE_POINTS = 0.0  # per Absol ex in hand, its power not used yet; setting "cursed_eyes_reserve" (6 and 12 measure worse)
-
-
 def expected_copies_in_hand(side: Side, name: str) -> float:
     """Copies of `name` in `side`'s hand: the known ones, plus the unknown cards' share."""
     pool_size = sum(side.unseen.values())
@@ -506,50 +502,22 @@ def expected_copies_in_hand(side: Side, name: str) -> float:
 
 
 def board_value(side: Side, position: Position) -> float:
-    points_per_energy = setting(position, "energy_left", ENERGY_LEFT_POINTS)
-    points_per_attached = setting(position, "attached_energy", ATTACHED_ENERGY_POINTS)
-    points_per_base = setting(position, "evolution_base", EVOLUTION_BASE_POINTS)
-    points_per_reserve = setting(position, "cursed_eyes_reserve", CURSED_EYES_RESERVE_POINTS)
+    settings = position.settings_for(side)
+    points_per_energy = float(settings.get("energy_left", ENERGY_LEFT_POINTS))
+    points_per_attached = float(settings.get("attached_energy", ATTACHED_ENERGY_POINTS))
+    points_per_base = float(settings.get("evolution_base", EVOLUTION_BASE_POINTS))
     return (
         threat_value(side, position)
         - 20 * no_pokemon_left_risk(side, position)
         + points_per_energy * energy_left(side)
         + points_per_attached * energy_attached_count(side)
         + (points_per_base * evolution_bases(side) if points_per_base else 0.0)
-        + (points_per_reserve * expected_copies_in_hand(side, "Absol ex") if points_per_reserve else 0.0)
+        + side.profile.board_bonus(side, position)
     )
 
 
 # ---------------------------------------------------------------- 2.2 hand
 
-BASE_CARD_VALUES = {
-    "Absol ex": 7,
-    "Rayquaza ex δ": 7,
-    "Eevee": 7,
-    "Jirachi ex": 2,
-    "Jolteon ★": 5,
-    "Lickitung δ": 3,
-    "Mew ex": 3,
-    "Jolteon ex": 5,
-    "Vaporeon ex": 5,
-    "Espeon ex": 5,
-    ELM: 5,
-    "Mary's Request": 5,
-    "Holon Mentor": 6,
-    "Holon Scientist": 5,
-    "Holon Adventurer": 5,
-    "Scott": 5,
-    TRANSCEIVER: 7,
-    "Super Scoop Up": 6,
-    "Windstorm": 3,
-    "Giant Stump": 3,
-    "Holon's Castform": 10,
-    "Holon's Voltorb": 4,
-    "Multi Energy": 8,
-    "Darkness Energy": 6,
-    "Lightning Energy": 5,
-    "Psychic Energy": 4,
-}
 COPY_DISCOUNT = 0.5  # (proposal) the k-th copy of a card counts COPY_DISCOUNT^(k-1)
 NO_SUPPORTER_PENALTY = 10  # setting "need_penalty" (both needs)
 NO_ENERGY_PENALTY = 10
@@ -568,74 +536,17 @@ def _in_play(side: Side, name: str) -> bool:
     return any(pokemon.name == name for pokemon in side.pokemon)
 
 
-def _losing_at_prizes(side: Side, position: Position) -> bool:
-    """More prizes left than the opponent, or as many while their ready attacker can KO our Active."""
-    opponent = position.other(side)
-    if side.prizes_left > opponent.prizes_left:
-        return True
-    active = side.active
-    return (
-        side.prizes_left == opponent.prizes_left
-        and active is not None
-        and incoming_damage(active, side, position, energy_budget=0) >= active.hp_left
-    )
-
-
-def _damage_fraction(pokemon: Pokemon) -> float:
-    return min(1.0, pokemon.damage / pokemon.definition.hp)
-
-
-REDUNDANT_BASIC_VALUE = 1
-REDUNDANT_IN_PLAY = 2  # copies of a Basic already in play beyond which another one in hand is redundant
-
-
-def is_redundant_basic(name: str, side: Side, position: Position) -> bool:
-    """A Basic in hand that can't be benched (full Bench) or that we already have twice in play."""
-    if not card_db()[name].is_basic_pokemon or name in POKEMON_AS_ENERGY:
-        return False
-    in_play = sum(1 for pokemon in side.pokemon if pokemon.stack and pokemon.stack[0] == name)
-    return len(side.bench) >= position.bench_limit or in_play >= REDUNDANT_IN_PLAY
-
-
 def card_value(name: str, side: Side, position: Position) -> float:
-    """Value of one card in `side`'s hand, given the board (docs/heuristic.md, table of 2.2)."""
-    opponent = position.other(side)
-    if is_redundant_basic(name, side, position):
-        return REDUNDANT_BASIC_VALUE
-    if name == "Rayquaza ex δ":
-        return 9 if _losing_at_prizes(side, position) else 7
-    if name == ELM:
-        needs_evolution = any(pokemon.name in evolutions_of() for pokemon in side.pokemon) and not any(
-            card_db()[card].is_evolution for card in side.known_hand
-        )
-        return 7 if needs_evolution else 5
-    if name == "Holon Mentor":
-        if not any(is_supporter(card) for card in side.discard + side.supporter_zone):
-            return 7
-        return 4 if _in_play(side, "Eevee") and _in_play(side, "Absol ex") else 6
-    if name == "Holon Scientist":
-        draws = opponent.hand_count - (side.hand_count - 2)
-        return -1 + 2 * max(0, draws)
-    if name == "Super Scoop Up":  # scooping a damaged ex up clears the way for the next attacker
-        attacker = planned_attacker(side, position)
-        scoopable = [pokemon for pokemon in side.pokemon if pokemon.definition.is_ex and pokemon is not attacker]
-        return 6 + 3 * max((_damage_fraction(pokemon) for pokemon in scoopable), default=0.0)
-    if name == "Windstorm":
-        stump_blocks_us = position.stadium == "Giant Stump" and len(side.bench) >= 3 and has_basic(side.known_hand)
-        return 6 if stump_blocks_us else 3
-    if name == "Giant Stump":
-        value = 6 if any(len(each.pokemon) >= 4 for each in (side, opponent)) else 3
-        if side.bench:  # (proposal) the same damage-based form as Super Scoop Up
-            value = max(value, 6 + 3 * max(_damage_fraction(pokemon) for pokemon in side.bench))
-        return value
-    return BASE_CARD_VALUES[name]
+    return side.profile.card_value(name, side, position)
 
 
 def has_supporter_access(names, side: Side) -> bool:
-    """A Supporter in hand, or a Holon Transceiver with a Holon Supporter left to fetch."""
     if any(is_supporter(name) for name in names):
         return True
-    return TRANSCEIVER in names and any(side.deck_pool[name] or name in side.discard for name in HOLON_SUPPORTERS)
+    for name in names:
+        if name in registry.SUPPORTER_SEARCH and registry.SUPPORTER_SEARCH[name](side):
+            return True
+    return False
 
 
 def opponent_hand_holds_no_supporter(side: Side, position: Position) -> bool:
@@ -650,11 +561,13 @@ def opponent_hand_holds_no_supporter(side: Side, position: Position) -> bool:
 
 
 def hand_value(side: Side, position: Position) -> float:
+    settings = position.settings_for(side)
     copies: Counter = Counter()
     total = 0.0
-    copy_discount = setting(position, "copy_discount", COPY_DISCOUNT)
-    need_penalty = setting(position, "need_penalty", NO_SUPPORTER_PENALTY)
-    pair_points = setting(position, "evolution_pair", EVOLUTION_PAIR_POINTS)
+    copy_discount = float(settings.get("copy_discount", COPY_DISCOUNT))
+    need_penalty = float(settings.get("need_penalty", NO_SUPPORTER_PENALTY))
+    pair_points = float(settings.get("evolution_pair", EVOLUTION_PAIR_POINTS))
+    card_value = side.profile.card_value
     for name in side.known_hand:
         value = card_value(name, side, position)
         # An Evolution with its Basic next to it (an Eevee in hand or in play) is a Pokémon that can
@@ -677,7 +590,7 @@ def hand_value(side: Side, position: Position) -> float:
     if not any(is_attachable_energy(name) for name in side.known_hand):
         draws = unknown_cards_that_may_match(side, position, not side.energy_attached, first_turn_counts=True)
         total -= need_penalty * _probability_none(side.unseen, is_attachable_energy, draws)
-    total -= setting(position, "low_deck", LOW_DECK_PENALTY_PER_CARD) * max(0, LOW_DECK_SIZE - side.deck_count)
+    total -= float(settings.get("low_deck", LOW_DECK_PENALTY_PER_CARD)) * max(0, LOW_DECK_SIZE - side.deck_count)
     return total
 
 
@@ -696,7 +609,10 @@ def _log_ratio(mine: float, theirs: float, floor: float) -> float:
 
 
 def evaluate_position(position: Position, weights: dict[str, float] | None = None) -> Evaluation:
-    weights = weights or DEFAULT_WEIGHTS
+    if position.me.profile.weights or weights:
+        weights = DEFAULT_WEIGHTS | position.me.profile.weights | (weights or {})
+    else:
+        weights = DEFAULT_WEIGHTS
     if position.phase == "over":
         phi = 0.0 if position.winner is None else (PHI_GAME_OVER if position.winner == position.viewer else -PHI_GAME_OVER)
         return Evaluation(phi, {}, {})

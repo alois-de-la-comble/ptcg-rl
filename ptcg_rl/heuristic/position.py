@@ -9,15 +9,18 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field, fields, replace
 from functools import cache, cached_property
+from typing import TYPE_CHECKING
 
 from ..engine import rules
 from ..engine.carddb import CardDef, card_db
 from ..engine.energy import can_attach_as_energy, energy_units_from_names
 from ..engine.registry import CAN_ATTACH
 
+if TYPE_CHECKING:
+    from ..decks import DeckProfile
+
 FIRST_TURNS = 2  # nobody evolves during their own first turn: game turns 1 and 2
 BENCH_SIZE = rules.BENCH_SIZE
-GIANT_STUMP_BENCH = rules.bench_limit("Giant Stump")
 
 
 @cache  # asked tens of millions of times, about a few dozen names
@@ -94,6 +97,7 @@ class Side:
     stadium_played: bool
     retreated: bool
     powers_locked: bool
+    profile: DeckProfile
     # Unknown cards that entered the hand after the player's last turn ended (Evolutionary Swirl's
     # draws). What the player did last turn says nothing about them (see unknown_cards_that_may_match).
     unknown_cards_drawn_since_their_turn: int = 0
@@ -137,7 +141,7 @@ class Side:
             self.index, self.is_viewer, [pokemon.copy() for pokemon in self.pokemon], list(self.known_hand),
             self.hand_count, Counter(self.unseen), None if self.prize_cards is None else Counter(self.prize_cards),
             self.deck_count, self.prizes_left, list(self.discard), list(self.supporter_zone), self.energy_attached,
-            self.supporter_played, self.stadium_played, self.retreated, self.powers_locked,
+            self.supporter_played, self.stadium_played, self.retreated, self.powers_locked, self.profile,
             self.unknown_cards_drawn_since_their_turn,
         )
 
@@ -157,6 +161,13 @@ class Position:
     # Variants of the evaluation being compared (e.g. {"attack_value": "marginal"}); kept by copy().
     settings: dict = field(default_factory=dict)
 
+    opponent_settings: dict | None = None  # only needed for a different opposing profile
+
+    def settings_for(self, side: Side) -> dict:
+        if side.is_viewer or self.opponent_settings is None:
+            return self.settings
+        return self.opponent_settings
+
     def other(self, side: Side) -> Side:
         return self.opponent if side is self.me else self.me
 
@@ -174,7 +185,7 @@ class Position:
         """An independent copy to modify (the cache is not copied: it describes this position only)."""
         return Position(
             self.viewer, self.turn, self.current, self.phase, self.winner, self.stadium, self.stadium_owner,
-            self.me.copy(), self.opponent.copy(), {}, self.settings,
+            self.me.copy(), self.opponent.copy(), {}, self.settings, self.opponent_settings,
         )
 
     def content_key(self) -> tuple:
@@ -197,7 +208,7 @@ def _pokemon(view: dict, is_active: bool) -> Pokemon:
     )
 
 
-def _side(view: dict, index: int, is_viewer: bool) -> Side:
+def _side(view: dict, index: int, is_viewer: bool, profile: DeckProfile) -> Side:
     pokemon = [_pokemon(view["active"], True)] if view["active"] is not None else []
     pokemon += [_pokemon(benched, False) for benched in view["bench"]]
     return Side(
@@ -217,10 +228,16 @@ def _side(view: dict, index: int, is_viewer: bool) -> Side:
         stadium_played=view["stadium_played"],
         retreated=view["retreated"],
         powers_locked=view["powers_locked"],
+        profile=profile,
     )
 
 
-def position_from_observation(observation: dict) -> Position:
+def position_from_observation(observation: dict, settings: dict | None = None) -> Position:
+    from ..decks import profile_for
+
+    mine, theirs = observation["me"]["deck"], observation["opponent"]["deck"]
+    profile = profile_for(mine, theirs)
+    other = profile_for(theirs, mine)
     viewer = observation["player"]
     stadium = observation["stadium"]
     return Position(
@@ -231,8 +248,10 @@ def position_from_observation(observation: dict) -> Position:
         winner=observation["winner"],
         stadium=None if stadium is None else stadium["name"],
         stadium_owner=None if stadium is None else stadium["owner"],
-        me=_side(observation["me"], viewer, True),
-        opponent=_side(observation["opponent"], 1 - viewer, False),
+        me=_side(observation["me"], viewer, True, profile),
+        opponent=_side(observation["opponent"], 1 - viewer, False, other),
+        settings=profile.settings | (settings or {}),
+        opponent_settings=None if other is profile else other.settings | (settings or {}),
     )
 
 
@@ -240,12 +259,18 @@ def position_from_observation(observation: dict) -> Position:
 
 def _content(value):
     """A hashable copy of a position's content. Lists and counters keep their order."""
+    # Most leaves are scalar fields or lists of card names. Counters and settings
+    # already have hashable keys and values, so avoid walking them item by item.
+    if type(value) in (str, int, bool) or value is None:
+        return value
     if isinstance(value, (Position, Side, Pokemon)):
         return tuple(_content(getattr(value, name)) for name in _CONTENT_FIELDS[type(value)])
     if isinstance(value, list):
+        if not value or isinstance(value[0], str):
+            return tuple(value)
         return tuple(_content(item) for item in value)
     if isinstance(value, dict):
-        return tuple((key, _content(item)) for key, item in value.items())
+        return tuple(value.items())
     if isinstance(value, CardDef):
         return value.name
     return value

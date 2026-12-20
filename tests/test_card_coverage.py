@@ -4,21 +4,22 @@ For each card of each deck:
 - an attack with text has an effect registered, or is in NO_CODE_NEEDED;
 - every Poké-Power and Poké-Body is handled by a hook;
 - every Trainer, every Special Energy and every Pokémon that can be attached as Energy is registered;
+- each deck profile values all its cards and the heuristic models their effects;
 - the network's vocabulary knows its names.
-
-The heuristic's checks (a card model for every Trainer, power and non-vanilla attack, a value for every
-card in the deck's profile) come with the heuristic's split (MORE_DECKS_IMPLEMENTATION_PLAN.md, Phase 3).
 """
 
+import ast
 import json
 from functools import cache
 from pathlib import Path
 
 import pytest
 
+from ptcg_rl.decks import PROFILES
 from ptcg_rl.engine import card_db, deck_names, load_deck, registry
 from ptcg_rl.engine.carddb import DATA_DIR
 from ptcg_rl.engine.energy import can_attach_as_energy
+from ptcg_rl.heuristic import registry as models
 from ptcg_rl.rl import vocab
 
 # (Pokémon, attack) whose text needs no code: say why next to each.
@@ -31,8 +32,19 @@ CORE_FILES = ("game.py", "energy.py", "rules.py", "state.py", "observe.py", "inv
 def _problems(deck_name: str) -> list[str]:
     definitions = card_db()
     problems = []
+    profile = PROFILES.get(deck_name)
+    if profile is None:
+        problems.append(f"{deck_name}: no heuristic profile")
     for name in sorted(set(load_deck(deck_name).cards)):
         card = definitions[name]
+        if profile is not None and name not in profile.card_values:
+            problems.append(f"{name}: no value in the {deck_name} profile")
+        if card.is_trainer and name not in models.TRAINERS:
+            problems.append(f"{name}: no Trainer model")
+        if card.power and card.power not in models.POWERS:
+            problems.append(f"{name}: no model for Poké-Power {card.power}")
+        if name in registry.ON_ATTACH_FROM_HAND and name not in models.ATTACHMENTS:
+            problems.append(f"{name}: no attachment model")
         if name not in vocab.CARDS:
             problems.append(f"{name}: not in the vocabulary (uv run python -m ptcg_rl.rl.vocab)")
         if can_attach_as_energy(card) and name not in vocab.ENERGY_CARDS:
@@ -42,6 +54,8 @@ def _problems(deck_name: str) -> list[str]:
                 if attack.name not in vocab.ATTACKS:
                     problems.append(f"{name}: attack {attack.name} not in the vocabulary")
                 key = (name, attack.name)
+                if attack.text and not any(key in table for table in (models.HITS, models.EFFECTS, models.PRINTED_DAMAGE_ONLY)):
+                    problems.append(f"{name}: no heuristic model for attack {attack.name}")
                 if attack.text and key not in registry.ATTACKS and key not in NO_CODE_NEEDED:
                     problems.append(f"{name}: attack {attack.name} has text but no effect (@attack)")
             if card.power is not None and not any(name in hook for hook in registry.POWER_HOOKS):
@@ -83,3 +97,17 @@ def test_the_engine_core_names_no_card(file_name):
     source = (ENGINE / file_name).read_text()
     named = [name for name in card_db() if f'"{name}"' in source or f"'{name}'" in source]
     assert not named, f"{file_name} names {named}: move the rule to a hook (registry.py) in the card's set file"
+
+
+HEURISTIC = ENGINE.parent / "heuristic"
+
+
+@pytest.mark.parametrize("path", [*sorted(HEURISTIC.glob("*.py")), ENGINE.parent / "agents" / "greedy.py"], ids=lambda p: p.name)
+def test_heuristic_core_names_no_card_or_effect(path):
+    names = set(card_db())
+    for card in card_db().values():
+        names.update(attack.name for attack in card.attacks)
+        if card.power:
+            names.add(card.power)
+    literals = {node.value for node in ast.walk(ast.parse(path.read_text())) if isinstance(node, ast.Constant)}
+    assert not names & literals, f"{path.name}: move {names & literals} to a card model or deck profile"

@@ -17,15 +17,13 @@ agent's own decisions.
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from ..engine.carddb import card_db
-from ..engine.energy import POKEMON_AS_ENERGY
-from . import forward
+from . import forward, registry
 from .position import FIRST_TURNS, Position, can_attach_to, is_attachable_energy
 from .settings import text_setting
 
-SEARCH_TRAINERS = {"Professor Elm's Training Method", "Holon Mentor", "Scott", "Holon Transceiver", "Windstorm", "Giant Stump"}
 STRICTLY_BETTER = 1e-9
 
 
@@ -47,7 +45,7 @@ def planned_actions(position: Position, evaluate: Callable[[Position], float], e
             for index, pokemon in enumerate(side.pokemon):
                 if can_attach_to(name, pokemon):
                     actions.append(forward.attach(position, name, forward.board_position_of(side, index)))
-        if name in SEARCH_TRAINERS and _can_play_trainer(position, side, name):
+        if name in registry.PLANNABLE and _can_play_trainer(position, side, name):
             for probability, alternatives in forward.play_trainer(position, name, evaluate):
                 actions.append(alternatives)
     if not side.retreated and side.can_retreat:
@@ -64,11 +62,7 @@ def _can_play_trainer(position: Position, side, name: str) -> bool:
         return False
     if definition.is_stadium and (side.stadium_played or position.stadium == name):
         return False
-    if name == "Holon Mentor" and side.hand_count < 2:
-        return False
-    if name == "Windstorm" and position.stadium is None:
-        return False
-    return name not in POKEMON_AS_ENERGY
+    return registry.PLANNABLE[name](position, side)
 
 
 def plan_value(position: Position, depth: int, ending_value: Callable[[Position], float], evaluate: Callable[[Position], float]) -> float:

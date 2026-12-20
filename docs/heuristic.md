@@ -20,6 +20,14 @@ Two rules follow from this:
 - **No hidden information.** A student cannot imitate a teacher who sees more than it does.
 - **No hard masks.** "Never do X" is a large negative score, so the PPO can overrule it.
 
+### Card models and deck profiles
+
+The planner and greedy use the same card models. Each set in `ptcg_rl/heuristic/cards/` registers its models through `registry.py`. A Trainer model describes the possible outcomes after the card leaves the hand. A power model returns the positions reached by using the power. The engine tells the heuristic when it triggers. Attack damage is separate from effects such as draws, so the attack schedule can estimate damage without playing out the turn. Follow-up choices use the decision's kind and source. Agility and Thundershock still count only their printed damage in the heuristic.
+
+A profile in `ptcg_rl/decks/` supplies the value of every card in that deck, setup decisions and strategy. Each side of a position carries its own profile, selected from the public deck names. The viewer's profile sets the weights of Φ. A profile can return a subclass from `against(opponent_deck)` for a measured matchup adjustment. Explicit parameters such as `greedy:hand=0.5,stump_rule=0` override profile defaults.
+
+`tests/test_card_coverage.py` checks the models and values for every deck. `tests/test_profiles.py` uses two strategies for the same cards to check that each hand and board are evaluated from the correct side.
+
 ## 1. Information available
 
 On top of the board, hands and discard piles, `observe()` gives the heuristic:

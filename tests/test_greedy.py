@@ -85,23 +85,25 @@ def test_agents_take_parameters_after_a_colon():
 
 def test_giant_stump_is_kept_unless_it_strictly_improves_the_end_of_turn():
     from ptcg_rl.agents.greedy import _keep_unless_strictly_better
+    from ptcg_rl.decks.absolutions import PLAY_ONLY_IF_STRICTLY_BETTER
 
     options = [{"kind": "play_trainer", "card": "Giant Stump"}, {"kind": "end_turn", "card": None}]
     tied = [1.0 + 2e-6, 1.0 + 1e-6]  # equal ends, Giant Stump ahead on the immediate tie-break
-    _keep_unless_strictly_better(options, [1.0, 1.0], tied)
+    _keep_unless_strictly_better(options, [1.0, 1.0], tied, PLAY_ONLY_IF_STRICTLY_BETTER)
     assert tied[0] < tied[1]
     better = [1.5, 1.0]
-    _keep_unless_strictly_better(options, [1.5, 1.0], better)
+    _keep_unless_strictly_better(options, [1.5, 1.0], better, PLAY_ONLY_IF_STRICTLY_BETTER)
     assert better[0] > better[1]
 
 
 def test_absol_ex_stays_in_hand_at_setup_unless_the_active_would_be_alone():
-    from ptcg_rl.agents.greedy import _setup_bench_score
+    position = heuristic_position(new_game())
+    score = position.me.profile.setup_bench_score
 
     options = [{"kind": "skip", "card": None}, {"kind": "play_basic", "card": "Absol ex"}, {"kind": "play_basic", "card": "Eevee"}]
-    assert _setup_bench_score(options[1], options, {"bench": []}, hold_absol=True) < -1.0
+    assert score(options[1], options, position) < -1.0
     alone = [options[0], options[1]]
-    assert _setup_bench_score(alone[1], alone, {"bench": []}, hold_absol=True) > -1.0
+    assert score(alone[1], alone, position) > -1.0
 
 
 def test_attaches_an_energy_before_ending_the_turn_with_always_attach():

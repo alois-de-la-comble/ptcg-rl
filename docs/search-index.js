@@ -1040,7 +1040,7 @@ window.DOCS_INDEX = {
    "heading": "The heuristic agent",
    "subheadings": [],
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md",
-   "text": "Designed on 29/11/2026. Status: implemented as greedy ( ptcg rl/agents/greedy.py , ptcg rl/heuristic/ ). Sections 1 to 6 are the design; the sections after them record how it was built and measured. Its settings and their defaults are listed in ptcg rl/heuristic/settings.py . For a guided tour, see the walkthrough (index.html). Values marked (proposal) are suggestions still to confirm. Everything else is settled."
+   "text": "Designed on 29/11/2026. Status: implemented as greedy ( ptcg rl/agents/greedy.py , ptcg rl/heuristic/ ). Sections 1 to 6 are the design; the sections after them record how it was built and measured. Shared settings live in ptcg rl/heuristic/settings.py and deck-specific settings live in ptcg rl/decks/absolutions.py . For a guided tour, see the walkthrough (index.html). Values marked (proposal) are suggestions still to confirm. Everything else is settled."
   },
   {
    "doc": "heuristic.md",
@@ -1048,6 +1048,13 @@ window.DOCS_INDEX = {
    "subheadings": [],
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#why-this-shape",
    "text": "The heuristic is the PPO's fixed opponent, its benchmark, and its teacher at the start of training. It is written in three layers that only read observe() , so that each layer carries over to the PPO: Layer Content Reused by the PPO as --- --- --- features(observation) Named facts: can KO the Active this turn, damage needed, energy missing for an attack, prize difference… Extra inputs to the observation encoder. evaluate(observation) → Φ How good the position is for the viewer (section 2). Reward shaping γ·Φ(s') − Φ(s) , which leaves the optimal policy unchanged, and pre-training of the value head: Φ is fitted to the log-odds of winning. score(option, observation) One value per legal option (section 3.5). Behaviour cloning on softmax(scores / temperature) , then a KL penalty toward the cloned policy, decayed to zero early in training. Two rules follow from this: - No hidden information. A student cannot imitate a teacher who sees more than it does. - No hard masks. \"Never do X\" is a large negative score, so the PPO can overrule it."
+  },
+  {
+   "doc": "heuristic.md",
+   "heading": "Card models and deck profiles",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#card-models-and-deck-profiles",
+   "text": "The planner and greedy use the same card models. Each set in ptcg rl/heuristic/cards/ registers its models through registry.py . A Trainer model describes the possible outcomes after the card leaves the hand. A power model returns the positions reached by using the power. The engine tells the heuristic when it triggers. Attack damage is separate from effects such as draws, so the attack schedule can estimate damage without playing out the turn. Follow-up choices use the decision's kind and source. Agility and Thundershock still count only their printed damage in the heuristic. A profile in ptcg rl/decks/ supplies the value of every card in that deck, setup decisions and strategy. Each side of a position carries its own profile, selected from the public deck names. The viewer's profile sets the weights of Φ. A profile can return a subclass from against(opponent deck) for a measured matchup adjustment. Explicit parameters such as greedy:hand=0.5,stump rule=0 override profile defaults. tests/test card coverage.py checks the models and values for every deck. tests/test profiles.py uses two strategies for the same cards to check that each hand and board are evaluated from the correct side."
   },
   {
    "doc": "heuristic.md",
