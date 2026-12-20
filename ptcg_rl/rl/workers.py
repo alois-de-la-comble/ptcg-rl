@@ -20,6 +20,13 @@ Where the network runs:
   log-probabilities, and the worker samples with its own generator. So a worker only plays and
   encodes. Each worker splits its games in two halves and keeps one waiting for the device while it
   plays the other.
+
+The bank of hard positions (bank.py): every step records its `ply`, so a finished self-play game can be
+replayed to any decision. With a bank, a worker sends its collection first, then mines the self-play
+games of that task and verifies the best candidates on its CPU while the main process updates, and sends
+a `BankReport`, which `Collectors.reports` holds after the next CollectTask. A share of its new games
+start from the bank positions that come with each task (`CollectTask.restarts`): self-play, from the
+position with the hidden cards of the player to move dealt again.
 """
 
 from __future__ import annotations
@@ -36,8 +43,10 @@ from multiprocessing.connection import wait
 
 import torch
 
+from .bank import BankConfig, BankReport, mine, restart_game, verify
+from .branch import Position, episode_history
 from .encode import collate, merge
-from .env import Episode, GameBatch, Learner, Request
+from .env import Episode, GameBatch, Learner, Request, _Slot
 from .network import NetConfig, PolicyValueNet
 from .policy import act_on_requests, forward, pick, step_extras
 from .rollout import Rollout, rollout_from_episodes
@@ -69,6 +78,8 @@ class CollectConfig:
     # Set by Collectors when it has an inference device: workers ask the main process instead of
     # running a network themselves.
     remote_inference: bool = False
+    # The bank of hard positions (bank.py): mining, verification and restarts. None: off.
+    bank: BankConfig | None = None
 
 
 @dataclass
@@ -82,6 +93,10 @@ class CollectTask:
     # up for the slow ones instead of waiting for them (the busiest worker took 1.3 to 1.6 times the
     # average with fixed shares). Not shared: each records its own share, and a run replays exactly.
     shared: bool = True
+    # Bank positions to restart from, drawn by priority (bank.py); a worker picks one at random for each
+    # new game that restarts (a share `restart_share` of them).
+    restarts: list[Position] = field(default_factory=list)
+    restart_share: float = 0.0
 
 
 @dataclass
@@ -118,14 +133,26 @@ class _Worker:
         self.pool: list[str] = []
         self.iteration = 0
         self.message = 0  # number of the last inference request sent
+        # The bank: positions to restart from, games that did (never mined), counts for this task.
+        self.restart_rng = random.Random(config.seed * 7919 + index + 1)  # apart: the games don't change without a bank
+        self.restart_positions: list[Position] = []
+        self.restarted: set[int] = set()  # seeds of the games that started from a bank position
+        self.started = self.restarts = 0
+        self.restart_share = 0.0
+        # Recent replayable self-play games to mine from: a worker still verifying while the others fill
+        # the shared count of decisions may end a task without a game of its own.
+        self.recent_games: deque[tuple[int, tuple[int, ...]]] = deque(maxlen=64)
+        self.verified_keys: deque[tuple] = deque(maxlen=4096)  # positions already verified here
         first_seed = config.seed * 10**12 + index * SEEDS_PER_WORKER
         if self.remote:  # two halves: one waits for the device while the worker plays the other
             half = max(1, config.games_in_flight // 2)
             sizes = (half, max(1, config.games_in_flight - half))
-            self.batches = [GameBatch(size, self._seats, first_seed=first_seed + part * SEEDS_PER_WORKER // 2) for part, size in enumerate(sizes)]
+            self.batches = [_Games(size, self._seats, first_seed=first_seed + part * SEEDS_PER_WORKER // 2, restart=self._restart) for part, size in enumerate(sizes)]
         else:
-            self.batches = [GameBatch(config.games_in_flight, self._seats, first_seed=first_seed)]
+            self.batches = [_Games(config.games_in_flight, self._seats, first_seed=first_seed, restart=self._restart)]
         self.games = self.batches[0]
+        self.to_mine: tuple[CollectTask, list[Episode], int, int] | None = None  # the last CollectTask, with a bank
+        self.bank_net: PolicyValueNet | None = None  # a CPU copy for the bank work, when the network is served
 
     def learner_names(self) -> set[str]:
         return set().union(*(games.learner_names() for games in self.batches))
@@ -143,9 +170,24 @@ class _Worker:
         opponent = Learner(self.rng.choice(self.pool), record=False) if kind == "snapshot" else kind
         return (learner, opponent) if self.rng.random() < 0.5 else (opponent, learner)
 
+    def _restart(self, seed: int):
+        """For a new game of seed `seed`: a game at a bank position, or None to start a normal game."""
+        bank = self.config.bank
+        if bank is None:
+            return None
+        self.started += 1
+        if not self.restart_positions or self.restart_rng.random() >= self.restart_share:
+            return None
+        self.restarts += 1
+        self.restarted.add(seed)
+        return restart_game(self.restart_rng.choice(self.restart_positions), self.restart_rng)
+
     def collect(self, task: CollectTask) -> tuple[Rollout | None, list[GameSummary], float]:
         """(training data, a summary per finished game, mean age of the steps in iterations)."""
         self.iteration = task.iteration
+        self.restart_positions = list(task.restarts)
+        self.restart_share = task.restart_share
+        self.started = self.restarts = 0
         if not self.remote:
             self.nets[CURRENT].load_state_dict(task.weights)
         for name, state in task.added.items():
@@ -186,7 +228,36 @@ class _Worker:
         config = self.config
         rollout = rollout_from_episodes(episodes, gamma=config.gamma, lam=config.lam, draw_reward=config.draw_reward)
         ages = [task.iteration - step.extras["iteration"] for episode in episodes for steps in episode.steps.values() for step in steps]
+        self.to_mine = (task, episodes, self.started, self.restarts) if config.bank is not None else None
         return rollout, [_summary(episode) for episode in episodes], sum(ages) / max(1, len(ages))
+
+    def bank_work(self) -> BankReport | None:
+        """Mine the self-play games that ended in the last CollectTask and verify the best candidates, with
+        that task's network on this CPU. None without a bank.
+
+        Runs after the collection, with its own seeds: the next task's games don't depend on it."""
+        if self.to_mine is None:
+            return None
+        (task, episodes, started, restarts), self.to_mine = self.to_mine, None
+        began = time.perf_counter()
+        if self.remote:
+            if self.bank_net is None:
+                self.bank_net = PolicyValueNet(self.config.net).eval()
+            self.bank_net.load_state_dict(task.weights)
+            net = self.bank_net
+        else:
+            net = self.nets[CURRENT]
+        for episode in episodes:
+            if episode.seed in self.restarted:  # not replayable from its seed and answers
+                self.restarted.discard(episode.seed)
+                continue
+            if (history := episode_history(episode)) is not None:  # self-play: every answer recorded
+                self.recent_games.append((episode.seed, history))
+        seed = ((self.config.seed * 1_000_003 + task.iteration) * 1024 + self.index) % 2**62
+        candidates = mine(net, list(self.recent_games), self.config.bank, seed=seed, skip=set(self.verified_keys))
+        self.verified_keys.extend((item.position.seed, item.position.history) for item in candidates)
+        verified = verify(net, candidates, self.config.bank, seed=seed) if candidates else []
+        return BankReport(verified, time.perf_counter() - began, started, restarts)
 
     def evaluate(self, task: EvaluateTask) -> list[tuple[int, float]]:
         """(seed, result for the network) of `task.games` games against `task.opponent`, argmax play."""
@@ -229,11 +300,12 @@ class _Worker:
         options = {"sample": sample, "generator": self.generator} if sample else {"sample": False}
         actions = [0] * len(requests)
         extras: list[dict] = [{}] * len(requests)
+        plies = _plies(games, requests)
         for name, positions in self._groups(requests).items():
             group_actions, group_extras = act_on_requests(self.nets[name], [requests[p] for p in positions], **options)
             for position, action, extra in zip(positions, group_actions, group_extras):
                 actions[position] = int(action)
-                extras[position] = extra | {"iteration": self.iteration}
+                extras[position] = extra | {"iteration": self.iteration, "ply": plies[position]}
         return games.answer(actions, extras)
 
     # ------------------------------------------------------------------ remote inference
@@ -265,15 +337,42 @@ class _Worker:
             size = sum(len(positions) for positions in groups.values())
             actions = [0] * size
             extras: list[dict] = [{}] * size
+            plies = _plies(games, games.requests())
             for (log_probs, values), positions in zip(outputs, groups.values()):
                 options = {"sample": True, "generator": self.generator} if sample else {"sample": False}
                 group_actions, chosen = pick(torch.from_numpy(log_probs), **options)
                 for position, action, extra in zip(positions, group_actions, step_extras(chosen, values)):
                     actions[position] = int(action)
-                    extras[position] = extra | {"iteration": self.iteration}
+                    extras[position] = extra | {"iteration": self.iteration, "ply": plies[position]}
             finished(games.answer(actions, extras))
             if keep_going():
                 ask(games)
+
+
+class _Games(GameBatch):
+    """A GameBatch whose new games may start from a bank position, as self-play of the current network.
+
+    `restart(seed)` is asked at every new game and gives a Game, or None for a normal game of `seed`."""
+
+    def __init__(self, size, seats, *, first_seed: int = 0, games: int | None = None, restart=None):
+        self.restart = restart  # before GameBatch starts its first games
+        super().__init__(size, seats, first_seed=first_seed, games=games)
+
+    def _start(self) -> _Slot | None:
+        if self.restart is not None and (self.games is None or self.started < self.games):
+            game = self.restart(self.first_seed + self.started)
+            if game is not None:
+                number = self.started
+                self.started += 1
+                learner = Learner(CURRENT)
+                return _Slot(number, game, (learner, learner), {})
+        return super()._start()
+
+
+def _plies(games: GameBatch, requests: list[Request]) -> list[int]:
+    """For each request, the number of answers its game has had: with the answers recorded in a self-play
+    game, the game can be replayed to any decision (branch.episode_history)."""
+    return [len(games.slots[request.slot].game.history) for request in requests]
 
 
 def evaluate_against(collectors: "Collectors", weights: dict, opponent: str, first_seed: int, games: int) -> dict:
@@ -317,6 +416,13 @@ def _worker_main(index: int, connection, config: CollectConfig, recorded) -> Non
             raise
         # With the networks served from the main process, it must know which ones games still need.
         connection.send(("ok", result, worker.learner_names()))
+        if worker.to_mine is not None:  # while the main process updates
+            try:
+                report = worker.bank_work()
+            except BaseException as error:
+                connection.send(("error", repr(error)))
+                raise
+            connection.send(("bank", report))
 
 
 _STOP = "stop the sending thread"
@@ -346,6 +452,10 @@ class Collectors:
             self.playing: set[str] = set()  # networks that games still running in the workers need
             self.served = {"requests": 0, "forwards": 0, "rows": 0, "seconds": 0.0}
         self.recorded = context.Value("q", 0)  # the shared count of a CollectTask
+        # The bank: each worker's BankReport as of the last CollectTask (None without a bank). In process,
+        # from that task's games; from worker processes, from the task before it.
+        self.reports: list[BankReport | None] = []
+        self._inbox: list[BankReport | None] = [None] * max(1, workers)
         self.local = _Worker(0, config, self.recorded) if workers == 0 else None
         self.connections, self.processes = [], []
         for index in range(workers):
@@ -357,8 +467,10 @@ class Collectors:
         # Serving, everything sent to a worker goes through a thread of its own. Sent from this thread, a
         # reply larger than the pipe's buffer blocked until the worker read it, while the worker was
         # blocked sending its next request, which this thread would never read: both waited forever.
+        # The bank, the same: a worker sends its report while this process updates, and blocks until it is
+        # read, at the next task, which this thread would be blocked sending.
         self.outboxes: list[queue.SimpleQueue] = []
-        if self.device is not None:
+        if self.device is not None or config.bank is not None:
             for connection in self.connections:
                 outbox: queue.SimpleQueue = queue.SimpleQueue()
                 threading.Thread(target=_send_from, args=(connection, outbox), daemon=True).start()
@@ -378,7 +490,11 @@ class Collectors:
         if isinstance(task, CollectTask):
             self.recorded.value = 0
         if self.local is not None:
-            return [self.local.collect(task) if isinstance(task, CollectTask) else self.local.evaluate(task)]
+            if not isinstance(task, CollectTask):
+                return [self.local.evaluate(task)]
+            result = self.local.collect(task)
+            self.reports = [self.local.bank_work()]
+            return [result]
         if self.device is not None:
             self._load(task)
         for index in range(len(self.connections)):
@@ -396,6 +512,8 @@ class Collectors:
                         requests.append((index, message))
                     elif message[0] == "error":
                         raise RuntimeError(f"worker {index} failed: {message[1]}")
+                    elif message[0] == "bank":  # from the CollectTask before this task
+                        self._inbox[index] = message[1]
                     else:
                         results[index] = message[1]
                         playing |= message[2]
@@ -404,6 +522,8 @@ class Collectors:
                 self._serve(requests)
         if self.device is not None and isinstance(task, CollectTask):
             self.playing = playing
+        if isinstance(task, CollectTask):
+            self.reports, self._inbox = self._inbox, [None] * len(self.connections)
         return results
 
     # ------------------------------------------------------------------ inference server

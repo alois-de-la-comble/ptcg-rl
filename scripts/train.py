@@ -4,6 +4,7 @@
     uv run python scripts/train.py --run runs/first --resume          # continue a run
     uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt   # warm start (scripts/clone.py)
     uv run python scripts/train.py --run runs/smoke --workers 2 --iterations 3 --decisions 4096 --eval-games 40
+    uv run python scripts/train.py --run runs/bank --init runs/best.pt --anchor 0 --bank   # with a bank of hard positions
 
 Collection runs in --workers CPU processes (one per physical core is a good start); the update runs on
 the GPU if there is one (--device auto). Then play the result:
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 
+from ptcg_rl.rl.bank import BankConfig
 from ptcg_rl.rl.network import NetConfig
 from ptcg_rl.rl.ppo import PPOConfig
 from ptcg_rl.rl.train import TrainConfig, train
@@ -22,7 +24,7 @@ from ptcg_rl.rl.workers import OpponentMix
 
 
 def main() -> None:
-    defaults, ppo, net, mix = TrainConfig(), PPOConfig(), NetConfig(), OpponentMix()
+    defaults, ppo, net, mix, bank = TrainConfig(), PPOConfig(), NetConfig(), OpponentMix(), BankConfig()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", default=defaults.run_dir, help="directory of the run (metrics, checkpoints)")
     parser.add_argument("--resume", action="store_true", help="continue from <run>/latest.pt")
@@ -54,6 +56,21 @@ def main() -> None:
     parser.add_argument("--eval-every", type=int, default=defaults.eval_every)
     parser.add_argument("--eval-games", type=int, default=defaults.eval_games)
     parser.add_argument("--eval-opponent", action="append", help=f"repeatable (default: {', '.join(defaults.eval_opponents)})")
+    parser.add_argument("--puzzles", action="append", help="puzzle sets of data/puzzles scored at each evaluation (default: absolutions; none: none)")
+    group = parser.add_argument_group("bank of hard positions (ptcg_rl/rl/bank.py, BankConfig); off unless --bank")
+    group.add_argument("--bank", action="store_true", help="mine, verify and replay hard positions")
+    group.add_argument("--bank-capacity", type=int, default=bank.capacity)
+    group.add_argument("--bank-mine", type=int, default=bank.mine, help="decisions scored by lookahead regret, per worker and iteration")
+    group.add_argument("--bank-verify", type=int, default=bank.verify, help="candidates played out to the end, per worker and iteration")
+    group.add_argument("--bank-options", type=int, default=bank.options, help="the policy's top options played out (plus the value head's favourite)")
+    group.add_argument("--bank-rollouts", type=int, default=bank.rollouts, help="at most, per option")
+    group.add_argument("--bank-threshold", type=float, default=bank.threshold, help="held-out gain to accept a position")
+    group.add_argument("--bank-restart", type=float, default=bank.restart, help="share of new games that start from a bank position")
+    group.add_argument("--bank-rows", type=int, default=bank.rows, help="bank positions drawn per update")
+    group.add_argument("--bank-weight", type=float, default=bank.weight, help="weight of the bank rows' policy loss, at a full share of rows")
+    group.add_argument("--bank-restart-full", type=int, default=bank.restart_full, help="bank size from which --bank-restart applies; smaller banks restart fewer games")
+    group.add_argument("--bank-solved-streak", type=int, default=bank.solved_streak, help="iterations in a row a position must be solved to retire")
+    group.add_argument("--bank-max-age", type=int, default=bank.max_age, help="iterations before a position's Q is too old")
     args = parser.parse_args()
 
     agents = mix.agents
@@ -79,6 +96,22 @@ def main() -> None:
         init=args.init,
         anchor_weight=args.anchor,
         anchor_iterations=args.anchor_iterations,
+        puzzles=() if args.puzzles == ["none"] else tuple(args.puzzles or ["absolutions"]),
+        bank=BankConfig(
+            enabled=args.bank,
+            capacity=args.bank_capacity,
+            mine=args.bank_mine,
+            verify=args.bank_verify,
+            options=args.bank_options,
+            rollouts=args.bank_rollouts,
+            threshold=args.bank_threshold,
+            restart=args.bank_restart,
+            rows=args.bank_rows,
+            weight=args.bank_weight,
+            max_age=args.bank_max_age,
+            solved_streak=args.bank_solved_streak,
+            restart_full=args.bank_restart_full,
+        ),
     )
     train(config, resume=args.resume)
 

@@ -5,7 +5,8 @@ A run lives in one directory:
 - `evaluations.jsonl`: win rate against fixed opponents on fixed seeds, the network playing its most
   likely option, as it does against a human;
 - `latest.pt` and `iteration_XXXXXX.pt`: checkpoints. Each one is also an agent:
-  `policy:checkpoint=runs/<name>/latest.pt`.
+  `policy:checkpoint=runs/<name>/latest.pt`;
+- `bank.jsonl`, with a bank of hard positions (bank.py): the bank after the last iteration.
 """
 
 from __future__ import annotations
@@ -18,9 +19,11 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from .board import Board
+from .bank import Bank, BankConfig
 from .network import NetConfig, PolicyValueNet, adapt_state, current_vocab, parameter_count
 from .ppo import PPOConfig, make_scaler, update
 from .rollout import concat
@@ -62,6 +65,11 @@ class TrainConfig:
     init: str | None = None
     anchor_weight: float = 0.5
     anchor_iterations: int = 200
+    # The bank of hard positions (bank.py): off unless bank.enabled.
+    bank: BankConfig = field(default_factory=BankConfig)
+    restart_positions: int = 64  # bank positions sent with each task, for the workers' restarts
+    # Puzzle sets (data/puzzles/<name>.json) scored at every evaluation; scripts/train.py adds "absolutions".
+    puzzles: tuple[str, ...] = ()
 
     def anchor_at(self, iteration: int) -> float:
         if self.init is None or self.anchor_iterations <= 0:
@@ -130,12 +138,24 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         gamma=config.ppo.gamma,
         lam=config.ppo.lam,
         draw_reward=config.ppo.draw_reward,
+        bank=config.bank if config.bank.enabled else None,
     )
     print(
         f"{parameter_count(net) / 1e6:.2f}M parameters, update on {device}, "
         f"{config.workers} workers × {config.games_in_flight} games, {config.decisions_per_iteration} decisions per iteration"
         + (f", workers' inference on {device}" if config.gpu_inference else "")
     )
+    bank = None
+    if config.bank.enabled:
+        bank = Bank.load(run / "bank.jsonl", config.bank) if resume else Bank(config.bank)
+        b = config.bank
+        print(
+            f"bank: {len(bank)} positions, capacity {b.capacity}; each worker mines {b.mine} decisions and verifies the top "
+            f"{b.verify} per iteration ({b.options} options + the value head's favourite, up to {b.rollouts} full-game rollouts, "
+            f"held-out gain > {b.threshold} by {b.z} SE); {b.restart:.0%} of new games restart from the bank; "
+            f"{b.rows} positions per update, weight {b.weight}"
+        )
+    bank_rng = np.random.default_rng([config.seed, start, 17])
     board = Board(run, first_step=start)
     inference_device = device if config.gpu_inference and device.type != "cpu" and config.workers > 0 else None
     if config.gpu_inference and inference_device is None:
@@ -153,11 +173,14 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                 pool=list(snapshots),
                 added=added,
                 shared=not config.reproducible,
+                restarts=[entry.position for entry in bank.sample(config.restart_positions, iteration, bank_rng, replace=True)] if bank else [],
+                restart_share=bank.restart_share() if bank else 0.0,
             )
             results = collectors.run(task)
             collected = time.perf_counter()
             rollouts = [rollout for rollout, _, _ in results if rollout is not None]
             rollout = concat(rollouts)
+            bank_rows, bank_stats = (_bank_step(bank, collectors, net, iteration, device, bank_rng) if bank is not None else (None, {}))
             anchor_weight = config.anchor_at(iteration)
             stats = update(
                 net, optimizer, rollout, config.ppo, device,
@@ -165,7 +188,12 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                 anchor=anchor if anchor_weight > 0 else None,  # once faded, no extra forward pass
                 anchor_weight=anchor_weight,
                 scaler=scaler,
+                branch=bank_rows,
+                branch_weight=bank.row_weight(len(bank_rows.actions)) if bank_rows is not None else 0.0,
+                branch_value_weight=0.0,  # the stored Q is the outcome under an older policy
             )
+            if bank is not None:
+                bank.save(run / "bank.jsonl")
             updated = time.perf_counter()
             if device.type == "mps":
                 # Minibatches are trimmed to different shapes, and the MPS cache keeps blocks of every
@@ -184,6 +212,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                 "anchor_weight": round(anchor_weight, 4),
                 "learning_rate": optimizer.param_groups[0]["lr"],
                 **_game_stats(summaries),
+                **bank_stats,
                 **{name: round(value, 5) for name, value in stats.items()},
             }
             metrics_file.write(json.dumps(record) + "\n")
@@ -218,6 +247,42 @@ def _game_stats(summaries) -> dict:
     return stats
 
 
+def _bank_step(bank: Bank, collectors: Collectors, net, iteration: int, device, rng) -> tuple:
+    """Add the workers' accepted positions, score the bank with the current network, retire and evict, and
+    draw the positions whose rows join this update. Returns (rows or None, numbers to log)."""
+    began = time.perf_counter()
+    reports = [report for report in collectors.reports if report is not None]
+    verified = [item for report in reports for item in report.verified]
+    rejected = [item for item in verified if not item.accepted]
+    added = bank.add(verified, iteration)
+    refreshed = bank.refresh(net, iteration, device)
+    rows = bank.rows(bank.sample(bank.config.rows, iteration, rng), iteration)
+    started = sum(report.games_started for report in reports)
+    accepted = [item for item in verified if item.accepted]
+    stats = {
+        "bank_size": len(bank),
+        "bank_added": added,
+        "bank_retired_solved": refreshed["retired_solved"],
+        "bank_retired_aged": refreshed["retired_aged"],
+        "bank_evicted": refreshed["evicted"],
+        "bank_verified": len(verified),
+        "bank_accepted": len(accepted),
+        "bank_accept_rate": round(len(accepted) / len(verified), 3) if verified else 0.0,
+        "bank_accepted_gain": round(float(np.mean([item.held_out for item in accepted])), 4) if accepted else 0.0,
+        "bank_rollouts": round(float(np.mean([item.rollouts for item in verified])), 1) if verified else 0.0,
+        # Among the rejected: the best option by the rollouts was the policy's favourite, or the value head's.
+        "bank_rejected_policy_right": sum(item.policy_right for item in rejected),
+        "bank_rejected_value_right": sum(item.value_right for item in rejected),
+        "bank_regret": round(refreshed["regret"], 4),
+        "bank_mass": round(refreshed["mass"], 4),
+        "bank_rows": 0 if rows is None else len(rows),
+        "bank_restart_share": round(sum(report.restarts for report in reports) / started, 3) if started else 0.0,
+        "bank_verify_seconds": round(max((report.seconds for report in reports), default=0.0), 2),
+        "bank_main_seconds": round(time.perf_counter() - began, 2),
+    }
+    return rows, stats
+
+
 def _line(record: dict) -> str:
     wins = " ".join(f"{name[9:-1]} {value:.0%}" for name, value in record.items() if name.startswith("win_rate["))
     return (
@@ -226,6 +291,14 @@ def _line(record: dict) -> str:
         f"ent {record['entropy']:.3f}  kl {record['approx_kl']:.4f}  clip {record['clip_fraction']:.2f}  "
         f"ev {record['explained_variance']:.2f}  lag {record['policy_lag']:.1f}  turns {record['turns']:.0f}  deckout {record['deck_out_share']:.0%}  {wins}"
         + (f"  anchor {record['anchor_weight']:.2f} kl {record['anchor_kl']:.3f}" if "anchor_kl" in record else "")
+        + (
+            f"  bank {record['bank_size']} +{record['bank_added']} -{record['bank_retired_solved']}s-{record['bank_retired_aged']}a "
+            f"ver {record['bank_verified']} acc {record['bank_accepted']} (rej: pi {record['bank_rejected_policy_right']} "
+            f"v {record['bank_rejected_value_right']}) regret {record['bank_regret']:.3f} restart {record['bank_restart_share']:.0%} "
+            f"verify {record['bank_verify_seconds']:.1f}s main {record['bank_main_seconds']:.1f}s"
+            + (f" rows {record['bank_rows']} clip {record['branch_clip_fraction']:.2f}" if "branch_clip_fraction" in record else "")
+            if "bank_size" in record else ""
+        )
     )
 
 
@@ -249,3 +322,16 @@ def _evaluate(run: Path, collectors: Collectors, net, iteration: int, config: Tr
             record = {"iteration": iteration} | evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games)
             file.write(json.dumps(record) + "\n")
             board.evaluation(iteration, record)
+        for name in config.puzzles:  # the best move measured by rollouts, on held-out positions
+            from .puzzles import load, solve, summary
+
+            device = next(net.parameters()).device
+            score = summary(solve(net, load(name), device))
+            print(
+                f"  puzzles {name}: solved {score['solved']}/{score['total']}, mass on good moves {score['accepted_mass']:.3f}, "
+                f"mean regret {score['regret']:.3f}",
+                flush=True,
+            )
+            record = {"iteration": iteration, "opponent": f"puzzles:{name}"} | {key: round(value, 4) for key, value in score.items()}
+            file.write(json.dumps(record) + "\n")
+            board.scalars(iteration, f"puzzles/{name}", {key: value for key, value in score.items() if key != "total"})
