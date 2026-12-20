@@ -15,7 +15,7 @@ from contextlib import closing
 import math
 import time
 from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import torch
@@ -23,6 +23,7 @@ import torch
 from .board import Board
 from .checkpoints import cpu_state, load_anchor, load_checkpoint, restore_checkpoint, save_checkpoint
 from .network import NetConfig, PolicyValueNet, parameter_count
+from .matchups import DEFAULT_EVAL_OPPONENTS, Matchup, check_matchups, evaluations, parse_matchups, save_matchups
 from .ppo import PPOConfig, make_scaler, update
 from .rollout import concat
 from .workers import CollectConfig, Collectors, CollectTask, OpponentMix, evaluate_against
@@ -40,14 +41,14 @@ class TrainConfig:
     decisions_per_iteration: int = 65536
     net: NetConfig = field(default_factory=NetConfig)
     ppo: PPOConfig = field(default_factory=PPOConfig)
-    mix: OpponentMix = field(default_factory=OpponentMix)
+    mix: OpponentMix | None = None  # inherit the global mix on resume
     snapshot_every: int = 10  # iterations between two snapshots added to the opponent pool
     max_snapshots: int = 20
     checkpoint_every: int = 20  # a stopped run loses at most this many iterations
     # Evaluation games are mostly greedy's thinking: every 20 iterations they took 10 to 25 % of the time.
     eval_every: int = 50
     eval_games: int = 400  # in total, split among the workers
-    eval_opponents: tuple[str, ...] = ("greedy:plan_depth=0",)
+    eval_opponents: tuple[str, ...] | None = None
     eval_seed: int = 10**15  # far from the training seeds
     device: str = "auto"
     # None batches worker inference on CUDA automatically. MPS still requires an explicit opt-in.
@@ -62,6 +63,7 @@ class TrainConfig:
     init: str | None = None
     anchor_weight: float = 0.5
     anchor_iterations: int = 200
+    matchups: tuple[Matchup, ...] | None = None  # inherit the checkpoint's list when omitted
 
     def inference_device(self, device: torch.device) -> torch.device | None:
         """None keeps inference local to each CPU worker."""
@@ -92,7 +94,23 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
 
     device = pick_device(config.device)
     torch.manual_seed(config.seed)
+    saved = (checkpoint.get("train_config") or {}) if checkpoint is not None else {}
+    if config.matchups is None and saved.get("matchups"):
+        config.matchups = parse_matchups(saved["matchups"])
     anchor = load_anchor(config, device, start, resume=resume)
+    if config.matchups is None:
+        config.matchups = (Matchup(),)
+    check_matchups(config.matchups)
+    # Keep inherited fields unset in train_config so a new global setting still applies on resume.
+    # The standalone JSON also works without the checkpoint, so fill every field there.
+    if config.mix is None:
+        config.mix = OpponentMix(**saved.get("mix", {}))
+    if config.eval_opponents is None:
+        config.eval_opponents = tuple(saved.get("eval_opponents", DEFAULT_EVAL_OPPONENTS))
+    effective = tuple(
+        replace(row, mix=row.mix or config.mix, eval_opponents=config.eval_opponents if row.eval_opponents is None else row.eval_opponents)
+        for row in config.matchups
+    )
     net = PolicyValueNet(config.net).to(device)
     if anchor is not None:
         net.load_state_dict(anchor.state_dict())
@@ -103,11 +121,13 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         snapshots = restore_checkpoint(checkpoint, net, optimizer, scaler, config.ppo.learning_rate)
         print(f"resuming {run}/latest.pt at iteration {start} with {len(snapshots)} snapshots")
     run.mkdir(parents=True, exist_ok=True)
+    save_matchups(run, effective)
     (run / "config.json").write_text(json.dumps(asdict(config), indent=2))
 
     collect_config = CollectConfig(
         net=config.net,
         mix=config.mix,
+        matchups=effective,
         games_in_flight=config.games_in_flight,
         seed=config.seed + start,  # a resumed run doesn't replay the same games
         gamma=config.ppo.gamma,
@@ -181,7 +201,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
             last = iteration == config.iterations
             if iteration % config.checkpoint_every == 0 or iteration % config.eval_every == 0 or last:
                 save_checkpoint(run, net, optimizer, scaler, iteration, snapshots, config)
-            if iteration % config.eval_every == 0 or last:
+            if config.eval_games and (iteration % config.eval_every == 0 or last):
                 _evaluate(run, collectors, net, iteration, config, board)
 
 
@@ -215,7 +235,7 @@ def _line(record: dict) -> str:
 def _evaluate(run: Path, collectors: Collectors, net, iteration: int, config: TrainConfig, board: Board) -> None:
     weights = cpu_state(net)
     with open(run / "evaluations.jsonl", "a") as file:
-        for opponent in config.eval_opponents:
-            record = {"iteration": iteration} | evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games)
+        for matchup, opponent in evaluations(config.matchups, config.eval_opponents):
+            record = {"iteration": iteration} | evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games, matchup)
             file.write(json.dumps(record) + "\n")
             board.evaluation(iteration, record)

@@ -64,6 +64,8 @@ The models below are the ones listed in [`data/models.json`](data/models.json):
 
 These opponents need no download and play every deck: `random`, which picks a legal move at random, and `greedy`, the **heuristic**, a player written by hand with a Pokémon TCG player. The first bar for a trained model is to beat `greedy` more than 60 % of the time: `alois-destiny-mirror-v1` beats it 83 % of the time.
 
+To train on several matchups, see the [example training configuration](configs/README.md) for cloning, PPO and evaluation.
+
 ## What's next
 
 ### Objective 1: find a secret deck for the 2007 format

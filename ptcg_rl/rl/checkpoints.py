@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from .matchups import parse_matchups
 from .network import NetConfig, PolicyValueNet, adapt_state, current_vocab
 
 if TYPE_CHECKING:
@@ -51,6 +52,9 @@ def load_anchor(config: TrainConfig, device: torch.device, start: int, *, resume
     if config.init is None or (resume and config.anchor_at(start) <= 0):
         return None
     cloned = torch.load(config.init, map_location="cpu", weights_only=False)
+    source = cloned.get("clone_config", cloned.get("train_config", {}))
+    if config.matchups is None and source.get("matchups"):
+        config.matchups = parse_matchups(source["matchups"])
     anchor = PolicyValueNet.from_checkpoint(cloned)
     if not resume:
         config.net = anchor.config

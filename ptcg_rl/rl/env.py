@@ -22,7 +22,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
 from ptcg_rl.agents import Agent, make_agent
-from ptcg_rl.engine import Game, observe
+from ptcg_rl.engine import Game, load_deck, observe
+from ptcg_rl.engine.decks import MIRROR
 
 from .encode import Encoded, encode
 
@@ -36,6 +37,17 @@ class Learner:
 
 
 Seat = Learner | str  # a learner, or an agent spec for make_agent
+
+
+@dataclass(frozen=True)
+class GameSetup:
+    """Controllers and decks in seat order. Each controller keeps its deck when seats swap."""
+
+    seats: tuple[Seat, Seat]
+    matchup: tuple[str, str] = MIRROR
+
+    def swapped(self) -> GameSetup:
+        return GameSetup(self.seats[::-1], self.matchup[::-1])
 
 
 @dataclass(slots=True)
@@ -87,7 +99,7 @@ class GameBatch:
     def __init__(
         self,
         size: int,
-        seats: Callable[[int], tuple[Seat, Seat]],
+        seats: Callable[[int], tuple[Seat, Seat] | GameSetup],
         *,
         first_seed: int = 0,
         games: int | None = None,
@@ -138,13 +150,17 @@ class GameBatch:
         number = self.started
         self.started += 1
         seed = self.first_seed + number
-        seats = self.seats(number)
+        setup = self.seats(number)
+        if not isinstance(setup, GameSetup):
+            setup = GameSetup(setup)
+        seats = setup.seats
+        decks = load_deck(setup.matchup[0]), load_deck(setup.matchup[1])
         agents = {}
         for seat, controller in enumerate(seats):
             if not isinstance(controller, Learner):
                 agents[seat] = make_agent(controller)
                 agents[seat].start_game(seat, seed)
-        return _Slot(number, Game(seed=seed, keep_log=False), seats, agents)
+        return _Slot(number, Game(decks=decks, seed=seed, keep_log=False), seats, agents)
 
     def _advance(self, index: int) -> None:
         """Let the agents answer until a learner must decide, or the game ends (then start the next one)."""

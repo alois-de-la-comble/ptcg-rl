@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 
+from ptcg_rl.rl.matchups import DEFAULT_EVAL_OPPONENTS, matchups_argument
 from ptcg_rl.rl.network import NetConfig
 from ptcg_rl.rl.ppo import PPOConfig
 from ptcg_rl.rl.train import TrainConfig, train
@@ -27,6 +28,7 @@ def main() -> None:
     parser.add_argument("--run", default=defaults.run_dir, help="directory of the run (metrics, checkpoints)")
     parser.add_argument("--resume", action="store_true", help="load <run>/latest.pt and restore available PPO state (step 1 if iteration is missing)")
     parser.add_argument("--init", help="start at iteration 1 from network weights with fresh Adam, or locate the KL anchor on resume")
+    parser.add_argument("--config", type=matchups_argument, metavar="FILE", help="JSON matchup list (defaults to --resume or --init checkpoint)")
     parser.add_argument("--anchor", type=float, default=defaults.anchor_weight, help="weight of KL(cloned || current) at the start (with --init)")
     parser.add_argument("--anchor-iterations", type=int, default=defaults.anchor_iterations, help="iterations for the anchor to fade to 0")
     parser.add_argument("--iterations", type=int, default=defaults.iterations, help="total target iteration, including completed iterations")
@@ -45,8 +47,8 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=ppo.epochs)
     parser.add_argument("--minibatch", type=int, default=ppo.minibatch)
     parser.add_argument("--entropy", type=float, default=ppo.entropy_weight, help="weight of the entropy bonus")
-    parser.add_argument("--self-play", type=float, default=mix.self_play, help="share of self-play games")
-    parser.add_argument("--snapshot-share", type=float, default=mix.snapshots, help="share of games against past snapshots")
+    parser.add_argument("--self-play", type=float, help=f"share of self-play games (default {mix.self_play})")
+    parser.add_argument("--snapshot-share", type=float, help=f"share of games against past snapshots (default {mix.snapshots})")
     parser.add_argument(
         "--opponent", action="append", metavar="SPEC=SHARE",
         help='an agent opponent and its share of games, repeatable (default: "greedy:plan_depth=0=0.05"); "none" for none',
@@ -54,25 +56,29 @@ def main() -> None:
     parser.add_argument("--checkpoint-every", type=int, default=defaults.checkpoint_every)
     parser.add_argument("--eval-every", type=int, default=defaults.eval_every)
     parser.add_argument("--eval-games", type=int, default=defaults.eval_games)
-    parser.add_argument("--eval-opponent", action="append", help=f"repeatable (default: {', '.join(defaults.eval_opponents)})")
+    parser.add_argument("--eval-opponent", action="append", help=f"repeatable (default: {', '.join(DEFAULT_EVAL_OPPONENTS)})")
     args = parser.parse_args()
 
-    agents = mix.agents
+    if args.self_play is not None:
+        mix.self_play = args.self_play
+    if args.snapshot_share is not None:
+        mix.snapshots = args.snapshot_share
     if args.opponent:
-        agents = {} if args.opponent == ["none"] else {spec: float(share) for spec, share in (item.rsplit("=", 1) for item in args.opponent)}
+        mix.agents = {} if args.opponent == ["none"] else {spec: float(share) for spec, share in (item.rsplit("=", 1) for item in args.opponent)}
     config = TrainConfig(
         run_dir=args.run,
+        matchups=args.config,
         iterations=args.iterations,
         workers=args.workers,
         games_in_flight=args.games_in_flight,
         decisions_per_iteration=args.decisions,
         net=NetConfig(width=args.width, layers=args.layers),
         ppo=PPOConfig(learning_rate=args.learning_rate, epochs=args.epochs, minibatch=args.minibatch, entropy_weight=args.entropy, amp=not args.no_amp),
-        mix=OpponentMix(self_play=args.self_play, snapshots=args.snapshot_share, agents=agents),
+        mix=mix if args.self_play is not None or args.snapshot_share is not None or args.opponent else None,
         checkpoint_every=args.checkpoint_every,
         eval_every=args.eval_every,
         eval_games=args.eval_games,
-        eval_opponents=tuple(args.eval_opponent or defaults.eval_opponents),
+        eval_opponents=tuple(args.eval_opponent) if args.eval_opponent else None,
         device=args.device,
         gpu_inference=args.gpu_inference,
         seed=args.seed,

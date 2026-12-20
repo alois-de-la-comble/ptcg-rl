@@ -32,24 +32,16 @@ from dataclasses import dataclass, field, replace
 
 import torch
 
-from .env import Episode, GameBatch, Learner
+from ptcg_rl.engine.decks import MIRROR
+
+from .env import Episode, GameBatch, GameSetup, Learner
+from .matchups import Matchup, OpponentMix, draw_matchup
 from .network import NetConfig, PolicyValueNet
 from .inference import CURRENT, InferenceServer, groups_by_network, play_remote
 from .policy import act_on_requests
 from .rollout import Rollout, rollout_from_episodes
 
 SEEDS_PER_WORKER = 10**9  # worker w plays seeds from seed + w * SEEDS_PER_WORKER
-
-
-@dataclass
-class OpponentMix:
-    """Shares of the training games by opponent. With no snapshot yet, its share goes to self-play."""
-
-    self_play: float = 0.75
-    snapshots: float = 0.2
-    # Greedy is costly: it thinks for about 0.6 s per game where the network takes milliseconds. At 15 % of
-    # the games, collection is 3.6 times slower than pure self-play; at 5 %, 1.7 times (measured on an M5).
-    agents: dict[str, float] = field(default_factory=lambda: {"greedy:plan_depth=0": 0.05})
 
 
 @dataclass
@@ -64,6 +56,7 @@ class CollectConfig:
     # Set by Collectors when it has an inference device: workers ask the main process instead of
     # running a network themselves.
     remote_inference: bool = False
+    matchups: tuple[Matchup, ...] = field(default_factory=lambda: (Matchup(),))
 
 
 @dataclass
@@ -85,6 +78,7 @@ class EvaluateTask:
     opponent: str  # agent spec
     first_seed: int
     games: int  # per worker
+    matchup: tuple[str, str] = MIRROR  # network's deck, opponent's deck
 
 
 @dataclass
@@ -124,18 +118,20 @@ class _Worker:
     def learner_names(self) -> set[str]:
         return set().union(*(games.learner_names() for games in self.batches))
 
-    def _seats(self, game_number: int) -> tuple:
+    def _seats(self, game_number: int) -> GameSetup:
         """Seats of a new training game: the learner in a random seat, an opponent drawn from the mix."""
-        mix = self.config.mix
+        row = draw_matchup(self.config.matchups, self.rng)
+        mix = row.mix or self.config.mix
         shares = {"self": mix.self_play, "snapshot": mix.snapshots if self.pool else 0.0, **mix.agents}
         if not self.pool:
             shares["self"] += mix.snapshots
         kind = self.rng.choices(list(shares), weights=list(shares.values()))[0]
         learner = Learner(CURRENT)
         if kind == "self":
-            return learner, learner
+            return GameSetup((learner, learner), row.decks)
         opponent = Learner(self.rng.choice(self.pool), record=False) if kind == "snapshot" else kind
-        return (learner, opponent) if self.rng.random() < 0.5 else (opponent, learner)
+        setup = GameSetup((learner, opponent), row.decks)
+        return setup if self.rng.random() < 0.5 else setup.swapped()
 
     def collect(self, task: CollectTask) -> tuple[Rollout | None, list[GameSummary], float]:
         """(training data, a summary per finished game, mean age of the steps in iterations)."""
@@ -188,9 +184,10 @@ class _Worker:
             self.nets[CURRENT].load_state_dict(task.weights)
         first_seed = task.first_seed + self.index * task.games
 
+        setup = GameSetup((Learner(CURRENT), task.opponent), task.matchup)
+
         def seats(number: int):
-            learner = Learner(CURRENT)
-            return (learner, task.opponent) if number % 2 == 0 else (task.opponent, learner)
+            return setup if number % 2 == 0 else setup.swapped()
 
         games = GameBatch(min(task.games, self.config.games_in_flight), seats, first_seed=first_seed, games=task.games)
         results = []
@@ -223,20 +220,24 @@ class _Worker:
         return games.answer(actions, extras)
 
 
-def evaluate_against(collectors: "Collectors", weights: dict, opponent: str, first_seed: int, games: int) -> dict:
+def evaluate_against(
+    collectors: "Collectors", weights: dict, opponent: str, first_seed: int, games: int, matchup: tuple[str, str] = MIRROR
+) -> dict:
     """Win rate of the network (argmax play) over about `games` games against `opponent`, split among workers.
 
     Seeds are fixed, so two networks evaluated with the same arguments face the same deals."""
     began = time.perf_counter()
     per_worker = math.ceil(games / collectors.count)
-    results = [result for chunk in collectors.run(EvaluateTask(weights, opponent, first_seed, per_worker)) for result in chunk]
+    task = EvaluateTask(weights, opponent, first_seed, per_worker, matchup)
+    results = [result for chunk in collectors.run(task) for result in chunk]
     played = len(results)
     wins = sum(result > 0 for _, result in results)
     draws = sum(result not in (1.0, -1.0) for _, result in results)
     rate = wins / played
     margin = 1.96 * math.sqrt(rate * (1 - rate) / played)
-    print(f"  eval vs {opponent}: {rate:.1%} ± {margin:.1%} over {played} games ({time.perf_counter() - began:.0f}s)", flush=True)
-    return {"opponent": opponent, "games": played, "win_rate": round(rate, 4), "margin": round(margin, 4), "draws": draws}
+    label = ":".join(matchup)
+    print(f"  eval {label} vs {opponent}: {rate:.1%} ± {margin:.1%} over {played} games ({time.perf_counter() - began:.0f}s)", flush=True)
+    return {"matchup": label, "opponent": opponent, "games": played, "win_rate": round(rate, 4), "margin": round(margin, 4), "draws": draws}
 
 
 def _summary(episode: Episode) -> GameSummary:

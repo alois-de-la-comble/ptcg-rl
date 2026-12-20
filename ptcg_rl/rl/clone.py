@@ -6,7 +6,7 @@ Cloning greedy first gives PPO a player whose games end on prizes from the first
 
 Two steps, each with its own directory:
 
-1. `record_teacher_games`: the teacher plays itself; every decision is kept with the teacher's answer
+1. `record_teacher_games`: keep the teacher's decisions (both players in teacher self-play)
    and the game's result from the deciding player's side. Shards of games are written as .npz files
    and a stopped recording picks up where it left off.
 2. `clone`: the network learns to give the teacher's answer the highest probability (cross-entropy)
@@ -19,20 +19,22 @@ from __future__ import annotations
 import json
 import math
 import multiprocessing
+import random
 import time
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from ptcg_rl.agents import agent_plays, make_agent
+from ptcg_rl.agents import make_agent
 from ptcg_rl.arena import play_game
 from ptcg_rl.engine import load_deck
 from ptcg_rl.engine.decks import MIRROR
 
 from .board import Board
 from .encode import Batch, collate, encode, upgrade_arrays
+from .matchups import DEFAULT_EVAL_OPPONENTS, Matchup, check_matchups, draw_matchup, evaluations, parse_matchups, save_matchups
 from .network import NetConfig, PolicyValueNet, parameter_count
 from .rollout import Rollout, compact, concat, minibatch
 from .workers import CollectConfig, Collectors, OpponentMix, evaluate_against
@@ -54,24 +56,41 @@ class RecordConfig:
     gamma: float = 0.999  # the value targets are discounted as PPO's are
     draw_reward: float = -0.1
     matchup: tuple[str, str] = MIRROR
+    matchups: tuple[Matchup, ...] | None = None  # replaces the single teacher and matchup
+
+
+def _recorded_matchups(metadata: dict) -> tuple[Matchup, ...]:
+    if "matchups" in metadata:
+        return parse_matchups(metadata["matchups"])
+    # Single-teacher recordings predate the list and sometimes even the matchup field.
+    return (Matchup(":".join(metadata.get("matchup", MIRROR)), teacher=metadata["teacher"]),)
 
 
 def record_teacher_games(config: RecordConfig) -> None:
     """Play config.games teacher games and write them in shards; shards already on disk are kept."""
-    for deck, against in (config.matchup, config.matchup[::-1]):
-        if not agent_plays(config.teacher, deck, against):
-            raise ValueError(f"{config.teacher} cannot play {deck} against {against}")
+    single = config.matchups is None
+    if single:
+        config = replace(config, matchups=(Matchup(":".join(config.matchup), teacher=config.teacher),))
+    check_matchups(config.matchups)
     directory = Path(config.data_dir)
     directory.mkdir(parents=True, exist_ok=True)
     metadata = directory / "record.json"
-    if metadata.exists() and any(directory.glob("shard_*.npz")):
+    if any(not path.name.endswith(".tmp.npz") for path in directory.glob("shard_*.npz")):
+        if not metadata.exists():
+            raise ValueError("Cannot verify existing shards without record.json. Use a separate data directory.")
         previous = json.loads(metadata.read_text())
-        if previous["teacher"] != config.teacher or tuple(previous.get("matchup", MIRROR)) != config.matchup:
-            raise ValueError("Recording uses a different teacher or matchup. Use a separate data directory.")
-    metadata.write_text(json.dumps(asdict(config), indent=2))
+        if _recorded_matchups(previous) != config.matchups or any(
+            previous[key] != getattr(config, key) for key in ("first_seed", "shard_games", "gamma", "draw_reward")
+        ):
+            raise ValueError("Recording uses a different teacher or matchup, or different game settings. Use a separate data directory.")
+    settings = asdict(config)
+    if not single:
+        del settings["teacher"], settings["matchup"]
+    metadata.write_text(json.dumps(settings, indent=2))
+    save_matchups(directory, config.matchups)
     shards = math.ceil(config.games / config.shard_games)
     todo = [shard for shard in range(shards) if not _shard_path(directory, shard).exists()]
-    print(f"{config.teacher}: {config.games} games in {shards} shards, {shards - len(todo)} already recorded", flush=True)
+    print(f"{len(config.matchups)} matchup entries: {config.games} games in {shards} shards, {shards - len(todo)} already recorded", flush=True)
     tasks = [(config, shard) for shard in todo]
     began, done_games, done_decisions = time.perf_counter(), 0, 0
     if config.workers <= 0:
@@ -103,15 +122,27 @@ def _record_shard(task: tuple[RecordConfig, int]) -> tuple[int, int]:
     encoded, actions, targets, game_numbers = [], [], [], []
     first = shard * config.shard_games
     last = min(config.games, first + config.shard_games)
-    decks = (load_deck(config.matchup[0]), load_deck(config.matchup[1]))
+    policies = {}  # load a specialized network only once per seat and shard
+
+    def player_for(spec: str, seat: int):
+        if not spec.startswith("policy:"):
+            return make_agent(spec)
+        if (spec, seat) not in policies:
+            policies[spec, seat] = make_agent(spec)
+        return policies[spec, seat]
+
     for number in range(first, last):
-        trajectories: dict[int, list[tuple]] = {0: [], 1: []}
+        seed = config.first_seed + number
+        row = draw_matchup(config.matchups, random.Random(f"matchup:{seed}"))
+        decks = load_deck(row.decks[0]), load_deck(row.decks[1])
+        trajectories = {0: [], 1: []} if row.teacher == row.opponent else {0: []}
 
         def record(game, decision, observation, choice):
-            trajectories[decision.player].append((encode(observation), choice))
+            if decision.player in trajectories:
+                trajectories[decision.player].append((encode(observation), choice))
 
-        agents = [make_agent(config.teacher), make_agent(config.teacher)]
-        game = play_game(agents, config.first_seed + number, decks=decks, on_decision=record)
+        agents = [player_for(row.teacher, 0), player_for(row.opponent, 1)]
+        game = play_game(agents, seed, decks=decks, on_decision=record)
         for player, steps in trajectories.items():
             result = config.draw_reward if game.winner is None else (1.0 if game.winner == player else -1.0)
             remaining = np.arange(len(steps) - 1, -1, -1)
@@ -170,18 +201,30 @@ class CloneConfig:
     validation_every: int = 20  # one game in 20 is kept aside to measure how well the network generalizes
     workers: int = 8  # for the evaluation games at the end
     eval_games: int = 400
-    eval_opponents: tuple[str, ...] = ("greedy:plan_depth=0",)
+    eval_opponents: tuple[str, ...] = DEFAULT_EVAL_OPPONENTS
     eval_seed: int = 10**15
     device: str = "auto"
     seed: int = 0
+    matchups: tuple[Matchup, ...] | None = None
 
 
 def clone(config: CloneConfig) -> dict:
     """Train a network on the teacher's games; returns the last validation metrics."""
     from .train import pick_device  # train imports workers; imported here to keep the module light
 
+    metadata = Path(config.data_dir) / "record.json"
+    if metadata.exists():
+        recorded = _recorded_matchups(json.loads(metadata.read_text()))
+        if config.matchups is not None and config.matchups != recorded:
+            raise ValueError("Matchups do not match the recorded games in record.json")
+        config.matchups = recorded
+    elif config.matchups is None:
+        config.matchups = (Matchup(),)
+    check_matchups(config.matchups)
+    pairs = evaluations(config.matchups, config.eval_opponents) if config.eval_games else []
     run = Path(config.run_dir)
     run.mkdir(parents=True, exist_ok=True)
+    save_matchups(run, config.matchups)
     (run / "config.json").write_text(json.dumps(asdict(config), indent=2))
     device = pick_device(config.device)
     torch.manual_seed(config.seed)
@@ -243,15 +286,16 @@ def clone(config: CloneConfig) -> dict:
             )
             torch.save(net.checkpoint() | {"clone_config": asdict(config), "metrics": metrics}, run / "latest.pt")
 
-    if config.eval_games and config.eval_opponents:
+    if pairs:
         weights = {name: tensor.detach().cpu() for name, tensor in net.state_dict().items()}
         collect_config = CollectConfig(net=config.net, mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}), games_in_flight=32)
         with Collectors(config.workers, collect_config) as collectors, open(run / "evaluations.jsonl", "a") as file:
-            for opponent in config.eval_opponents:
-                record = evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games)
+            for matchup, opponent in pairs:
+                record = evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games, matchup)
                 file.write(json.dumps(record) + "\n")
                 board.evaluation(config.epochs, record)  # at the last epoch, on the same charts as PPO's
-                metrics[f"win_rate[{opponent}]"] = record["win_rate"]
+                label = opponent if matchup == MIRROR else f"{record['matchup']}/{opponent}"
+                metrics[f"win_rate[{label}]"] = record["win_rate"]
     board.close()
     return metrics
 

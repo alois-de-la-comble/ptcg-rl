@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from ptcg_rl.engine.decks import MIRROR
+
 # Charts by group: the PPO update, the training games, speed. Names not listed go to "other/".
 _GROUPS = {
     "ppo": ("policy_loss", "value_loss", "entropy", "approx_kl", "clip_fraction", "grad_norm", "explained_variance",
@@ -56,6 +58,8 @@ class Board:
         if self.writer is None:
             return
         opponent = record["opponent"]
+        if record["matchup"] != ":".join(MIRROR):
+            opponent = f"{record['matchup']}/{opponent}"
         self.writer.add_scalar(f"eval/win_rate/{opponent}", record["win_rate"], step)
         self.writer.flush()
 

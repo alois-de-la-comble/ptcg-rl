@@ -1,6 +1,7 @@
 """Warm start: record greedy's games, then teach the network to play like greedy (ptcg_rl/rl/clone.py).
 
     uv run python scripts/clone.py record --data runs/greedy-games --games 10000 --workers 8
+    uv run python scripts/clone.py record --config configs/matchups.json --data runs/mixed-games
     uv run python scripts/clone.py fit --data runs/greedy-games --run runs/clone
     uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt
 
@@ -14,6 +15,7 @@ import argparse
 
 from ptcg_rl.engine.decks import matchup_argument
 from ptcg_rl.rl.clone import CloneConfig, RecordConfig, clone, record_teacher_games
+from ptcg_rl.rl.matchups import matchups_argument
 from ptcg_rl.rl.network import NetConfig
 
 
@@ -23,8 +25,9 @@ def main() -> None:
 
     record, defaults = commands.add_parser("record", help="play and save the teacher's games"), RecordConfig()
     record.add_argument("--data", default=defaults.data_dir, help="directory of the shards")
-    record.add_argument("--teacher", default=defaults.teacher, help='agent spec, e.g. "greedy:plan_depth=2" (default depth 1)')
-    record.add_argument("--matchup", type=matchup_argument, default=defaults.matchup, metavar="DECK:AGAINST",
+    record.add_argument("--config", type=matchups_argument, metavar="FILE", help="JSON list of games, see configs/matchups.json")
+    record.add_argument("--teacher", help='agent spec, e.g. "greedy:plan_depth=2" (default depth 1)')
+    record.add_argument("--matchup", type=matchup_argument, metavar="DECK:AGAINST",
                         help="seat 0 and seat 1 decks for recording (default absolutions:absolutions)")
     record.add_argument("--games", type=int, default=defaults.games)
     record.add_argument("--shard-games", type=int, default=defaults.shard_games)
@@ -32,6 +35,7 @@ def main() -> None:
 
     fit, clone_defaults, net = commands.add_parser("fit", help="train the network on the recorded games"), CloneConfig(), NetConfig()
     fit.add_argument("--data", default=clone_defaults.data_dir)
+    fit.add_argument("--config", type=matchups_argument, metavar="FILE", help="check the list against record.json (inferred by default)")
     fit.add_argument("--run", default=clone_defaults.run_dir, help="directory of the cloned network")
     fit.add_argument("--epochs", type=int, default=clone_defaults.epochs)
     fit.add_argument("--minibatch", type=int, default=clone_defaults.minibatch)
@@ -45,14 +49,17 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "record":
+        if args.config and (args.matchup or args.teacher):
+            parser.error("--config replaces --matchup and --teacher")
         record_teacher_games(
-            RecordConfig(data_dir=args.data, teacher=args.teacher, matchup=args.matchup, games=args.games,
-                         shard_games=args.shard_games, workers=args.workers)
+            RecordConfig(data_dir=args.data, teacher=args.teacher or defaults.teacher, matchup=args.matchup or defaults.matchup,
+                         matchups=args.config, games=args.games, shard_games=args.shard_games, workers=args.workers)
         )
     else:
         clone(
             CloneConfig(
                 data_dir=args.data,
+                matchups=args.config,
                 run_dir=args.run,
                 net=NetConfig(width=args.width, layers=args.layers),
                 epochs=args.epochs,
