@@ -67,7 +67,7 @@ These opponents need no download and play every deck: `random`, which picks a le
 
 `--bank` adds a **bank of hard positions** to PPO training. During self-play, the workers look for decisions where the policy disagrees with its own value head. They play each option of those decisions to the end of the game many times, reshuffling the cards the player cannot see. When another option is clearly better than the policy's choice, the position goes into the bank. Training then restarts some games from bank positions and adds a training row for each option it measured, until the policy plays a good move there.
 
-These rows follow PPO's rules. Each one pulls as hard as one self-play row: `--bank-weight` counts in self-play rows, 1 by default. The update also stops its epochs when the policy at the bank's positions moves more than `target_kl`, and `metrics.jsonl` then logs `stopped_by_branch` 1. A first version gave each row the pull of 64 self-play rows and had no such stop, and the policy collapsed.
+These rows follow PPO's rules. Each one pulls as hard as one self-play row: `--bank-weight` counts in self-play rows, 1 by default. The update also stops its epochs when the policy at the bank's positions moves more than `target_kl`, and `metrics.jsonl` then logs `stopped_by_branch` 1. A first version gave each row the pull of 64 self-play rows and had no such stop, and the policy collapsed. [docs/bank.html](docs/bank.html) explains each step, with a diagram.
 
 The 15 **puzzles** of [`data/puzzles`](data/puzzles) are positions the current model gets wrong; they are scored at every evaluation and never go into the bank.
 
@@ -97,11 +97,24 @@ To continue an existing run with the bank, and to compare it with the same run w
    uv run python scripts/train.py --run runs/control-1 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan_depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 2>&1 | tee -a runs/control-1.log
    ```
 
-Each iteration line ends with the bank: its size, the positions added (`+`) and retired as solved (`s`) or too old (`a`), the candidates verified and accepted, and for the rejected ones whether the policy or the value head was right. Each evaluation also scores the puzzles. To compare the two runs' checkpoints on the puzzles:
+Each iteration line ends with the bank: its size, the positions added (`+`) and retired as solved (`s`) or too old (`a`), the candidates verified and accepted, and for the rejected ones whether the policy or the value head was right. Then the bank rows of the update, their clip fraction and their KL, with `stopped` when they stopped the update's epochs. Each evaluation also scores the puzzles. To compare the two runs' checkpoints on the puzzles:
 
 ```bash
 uv run python scripts/puzzles.py --checkpoint runs/bank-1/latest.pt --checkpoint runs/control-1/latest.pt --details
 ```
+
+### Start a bank run again
+
+A bank run that went wrong is not resumed: its `latest.pt` holds the damaged network, and `--resume` would also reload its `bank.jsonl`. Pull the code, then start a new folder from the same checkpoint as the first time, with the same command and the folder's new name:
+
+```bash
+git pull && uv sync
+mkdir -p runs/bank-2
+cp runs/<old-run>/latest.pt runs/bank-2/
+uv run python scripts/train.py --run runs/bank-2 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan_depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 --bank 2>&1 | tee -a runs/bank-2.log
+```
+
+The control doesn't need running again if it went to the end: without `--bank`, the update is the same as before.
 
 ## What's next
 
