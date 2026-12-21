@@ -153,7 +153,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
             f"bank: {len(bank)} positions, capacity {b.capacity}; each worker mines {b.mine} decisions and verifies the top "
             f"{b.verify} per iteration ({b.options} options + the value head's favourite, up to {b.rollouts} full-game rollouts, "
             f"held-out gain > {b.threshold} by {b.z} SE); up to {b.restart:.0%} of new games restart from the bank (all of it from {b.restart_full} positions on); "
-            f"{b.rows} positions per update, weight {b.weight}"
+            f"{b.rows} positions per update, each row weighing {b.weight} self-play rows"
         )
     bank_rng = np.random.default_rng([config.seed, start, 17])
     board = Board(run, first_step=start)
@@ -189,7 +189,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                 anchor_weight=anchor_weight,
                 scaler=scaler,
                 branch=bank_rows,
-                branch_weight=bank.row_weight(len(bank_rows.actions)) if bank_rows is not None else 0.0,
+                branch_weight=bank.config.weight if bank_rows is not None else 0.0,
                 branch_value_weight=0.0,  # the stored Q is the outcome under an older policy
             )
             if bank is not None:

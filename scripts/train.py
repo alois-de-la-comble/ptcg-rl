@@ -67,7 +67,7 @@ def main() -> None:
     group.add_argument("--bank-threshold", type=float, default=bank.threshold, help="held-out gain to accept a position")
     group.add_argument("--bank-restart", type=float, default=bank.restart, help="share of new games that start from a bank position")
     group.add_argument("--bank-rows", type=int, default=bank.rows, help="bank positions drawn per update")
-    group.add_argument("--bank-weight", type=float, default=bank.weight, help="weight of the bank rows' policy loss, at a full share of rows")
+    group.add_argument("--bank-weight", type=float, default=bank.weight, help="pull of a bank row's policy loss, in self-play rows")
     group.add_argument("--bank-restart-full", type=int, default=bank.restart_full, help="bank size from which --bank-restart applies; smaller banks restart fewer games")
     group.add_argument("--bank-solved-streak", type=int, default=bank.solved_streak, help="iterations in a row a position must be solved to retire")
     group.add_argument("--bank-max-age", type=int, default=bank.max_age, help="iterations before a position's Q is too old")

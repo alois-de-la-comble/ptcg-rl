@@ -11,7 +11,7 @@ from ptcg_rl.agents import make_agent  # noqa: E402
 from ptcg_rl.rl.clone import CloneConfig, RecordConfig, clone, load_dataset, record_teacher_games  # noqa: E402
 from ptcg_rl.rl.network import NetConfig, PolicyValueNet  # noqa: E402
 from ptcg_rl.rl.policy import PolicyAgent  # noqa: E402
-from ptcg_rl.rl.ppo import PPOConfig, _anchor_log_probs, update  # noqa: E402
+from ptcg_rl.rl.ppo import PPOConfig, _all_log_probs, update  # noqa: E402
 from ptcg_rl.rl.rollout import minibatch  # noqa: E402
 from ptcg_rl.rl.train import TrainConfig, train  # noqa: E402
 from ptcg_rl.rl.workers import OpponentMix  # noqa: E402
@@ -81,7 +81,7 @@ def test_the_anchor_keeps_the_policy_near_the_clone(games):
     assert drift(5.0) < drift(0.0) / 2
 
     # The anchor's probabilities, computed once for the whole rollout, are those of a direct forward pass.
-    computed_once = _anchor_log_probs(anchor, rollout, PPOConfig(minibatch=64), "cpu", amp=False)
+    computed_once = _all_log_probs(anchor, rollout, PPOConfig(minibatch=64), "cpu", amp=False)
     index = np.arange(10, 90)
     part, _ = minibatch(rollout, index, "cpu")
     with torch.no_grad():

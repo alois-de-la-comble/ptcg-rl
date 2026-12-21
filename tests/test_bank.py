@@ -295,15 +295,6 @@ def test_entry_json_round_trip():
     assert entry.accepted == [1]  # 0.1 is 0.3 below the best: not within puzzles.TOLERANCE
 
 
-def test_row_weight_scales_with_the_rows_there():
-    from ptcg_rl.rl.bank import Bank, BankConfig
-
-    bank = Bank(BankConfig(enabled=True, rows=128, options=3, weight=0.5))
-    assert bank.row_weight(512) == 0.5
-    assert bank.row_weight(1024) == 0.5
-    assert abs(bank.row_weight(8) - 0.5 * 8 / 512) < 1e-12
-
-
 def test_restart_share_grows_with_the_bank():
     from ptcg_rl.rl.bank import Bank
 

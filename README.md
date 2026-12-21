@@ -65,7 +65,11 @@ These opponents need no download and play every deck: `random`, which picks a le
 
 ## Train with a bank of hard positions
 
-`--bank` adds a **bank of hard positions** to PPO training. During self-play, the workers look for decisions where the policy disagrees with its own value head. They play each option of those decisions to the end of the game many times, reshuffling the cards the player cannot see. When another option is clearly better than the policy's choice, the position goes into the bank. Training then restarts some games from bank positions and adds a training row for each option it measured, until the policy plays a good move there. The 15 **puzzles** of [`data/puzzles`](data/puzzles) are positions the current model gets wrong; they are scored at every evaluation and never go into the bank.
+`--bank` adds a **bank of hard positions** to PPO training. During self-play, the workers look for decisions where the policy disagrees with its own value head. They play each option of those decisions to the end of the game many times, reshuffling the cards the player cannot see. When another option is clearly better than the policy's choice, the position goes into the bank. Training then restarts some games from bank positions and adds a training row for each option it measured, until the policy plays a good move there.
+
+These rows follow PPO's rules. Each one pulls as hard as one self-play row: `--bank-weight` counts in self-play rows, 1 by default. The update also stops its epochs when the policy at the bank's positions moves more than `target_kl`, and `metrics.jsonl` then logs `stopped_by_branch` 1. A first version gave each row the pull of 64 self-play rows and had no such stop, and the policy collapsed.
+
+The 15 **puzzles** of [`data/puzzles`](data/puzzles) are positions the current model gets wrong; they are scored at every evaluation and never go into the bank.
 
 To continue an existing run with the bank, and to compare it with the same run without it:
 

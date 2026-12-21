@@ -73,7 +73,7 @@ class BankConfig:
     restart: float = 0.1  # share of the workers' new games that start from a bank position, with a full bank
     restart_full: int = 200  # bank size from which `restart` applies; below, the share shrinks with the bank
     rows: int = 128  # entries drawn per update, each giving one row per measured option
-    weight: float = 0.5  # of the bank rows' policy loss when the update has its full share of rows (see row_weight)
+    weight: float = 1.0  # pull of a bank row's policy loss, in self-play rows (ppo.update, branch_weight)
     # Priority and retirement.
     staleness: float = 0.02  # bonus to the priority of an entry not drawn for 100 iterations or more
     max_age: int = 200  # iterations
@@ -423,12 +423,6 @@ class Bank:
         number of games per position about the same however small the bank is."""
         return self.config.restart * min(1.0, len(self) / self.config.restart_full)
 
-    def row_weight(self, rows: int) -> float:
-        """The weight of the bank rows' policy loss for an update that has `rows` of them. The loss is a mean
-        over the rows, so a fixed weight would give each of 7 rows the pull that 512 rows share; scaling by the
-        rows actually there keeps each row's pull the same however small the bank is."""
-        full = self.config.rows * (self.config.options + 1)
-        return self.config.weight * min(1.0, rows / full)
 
     def rows(self, entries: Sequence[Entry], iteration: int) -> Rollout | None:
         """One training row per measured option of each entry: the option, its log-probability under the

@@ -71,18 +71,28 @@ def update(
     `scaler` (from `make_scaler`) carries the fp16 loss scale from one update to the next.
 
     With `branch` (extra rows at chosen states, one per measured option: bank.Bank.rows), each minibatch
-    also takes a share of them, so each row is seen once per epoch, and the loss pays `branch_weight` times their
-    clipped policy loss and `branch_value_weight` times their value loss. Their advantages are scaled
-    by their standard deviation over the whole update, not centred: they already sum to 0 under the
-    policy at each state. Their log-probabilities are taken again from `net` before the first step, so
-    their ratios start at 1 whichever network computed them. Without branch rows, the update is the plain PPO one, step for step."""
+    also takes a share of them, so each row is seen once per epoch. A row pays `branch_weight` times what a
+    self-play row of the minibatch pays: its clipped loss is summed and divided by the minibatch's self-play
+    rows, like theirs (a mean over the few branch rows gave each one the pull of 64 self-play rows, and the
+    policy collapsed). `branch_value_weight` weighs their value loss, a mean. Their advantages are scaled by
+    their standard deviation over the whole update, not centred: they already sum to 0 under the policy at
+    each state. Their ratios compare with `net` before the first step, whatever `branch.log_probs` says:
+    their options were not sampled, each has its own measured outcome, so the ratio has no sampling to
+    correct and only keeps each update a small step. (With the measuring policy as the reference, a good
+    option the policy gave 0.0004 could never pass 0.0005.) The early stop also watches them: the epochs
+    stop when the exact KL from the policy at the start of the update, averaged over the branch rows,
+    passes `target_kl`.
+    Without branch rows, the update is the plain PPO one, step for step."""
     amp = amp_enabled(config, device)
     scaler = scaler if scaler is not None else make_scaler(config, device)
     # The anchor is frozen: its probabilities are computed once for the whole rollout, not once per epoch.
-    anchor_log_probs = _anchor_log_probs(anchor, rollout, config, device, amp) if anchor is not None else None
+    anchor_log_probs = _all_log_probs(anchor, rollout, config, device, amp) if anchor is not None else None
+    branch_start = None  # the branch rows' log-probabilities over all their options when the update starts
     if branch is not None and len(branch) > 0 and (branch_weight > 0 or branch_value_weight > 0):
         branch = _scaled_branch(branch)
-        branch.log_probs = _log_probs(net, branch, config, device, amp)
+        branch_start = _all_log_probs(net, branch, config, device, amp)
+        chosen = branch_start.gather(1, torch.from_numpy(branch.actions).to(device).unsqueeze(1)).squeeze(1)
+        branch.log_probs = chosen.cpu().numpy().astype(np.float32)  # ratios start at 1
     else:
         branch = None
     branch_rng = np.random.default_rng([seed, 1])  # its own generator: the main minibatches don't change
@@ -90,13 +100,13 @@ def update(
     rng = np.random.default_rng(seed)
     totals: dict[str, float] = {}
     counts: dict[str, int] = {}
-    stopped_early = False
+    stopped_early = stopped_by_branch = False
     for _ in range(config.epochs):
         # Minibatches of equal sizes: a leftover of a few steps would normalize its advantages with a
         # meaningless standard deviation (NaN for a single step).
         chunks = np.array_split(rng.permutation(len(rollout)), max(1, round(len(rollout) / config.minibatch)))
         branch_chunks = np.array_split(branch_rng.permutation(len(branch)), len(chunks)) if branch is not None else [None] * len(chunks)
-        epoch_kl = []
+        epoch_kl, epoch_branch_kl = [], []
         for chunk, branch_chunk in zip(chunks, branch_chunks):
             index = np.sort(chunk)  # sorted: faster gathers
             inputs, data = minibatch(rollout, index, device)
@@ -104,34 +114,43 @@ def update(
                 data["anchor_log_probs"] = anchor_log_probs[torch.from_numpy(index).to(device), : inputs["option_mask"].shape[1]]
             branch_batch = None
             if branch_chunk is not None and len(branch_chunk) > 0:
-                branch_batch = (*minibatch(branch, np.sort(branch_chunk), device), branch_weight, branch_value_weight)
+                branch_index = np.sort(branch_chunk)
+                branch_inputs, branch_data = minibatch(branch, branch_index, device)
+                branch_data["start_log_probs"] = branch_start[torch.from_numpy(branch_index).to(device), : branch_inputs["option_mask"].shape[1]]
+                branch_batch = (branch_inputs, branch_data, branch_weight, branch_value_weight)
             metrics = _step(net, optimizer, scaler, inputs, data, config, anchor_weight, amp, branch_batch)
             epoch_kl.append(metrics["approx_kl"])
+            if "branch_kl" in metrics:
+                epoch_branch_kl.append(metrics["branch_kl"])
             for name, value in metrics.items():
                 totals[name] = totals.get(name, 0.0) + value
                 counts[name] = counts.get(name, 0) + 1
-        if config.target_kl is not None and np.mean(epoch_kl) > config.target_kl:
-            stopped_early = True
-            break
+        if config.target_kl is not None:
+            stopped_by_branch = bool(epoch_branch_kl) and np.mean(epoch_branch_kl) > config.target_kl
+            if np.mean(epoch_kl) > config.target_kl or stopped_by_branch:
+                stopped_early = True
+                break
     steps = counts.get("approx_kl", 0)
     result = {name: value / counts[name] for name, value in totals.items()}
     result["explained_variance"] = _explained_variance(rollout.values, rollout.targets)
     result["gradient_steps"] = steps
     result["stopped_early"] = float(stopped_early)
+    if branch is not None:
+        result["stopped_by_branch"] = float(stopped_by_branch)
     net.eval()
     return result
 
 
 @torch.no_grad()
-def _anchor_log_probs(anchor: PolicyValueNet, rollout: Rollout, config: PPOConfig, device, amp: bool) -> torch.Tensor:
-    """(N, options) log-probabilities of the anchor on every step of the rollout, on `device`."""
-    anchor.eval()
+def _all_log_probs(network: PolicyValueNet, rollout: Rollout, config: PPOConfig, device, amp: bool) -> torch.Tensor:
+    """(N, options) log-probabilities of `network` over every option of every step of the rollout, on `device`."""
+    network.eval()
     result = torch.zeros(len(rollout), rollout.batch.option_mask.shape[1], device=device)
     for start in range(0, len(rollout), config.minibatch):
         index = np.arange(start, min(start + config.minibatch, len(rollout)))
         inputs, _ = minibatch(rollout, index, device)
         with torch.autocast(torch.device(device).type, dtype=torch.float16, enabled=amp):
-            logits = anchor(inputs).logits
+            logits = network(inputs).logits
         result[start : start + len(index), : logits.shape[1]] = torch.log_softmax(logits.float(), dim=-1)
     return result
 
@@ -142,21 +161,6 @@ def _scaled_branch(branch: Rollout) -> Rollout:
     if len(branch) < 2 or scale < 1e-6:
         return replace(branch)
     return replace(branch, advantages=(branch.advantages / scale).astype(np.float32))
-
-
-@torch.no_grad()
-def _log_probs(net: PolicyValueNet, rollout: Rollout, config: PPOConfig, device, amp: bool) -> np.ndarray:
-    """(N,) log-probabilities of the rollout's actions under `net`, as the update's minibatches see them."""
-    net.eval()
-    result = np.zeros(len(rollout), dtype=np.float32)
-    for start in range(0, len(rollout), config.minibatch):
-        index = np.arange(start, min(start + config.minibatch, len(rollout)))
-        inputs, data = minibatch(rollout, index, device)
-        with torch.autocast(torch.device(device).type, dtype=torch.float16, enabled=amp):
-            logits = net(inputs).logits
-        chosen = torch.log_softmax(logits.float(), dim=-1).gather(1, data["actions"].unsqueeze(1)).squeeze(1)
-        result[start : start + len(index)] = chosen.cpu().numpy()
-    return result
 
 
 def _step(
@@ -200,13 +204,18 @@ def _step(
         # reach 1000 within one update; with a negative advantage, r·A would then take over the
         # minibatch's gradient. Bounded at DUAL_CLIP·A, such a row stops pushing.
         surrogate = torch.where(branch_advantages < 0, torch.max(surrogate, DUAL_CLIP * branch_advantages), surrogate)
-        branch_policy_loss = -surrogate.mean()
+        # Summed and divided by the self-play rows, as their own mean is: each branch row pulls `weight`
+        # times as hard as one self-play row.
+        branch_policy_loss = -surrogate.sum() / len(advantages)
         branch_value_loss = (branch_output.value.float() - branch_data["targets"]).pow(2).mean()
         loss = loss + weight * branch_policy_loss + value_weight * branch_value_loss
         with torch.no_grad():
-            extra["branch_policy_loss"] = branch_policy_loss.item()
+            extra["branch_policy_loss"] = -surrogate.mean().item()  # per row, to compare with policy_loss
             extra["branch_value_loss"] = branch_value_loss.item()
-            extra["branch_kl"] = ((branch_ratio - 1) - branch_log_ratio).mean().item()
+            # Exact KL(start of the update || now) over all the options: the rows' options aren't sampled
+            # by the policy, so the sampled estimator of approx_kl would be wrong here.
+            start_log_probs, branch_legal = branch_data["start_log_probs"], branch_inputs["option_mask"]
+            extra["branch_kl"] = (start_log_probs.exp() * (start_log_probs - branch_log_probs).masked_fill(~branch_legal, 0.0)).sum(-1).mean().item()
             extra["branch_clip_fraction"] = ((branch_ratio - 1).abs() > config.clip).float().mean().item()
 
     optimizer.zero_grad(set_to_none=True)
