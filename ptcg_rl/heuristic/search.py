@@ -42,16 +42,29 @@ class DiscardSearch:
         side = discarded.side(position.current)
         forward.remove_from_hand(side, name)
         side.discard.append(name)
-        return max(((score(outcome), outcome) for _, outcome in self.hands(discarded, self.limit)), key=lambda item: item[0])
+        return self._best_search(discarded, score)
+
+    def _best_search(self, position: Position, score: registry.Score) -> tuple[float, Position]:
+        return max(((score(outcome), outcome) for _, outcome in self.hands(position, self.limit)), key=lambda item: item[0])
 
     def trainer(self, position, side, evaluate):
-        if not self.enabled(position):
+        if not side.known_hand:
+            # Only a simulated turn draw or an unseen prize may remain after the Supporter.
+            # Pay the cost without inventing a card identity or a discard-pile bonus.
+            if side.hand_count < 1:
+                raise ValueError("A discard search requires another card in hand")
+            side.hand_count -= 1
+            if self.enabled(position):
+                _, best = self._best_search(position, evaluate)
+                return [(1.0, [best])]
+        elif self.enabled(position):
+            choices = (self.best_after_discard(position, name, evaluate) for name in dict.fromkeys(side.known_hand))
+            _, best = max(choices, key=lambda item: item[0])
+            return [(1.0, [best])]
+        else:
             forward.discard_worst(position, side, evaluate)
-            candidates = [name for name in side.deck_pool if self.matches(name)]
-            return [(1.0, [forward.search_best(position, side.index, candidates, self.limit, evaluate)])]
-        choices = (self.best_after_discard(position, name, evaluate) for name in dict.fromkeys(side.known_hand))
-        best = max(choices, key=lambda item: item[0])
-        return [(1.0, [best[1]])]
+        candidates = [name for name in side.deck_pool if self.matches(name)]
+        return [(1.0, [forward.search_best(position, side.index, candidates, self.limit, evaluate)])]
 
     def scores(self, position: Position, decision: dict, picked: list[str], score: registry.Score) -> list[float]:
         options = decision["options"]

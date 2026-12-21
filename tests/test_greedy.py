@@ -1,5 +1,6 @@
 """The greedy heuristic agent: plays the option with the best Φ after it."""
 
+import pytest
 from helpers import active, bench, hand, heuristic_position, new_game, prizes, start
 
 from ptcg_rl.agents import GreedyAgent, RandomAgent
@@ -500,6 +501,40 @@ def test_discard_search_uses_combinations_even_when_no_single_pick_improves_phi(
     while game.pending.kind in ("discard", "search"):
         game.step(agent.choose(observe(game, 0)))
     assert value(heuristic_position(game)) == 1
+
+
+@pytest.mark.parametrize("mode", ["after_search", "before_search"])
+@pytest.mark.parametrize("source", ["turn_draw", "prize"])
+def test_mentor_can_discard_the_only_unknown_card(mode, source):
+    from ptcg_rl.heuristic import forward, planner
+
+    game = new_game()
+    active(game, 0, "Absol ex")
+    hand(game, 0, "Holon Mentor")
+    agent = GreedyAgent(settings={"mentor_discard": mode})
+    if source == "turn_draw":
+        # Flygon vs Absolutions, seed 816: planning turn 13 with only Mentor before drawing.
+        active(game, 1, "Absol ex")
+        hand(game, 1, "Lightning Energy")
+        position = heuristic_position(start(game, turn=12, current=1), settings=agent.settings)
+        forward.end_turn(position)
+        assert position.current == 0 and position.turn == 13
+    else:
+        active(game, 1, "Eevee", damage=40)
+        bench(game, 1, "Absol ex")
+        hand(game, 0, "Jolteon ★")
+        before = heuristic_position(start(game), settings=agent.settings)
+        without_power, position = forward.play_basic(before, "Jolteon ★")
+        assert not planner.planned_actions(without_power, agent.evaluate, agent.ending_value)
+
+    assert position.me.known_hand == ["Holon Mentor"] and position.me.unknown_hand_count == 1
+    # Prefer the largest legal search independently of the profile's hand scores.
+    [[after]] = planner.planned_actions(position, lambda p: len(p.me.known_hand), agent.ending_value)
+    assert after.me.supporter_zone == ["Holon Mentor"]
+    assert after.me.unknown_hand_count == 0
+    assert after.me.discard == position.me.discard  # no guessed identity for the discarded prize
+    assert after.me.hand_count == position.me.deck_count - after.me.deck_count == 3
+    assert position.me.hand_count == 2
 
 
 def test_mentor_enumerates_legal_counts_and_excludes_known_prizes():
