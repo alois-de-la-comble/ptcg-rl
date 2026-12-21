@@ -14,7 +14,7 @@ import json
 from contextlib import closing
 import math
 import time
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -206,18 +206,16 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
 
 
 def _game_stats(summaries) -> dict:
-    """Win rate of the learner per opponent in this iteration's training games, game length, deck outs."""
+    """Win rate per opponent, game length, draws and games reaching the turn limit."""
     by_opponent = defaultdict(list)
     for summary in summaries:
         if summary.learner_result is not None:
             by_opponent[summary.opponent].append(summary.learner_result)
-    reasons = Counter(summary.end_reason for summary in summaries)
     total = max(1, len(summaries))
     stats = {f"win_rate[{opponent}]": round(sum(r > 0 for r in results) / len(results), 3) for opponent, results in by_opponent.items()}
     stats["turns"] = round(sum(summary.turns for summary in summaries) / total, 1)
-    stats["deck_out_share"] = round(reasons.get("deck out", 0) / total, 3)
     stats["draw_share"] = round(sum(summary.learner_result not in (1.0, -1.0) and summary.learner_result is not None for summary in summaries) / total, 3)
-    stats["turn_limit_share"] = round(reasons.get("turn limit", 0) / total, 3)
+    stats["turn_limit_share"] = round(sum(summary.end_reason == "turn limit" for summary in summaries) / total, 3)
     return stats
 
 
@@ -227,7 +225,7 @@ def _line(record: dict) -> str:
         f"it {record['iteration']:>5}  {record['decisions']:>6} dec  {record['games']:>4} games  "
         f"collect {record['collect_seconds']:>5.1f}s  update {record['update_seconds']:>5.1f}s  "
         f"ent {record['entropy']:.3f}  kl {record['approx_kl']:.4f}  clip {record['clip_fraction']:.2f}  "
-        f"ev {record['explained_variance']:.2f}  lag {record['policy_lag']:.1f}  turns {record['turns']:.0f}  deckout {record['deck_out_share']:.0%}  {wins}"
+        f"ev {record['explained_variance']:.2f}  lag {record['policy_lag']:.1f}  turns {record['turns']:.0f}  {wins}"
         + (f"  anchor {record['anchor_weight']:.2f} kl {record['anchor_kl']:.3f}" if "anchor_kl" in record else "")
     )
 

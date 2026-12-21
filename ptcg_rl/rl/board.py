@@ -17,7 +17,7 @@ from ptcg_rl.engine.decks import MIRROR
 _GROUPS = {
     "ppo": ("policy_loss", "value_loss", "entropy", "approx_kl", "clip_fraction", "grad_norm", "explained_variance",
             "stopped_early", "gradient_steps", "skipped_steps", "anchor_kl", "anchor_weight", "learning_rate"),
-    "games": ("turns", "deck_out_share", "draw_share", "turn_limit_share", "policy_lag", "games", "decisions"),
+    "games": ("turns", "draw_share", "turn_limit_share", "policy_lag", "games", "decisions"),
     "speed": ("collect_seconds", "update_seconds", "decisions_per_second"),
 }
 _GROUP_OF = {name: group for group, names in _GROUPS.items() for name in names}

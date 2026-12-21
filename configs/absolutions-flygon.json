@@ -1,0 +1,6 @@
+[
+  {"matchup": "absolutions:absolutions", "teacher": "greedy:plan_depth=1", "weight": 1},
+  {"matchup": "absolutions:flygon_ex", "teacher": "greedy:plan_depth=1", "weight": 1},
+  {"matchup": "flygon_ex:absolutions", "teacher": "greedy:plan_depth=1", "weight": 1},
+  {"matchup": "flygon_ex:flygon_ex", "teacher": "greedy:plan_depth=1", "weight": 1}
+]

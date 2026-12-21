@@ -1,7 +1,9 @@
 """The games requested at recording time reach the learner, evaluation and PPO resume."""
 
 import json
+import random
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,7 +13,7 @@ torch = pytest.importorskip("torch")
 from ptcg_rl.agents import RandomAgent  # noqa: E402
 from ptcg_rl.rl import clone as recording, hub  # noqa: E402
 from ptcg_rl.rl.clone import CloneConfig, RecordConfig, clone, load_dataset, record_teacher_games  # noqa: E402
-from ptcg_rl.rl.matchups import Matchup, OpponentMix, evaluations, load_matchups, parse_matchups  # noqa: E402
+from ptcg_rl.rl.matchups import Matchup, OpponentMix, draw_matchup, evaluations, load_matchups, parse_matchups  # noqa: E402
 from ptcg_rl.rl.network import NetConfig, PolicyValueNet  # noqa: E402
 from ptcg_rl.rl.ppo import PPOConfig  # noqa: E402
 from ptcg_rl.rl.train import TrainConfig, train  # noqa: E402
@@ -20,6 +22,19 @@ from ptcg_rl.rl.workers import CollectConfig, Collectors  # noqa: E402
 SMALL = NetConfig(width=32, layers=1, heads=2)
 CROSS = "flygon_ex:absolutions"
 MIRROR = "flygon_ex:flygon_ex"
+
+
+def test_absolutions_flygon_preset_covers_all_four_pairs_in_the_smoke_run():
+    rows = load_matchups(Path(__file__).parents[1] / "configs/absolutions-flygon.json")
+    decks = ("absolutions", "flygon_ex")
+    expected = {(a, b) for a in decks for b in decks}
+    assert {row.decks for row in rows} == expected
+    assert all(row.teacher == row.opponent == "greedy:plan_depth=1" and row.weight == 1 for row in rows)
+    first = RecordConfig().first_seed
+    # Game zero is held out. The remaining teacher games must cover both cross-deck directions.
+    trained = {draw_matchup(rows, random.Random(f"matchup:{first + i}")).decks for i in range(1, 12)}
+    assert trained == expected
+    assert {pair for pair, _ in evaluations(rows, CloneConfig().eval_opponents)} == expected
 
 
 @pytest.mark.parametrize("rows", [
@@ -144,6 +159,7 @@ def test_clone_train_and_resume_carry_the_list_without_the_original_json(tmp_pat
     assert load_matchups(run / "matchups.json") == effective
     train(replace(config, iterations=2), resume=True)
     assert load_matchups(run / "matchups.json") == effective
+    assert all("deck_out_share" not in json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines())
     for directory, key in [(fitted, "clone_config"), (run, "train_config")]:
         checkpoint = torch.load(directory / "latest.pt", map_location="cpu", weights_only=False)
         assert parse_matchups(checkpoint[key]["matchups"]) == rows

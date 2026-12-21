@@ -1,5 +1,49 @@
 # Training on several matchups
 
+## One network for Absolutions and Flygon ex
+
+Run this from the repository root to record greedy games, fit a single policy and value network, then initialize PPO from that clone.
+
+```bash
+uv run python scripts/train_matchups.py --config configs/absolutions-flygon.json --run runs/absolutions-flygon
+```
+
+For a CPU pipeline check, add `--smoke` and use a separate directory such as `--run runs/af-smoke`. This preset uses 12 games so that the default seeds cover all four ordered matchups after game zero is held out. It uses three recording workers, one game per shard, width 32, one layer, one clone epoch, one PPO iteration (16 games in flight, 2,048 target decisions, one epoch, minibatches of 256) and two evaluation games per matchup per stage. These small budgets check the pipeline only.
+
+### Sampling and budgets
+
+[absolutions-flygon.json](absolutions-flygon.json) assigns equal weights to the two mirrors and both directions of the cross-deck matchup. Each row has a 25% chance per new game in both stages. This is an untuned baseline. The table shows the deterministic recording draw for the default 10,000 games starting at seed `2 × 10¹⁵`. PPO samples independently.
+
+| First deck | Second deck | Recorded games | Held out | Fit |
+| --- | --- | ---: | ---: | ---: |
+| Absolutions | Absolutions | 2,467 | 130 | 2,337 |
+| Absolutions | Flygon ex | 2,411 | 107 | 2,304 |
+| Flygon ex | Absolutions | 2,516 | 128 | 2,388 |
+| Flygon ex | Flygon ex | 2,606 | 135 | 2,471 |
+
+Both seats use `greedy:plan_depth=1`, the current greedy default. All decisions from both players in a game share the same train/validation split. Long games contribute more labels. Depth 2 remains a [separate teacher experiment](../docs/rl-memo.md#planning-depth-for-the-teacher).
+
+The full run uses the repository defaults. Device selection is automatic (CUDA when available, otherwise CPU). For explicit device selection, use the separate stages below with `--device` on fit and PPO.
+
+- **Recording and fit** use 8 workers for recording and evaluation, shards of 100 games, 8 clone epochs, width 128, 3 layers, minibatches of 1,024 and a cosine learning rate starting at 0.001.
+- **PPO** starts from `clone/latest.pt` and inherits its matchup list. The KL anchor starts at 0.5 and fades to zero over 200 iterations. The budget is 1,000 iterations targeting 65,536 decisions each. Opponents are 75% self-play, 20% past snapshots and 5% `greedy:plan_depth=0`. Until the first snapshot, self-play receives 95%. Both seats train in self-play.
+- **Evaluation** plays 400 games against `greedy:plan_depth=0` for each ordered pair after cloning and every 50 PPO iterations. Compare each row separately in `clone/evaluations.jsonl` and `ppo/evaluations.jsonl`. Check the resolved opponent mix in `ppo/matchups.json`.
+
+### Restarting
+
+Repeat the original command to reuse completed recording shards with unchanged settings and teacher code. The launcher stops if a clone or PPO checkpoint already exists. Clone checkpoints are saved after each epoch. Check the last epoch in `clone/clone.jsonl` before using one. A partial fit can be restarted with `scripts/clone.py fit` using the existing games and a fresh output directory.
+
+```bash
+# Start PPO once the clone is complete, if PPO has no checkpoint yet.
+uv run python scripts/train.py --init runs/absolutions-flygon/clone/latest.pt --run runs/absolutions-flygon/ppo
+# Continue an existing PPO checkpoint to a total of 1,000 iterations.
+uv run python scripts/train.py --resume --run runs/absolutions-flygon/ppo --iterations 1000
+```
+
+Keep the clone at its original path for the anchor. Use a fresh run directory if you change the teacher or switch between the smoke test and full training.
+
+## Custom matchups and separate stages
+
 Edit [matchups.json](matchups.json) and pass it once. Run these commands from the repository root.
 
 ```bash

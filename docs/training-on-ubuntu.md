@@ -124,7 +124,7 @@ uv run python scripts/train.py --run runs/smoke --init runs/clone/latest.pt --wo
 Each iteration prints a line like this:
 
 ```
-it     2   66012 dec   690 games  collect   5.1s  update   4.2s  ent 0.752  kl 0.0140  clip 0.14  ev 0.66  lag 0.8  turns 19  deckout 0%  ...
+it     2   66012 dec   690 games  collect   5.1s  update   4.2s  ent 0.752  kl 0.0140  clip 0.14  ev 0.66  lag 0.8  turns 19  ...
 ```
 
 - `collect` + `update` is the time per iteration. 1,000 iterations take 1,000 times that.
@@ -170,7 +170,7 @@ The charts come in groups:
 |---|---|
 | `eval` | Win rate against each evaluation opponent, every 50 iterations: the curve that counts |
 | `ppo` | The update: `approx_kl`, `clip_fraction`, `explained_variance`, `entropy`, the losses, and `anchor_kl` and `anchor_weight` while the anchor is on, `skipped_steps` (see Troubleshooting), `learning_rate` (constant: `--learning-rate`, also after a resume) |
-| `games` | Training games: win rate per opponent, turns, deck-out and draw shares, policy lag |
+| `games` | Training games: win rate per opponent, turns, draw share, turn limit share, policy lag |
 | `speed` | Seconds to collect and to update, decisions per second |
 | `clone` | The cloning run: loss and agreement per epoch, on training and held-out games, and the `learning_rate` at the start of each epoch (it decays to 0 along a cosine) |
 
@@ -184,7 +184,6 @@ Type a pattern in "Filter tags" to see a few charts together, for example `eval|
 | `clip` | 0.1 to 0.3 | near 1 |
 | `ev` (value explained variance) | 0.5 to 0.8, rising | falling toward 0 |
 | `ent` (entropy) | slowly falling | collapsing toward 0 early |
-| `deckout` | 0 to 2 % | rising: the deck-out shortcut is back |
 | `lag` | below 1 | above 2: lower `--games-in-flight` |
 
 **The evaluations**, the number that counts:
