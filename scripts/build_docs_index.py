@@ -57,6 +57,13 @@ DOCS = [
         "icon": "🔬",
     },
     {
+        "file": "bank.html",
+        "title": "The bank of hard positions",
+        "summary": "How training finds the decisions the network gets wrong, checks them by playing them out, and practises them without breaking the rest: each step of an iteration, the redeal, and the rules learned from a collapse.",
+        "kind": "learn",
+        "icon": "🎯",
+    },
+    {
         "file": "training-on-ubuntu.md",
         "kind": "do",
         "icon": "🖥️",

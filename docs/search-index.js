@@ -43,6 +43,16 @@ window.DOCS_INDEX = {
    "language": "en"
   },
   {
+   "file": "bank.html",
+   "title": "The bank of hard positions",
+   "summary": "How training finds the decisions the network gets wrong, checks them by playing them out, and practises them without breaking the rest: each step of an iteration, the redeal, and the rules learned from a collapse.",
+   "kind": "learn",
+   "icon": "🎯",
+   "url": "bank.html",
+   "minutes": 17,
+   "language": "en"
+  },
+  {
    "file": "training-on-ubuntu.md",
    "title": "Training on Ubuntu",
    "summary": "From a fresh Ubuntu machine with an NVIDIA GPU to a trained network: record greedy's games, clone greedy, run PPO, watch it train, play against it.",
@@ -177,6 +187,10 @@ window.DOCS_INDEX = {
     [
      "Advanced RL concepts",
      "advanced-rl.html"
+    ],
+    [
+     "Practise the hard positions",
+     "bank.html#pipeline"
     ],
     [
      "What was measured",
@@ -557,6 +571,105 @@ window.DOCS_INDEX = {
    "subheadings": [],
    "url": "advanced-rl.html#evaluation",
    "text": "When both seats use the same checkpoint, decisive games give that checkpoint one win and one loss across the two seats. Those games are useful training data. To measure progress, evaluate against a fixed opponent panel, including the heuristic and earlier snapshots. Keep the matchup scores as well as the average. A can beat B, B beat C, and C beat A, so a single win rate against the latest checkpoint can miss a regression. Question Comparison Did the model improve? Run both checkpoints against the same opponents on the same deals, with seats swapped. Compute uncertainty at the deal level so paired games stay together. Does it transfer? Hold out deals used for the final estimate. If the goal is stronger play on other decks, test held-out deck matchups as well. Did the training change help? Compare runs with and without the change at a matched budget. Repeat training seeds to measure run-to-run variation and report both game decisions and wall-clock time when speed matters."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "The bank of hard positions",
+   "subheadings": [],
+   "url": "bank.html",
+   "text": "How training finds the decisions the network gets wrong, checks that it really gets them wrong, and practises them until it gets them right, without breaking everything else."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "Why a bank",
+   "subheadings": [],
+   "url": "bank.html#why",
+   "text": "Self-play PPO learns from the decisions it happens to meet. Most decisions in a game are routine: attach an Energy, attack. A few decide the game, and each of them comes up rarely: count the prizes left before choosing what to Knock Out, keep the opponent's Bench small so that Cursed Eyes has no target. If the network gets one of these wrong, PPO only sees it once in a while, among 65,536 other decisions of the iteration, and the lesson is slow to come. The bank keeps those rare decisions and brings them back. During training, it looks for decisions the network probably gets wrong, plays them out many times to make sure, stores the confirmed ones, and trains on them at every iteration until the network plays them well. Then it lets them go. The idea is called prioritized level replay in the literature: replay what is hard, more often than chance would. The danger is the opposite of the goal. A few hundred positions trained on at every update can pull the shared network away from everything else it knows. Section 09 tells how a first version did exactly that, and the rules that now prevent it."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "The words, on one position",
+   "subheadings": [],
+   "url": "bank.html#words",
+   "text": "Take a real position from the Absolutions mirror, turn 12. The network has used Cursed Eyes and must choose where the damage counters go: on the opponent's Rayquaza ex δ, Jirachi ex or Eevee. A position is a game frozen at a decision; here it is stored as the game's seed and the answers given so far, so it can be replayed exactly. The choices offered are its options : here Rayquaza ex δ, Jirachi ex and Eevee. The network has two heads. The policy π gives a probability to each option: what it would play. The value V gives one number for the position: the result it expects, from −1 (sure loss) to +1 (sure win). The PPO tutorial introduces both. To know what an option is really worth, play it, then let the network play both sides to the end of the game; do it many times. Each game played from the position is a rollout . Before each one, the cards the player can't see are shuffled again, since the player doesn't know them either: a redeal ( section 06 says exactly what moves). The mean result of the rollouts after an option is its Q , the option's value. Option π (the network) Q (128 rollouts) Jirachi ex 1.00 −0.94 Rayquaza ex δ 0.00 −0.95 Eevee 0.00 +0.08 The network is sure of Jirachi ex and loses 97 games in 100 after it. Knocking Out Eevee takes a prize and leaves 2 to take, a single ex Knock Out: after it, the game is even. Its value head knew: V of the position is −0.09, close to Eevee's Q, far from Jirachi's. The two heads disagree, and here the value is right. The gain of a position is what the best option wins over the policy's choice: Q of the best option minus the Q the policy gets on average, Σ π(a)·Q(a). Here 0.08 − (−0.94) = 1.02 , half the width of the scale from a loss to a win. A position whose gain is large and certain is a hard position , and the bank is where they are kept."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "One iteration, step by step",
+   "subheadings": [],
+   "url": "bank.html#pipeline",
+   "text": "A training iteration has two parts. The workers , one process per CPU core, play self-play games with the current network. The main process then runs the update : a few passes of gradient descent over those games, on the GPU if there is one. The bank adds work to both. One iteration. Steps 3 and 7 are where the costs and the risks are: verification takes the workers' time, the update can hurt the network. Step What is done Numbers (defaults) Code 1 Play Ordinary self-play. A share of the new games starts from a bank position instead of the beginning, with the hidden cards redealt. They are ordinary training games afterwards. 10 % × min(1, bank size / 200) workers.py , _restart 2 Mine Draw decisions at random from the worker's last 64 self-play games, score each by lookahead regret ( section 04 ), keep the highest. 64 drawn, 1 kept, per worker and iteration bank.py , mine 3 Verify Play the candidate's options out to the end of the game, 16 rollouts at a time, until the gain is clearly above or below the threshold ( section 05 ). top 3 of π + V's favourite; up to 64 rollouts each; threshold 0.15 bank.py , verify 4 Add The accepted positions enter the bank, with their Q and the probabilities π gave when they were measured. capacity 2,000 Bank.add 5 Refresh The current network gives π at every position again. Positions it now plays well enough, or measured too long ago, leave ( section 07 ). solved: ≥ 0.8 on good options, 10 iterations in a row; old: 200 iterations Bank.refresh 6 Draw Draw positions, the higher the regret the likelier: some become training rows for this update, others go to the workers as restart points. 128 for rows, 64 for restarts Bank.sample , Bank.rows 7 Update PPO over the games, plus one row per measured option of each drawn position, under the same rules as the games' rows ( section 08 ). a bank row weighs 1 self-play row ppo.py , update Steps 2 and 3 run on each worker right after its games, with the network those games were played with. Steps 4 to 7 run in the main process, in that order, before the next iteration's games start."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "Mine: find candidates cheaply",
+   "subheadings": [],
+   "url": "bank.html#mine",
+   "text": "Playing every decision out 64 times would cost far too much: a few seconds of a worker per decision, and an iteration has 65,536 decisions. Mining is a cheap filter that finds the decisions worth that cost. For each of the 64 decisions drawn, and each of its options: redeal once, play the option, and ask the value head what the position after it is worth (or take the result, if the option ended the game). This one-step look ahead gives each option a score L(a). The policy's own choice is worth Σ π(a)·L(a) by that measure, and the best option max L(a). The difference is the lookahead regret : lookahead regret = max a L(a) − Σ a π(a) · L(a) 0 when the policy already plays the option the value head prefers; large when the two heads disagree. A large regret means the two heads disagree. It doesn't say which one is right: one redeal is noisy, and the value head can be wrong. That is what verification is for. On a Mac run, among 742 candidates that verification rejected, the best option was the policy's favourite in 63 % and the value head's in 18 %; in the others, another of the policy's top options. Without verification, the bank would mostly teach the network the value head's mistakes. Games that started from a bank position are never mined (they can't be replayed from their seed), and neither are the games of the 15 puzzles , so that the puzzles stay a test the bank never trained on."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "Verify: play it out until the answer is clear",
+   "subheadings": [
+    "Same luck for every option",
+    "Don't believe the best of several",
+    "Stop as soon as the answer is clear"
+   ],
+   "url": "bank.html#verify",
+   "text": "The candidate's options to measure are the policy's 3 favourites, plus the value head's favourite from the lookahead if it isn't among them. Each one is played, then the game goes on to its end with the network on both sides; each rollout starts with a redeal. The rollouts come 16 at a time. Rollout number j uses the same random numbers for every option: the same redeal, the same draws and coin flips, as far as the games stay alike. These are common random numbers . Luck then affects every option nearly the same way, and the difference between two options in rollout j is mostly the effect of the choice. That difference is far less noisy than the results themselves, so fewer rollouts are needed. After 16 rollouts, the option with the best mean is partly the one that got lucky. Picking the best and measuring it on the same rollouts overstates its gain: the winner's curse . So the decision uses the held-out gain : choose the best option on the even rollouts, and measure its gain on the odd ones, which played no part in the choice. held-out gain = mean over odd rollouts j of [ Q j (best on even rollouts) − Σ a π(a) · Q j (a) ] with its standard error (SE), the uncertainty of that mean Accept when the held-out gain is above 0.15 by more than 2 SE, from 32 rollouts on. Reject when the gain on all the rollouts, which can only flatter the position, is below 0.15 by more than 2 SE. Reject after 64 rollouts per option if neither happened. Accepted positions are rare: on an M5 Mac, about 50 per half hour of training. Verification is the bank's main cost."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "What a redeal changes",
+   "subheadings": [],
+   "url": "bank.html#redeal",
+   "text": "A rollout must start from what the player knows, not from the true hidden cards: otherwise it would measure an option with information the player doesn't have. A redeal keeps everything the player to move can see, and shuffles the rest. The cards that can move are fixed: they are the decklists minus every card the player can locate. Both decklists are taken as known, as in a mirror. Which cards are hidden doesn't change; where they are does, and so does which of them are in the opponent's hand. Zone After a redeal Own hand, Bench, Active, discard pile Unchanged: the player sees them. Own deck and prizes, prizes unknown One pool, dealt again: a card can go from the deck to the prizes and back. Each zone keeps its size. Own deck and prizes, prizes known (the deck was searched since the prizes were set) Two pools: the deck's order is shuffled, the prizes' order too, but no card moves between them. Opponent's deck, prizes and the hand cards they never showed One pool, dealt again. The opponent's hand keeps its size, its shown cards and their places, but its other cards can change. Everything both players see Unchanged. Every arrangement is equally likely. The redeal reads nothing into the opponent's play: if they didn't play a Supporter for three turns, it doesn't make a Supporter in their hand less likely. It assumes a perfect memory: every card seen in a known place stays there. After the deal, the game's random generator is reseeded, so the coming draws differ too. Restarts redeal the same way, for the player to move at the bank position. The code is redeal in ptcg_rl/rl/branch.py ."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "The life of a position in the bank",
+   "subheadings": [],
+   "url": "bank.html#life",
+   "text": "A position enters with what verification measured: the Q of each option, the probabilities π gave when it was mined, and the iteration. Its Q are never measured again. At each refresh (step 5), the current network gives π at the position again, and the bank computes two numbers from it: Regret : the best Q minus the Q the current policy gets on average, Σ π̃(a)·Q(a), where π̃ is π over the measured options, rescaled to sum to 1. In the example, 1.02 at entry. Mass on good options : the probability π puts on the options whose Q is within 0.15 of the best. In the example, the probability of Eevee. A position leaves the bank in one of three ways: Solved : its mass on good options has been at least 0.8 at 10 refreshes in a row. 10, and not 1, because a policy can pass 0.8 for one iteration by memorizing a single update's rows; the streak asks for a lesson that holds. Old : its Q was measured 200 iterations ago. The rest of the game is played better by then, and the Q no longer tells what each option leads to. Evicted : the bank is above its capacity of 2,000, and its priority is among the lowest. The priority of a position is its regret, plus a small bonus (up to 0.02) when it hasn't been drawn for a while, so that no position is forgotten. Step 6 draws positions with probabilities proportional to it: what the network gets most wrong comes back most often."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "How training uses the bank",
+   "subheadings": [
+    "Restarts: more games where it matters",
+    "Rows: the measured answer itself",
+    "PPO's rules hold for bank rows too"
+   ],
+   "url": "bank.html#use",
+   "text": "A share of each iteration's new games starts from a bank position, redealt for the player to move. From there it is an ordinary self-play game, and its decisions are ordinary training data: the network practises the hard position, and also what follows it. The share is 10 % when the bank holds 200 positions or more, and proportionally less below: with only 5 positions, 10 % of the games would replay the same 5 positions over and over, and the network would learn them by heart. Each of the 128 drawn positions gives one training row per measured option: the position, the option, and its advantage , how much better the option is than what the policy plays on average: A(a) = Q(a) − Σ b π̃(b) · Q(b) π̃: the current π over the measured options, rescaled to sum to 1 Option Q A, at entry The row pushes… Jirachi ex −0.94 0.00 nothing: it is what the policy plays Rayquaza ex δ −0.95 −0.02 its probability down, a little Eevee +0.08 +1.02 its probability up As π moves towards Eevee, the average Σ π̃·Q rises towards Eevee's Q, Eevee's advantage shrinks to 0, and Jirachi's becomes negative: the rows push less as the lesson is learned. The advantages are divided by their standard deviation over the update's bank rows, as PPO does for its own rows. The value head is never trained on bank rows: the Q are the outcome of an older network's play. A bank row goes through the same loss as a self-play row ( the PPO tutorial, section 06 ), with three rules that keep a few hundred rows from taking over the update: Same weight. A bank row weighs as much as one self-play row of the minibatch. With 512 bank rows against 65,536 decisions, the bank is under 1 % of the update. --bank-weight multiplies it. Small steps. The ratio of a row is the probability the network now gives its option, divided by the probability at the start of the update. Once the ratio leaves [0.8, 1.2] in the direction the advantage pushes, the row stops pushing: the clip . A row with a negative advantage also stops once its ratio passes 3 (the dual clip ): bank rows include options the policy gives 0.0001, whose ratio can grow a thousandfold. The KL brake. The update makes 4 passes over its data. After each pass, it measures how far the policy moved since the update began, as a KL divergence : a number that is 0 when no probability changed and grows with the change (0.05 is about a move played 90 % of the time that drops to 78 %). If the policy moved more than 0.05 on the self-play decisions, or on the bank's positions , the remaining passes are skipped. This is the early stop . Why the ratio starts over at each update. For self-play rows, the reference of the ratio is the policy that played: the moves were drawn from it, and the ratio corrects for that. Bank options are not drawn: each one has its own Q. The ratio only keeps each update a small step, so its reference is the network at the start of the update. With the policy that measured the Q as the reference instead, Eevee, nearly 0 then, could never rise above 1.2 times that."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "The first version collapsed",
+   "subheadings": [],
+   "url": "bank.html#collapse",
+   "text": "The first version had the clip, but neither the same weight nor the KL brake. A run resumed from a strong checkpoint with the bank on fell under 50 % against greedy, and under 5 % against alois-destiny-mirror-v1 . The weight. The bank rows paid 0.5 times their own mean loss: each of the 32 bank rows of a minibatch weighed as much as 64 self-play rows. With a full bank, about 128 positions made a third of the policy's gradient, at every update. No brake. The early stop watched only the self-play decisions. On a small Mac run, the policy at the bank's positions moved by 1 to 3 in KL per update (once 14,833) while the self-play KL stayed at 0.013, 60 % of the bank rows were outside the clip, and nothing stopped it. A loop. Pulled hard by a few positions, the shared network played worse elsewhere. Playing worse, it disagreed with itself more often, so more positions were accepted, so more rows pulled. The bank grew slowly for 2,000 iterations while the results fell, then both went fast. The Mac runs had not shown it: verification there is slow, the bank never held more than 7 positions, and the rows' total weight stayed small. The branch_kl of those runs was the warning."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "What to watch",
+   "subheadings": [],
+   "url": "bank.html#watch",
+   "text": "Each line of the training log ends with the bank: its size, the positions added ( + ) and retired as solved ( s ) or old ( a ), the candidates verified and accepted, among the rejected how many the policy ( pi ) or the value head ( v ) had right, and, at each update, the bank rows with their clip fraction and KL. metrics.jsonl has the same numbers, and these: Metric Healthy Worrying branch_kl : how far the policy moved at the bank's positions in one update near approx_kl , under 0.05 far above approx_kl stopped_by_branch : 1 when the bank stopped the update's passes 0 nearly always often 1: the bank slows the self-play learning; lower --bank-weight branch_clip_fraction : share of bank rows outside the clip like clip_fraction , about 0.1 above 0.5 bank_size , bank_retired_solved positions retire as solved, the size levels off the size grows while the evaluations fall: the loop of section 09 bank_mass : mean mass on good options rises stays flat for hundreds of iterations The result that counts is outside the bank. Every evaluation plays greedy and earlier models, and also scores the 15 puzzles of data/puzzles/absolutions.json : positions alois-destiny-mirror-v1 gets wrong, each option's Q measured with 128 rollouts, never mined and never in the bank. A puzzle is solved when the policy's favourite is within 0.15 of the best Q. To compare checkpoints: uv run python scripts/puzzles.py --checkpoint runs/bank-1/latest.pt --checkpoint runs/control-1/latest.pt --details A bank run is only worth its cost if it beats the same run without the bank, started from the same checkpoint: the README's section Train with a bank of hard positions gives both commands. No such comparison has been run to the end yet."
+  },
+  {
+   "doc": "bank.html",
+   "heading": "Settings",
+   "subheadings": [],
+   "url": "bank.html#settings",
+   "text": "All in BankConfig ( ptcg_rl/rl/bank.py ); the bank is off unless --bank is given. Flag Default Meaning --bank-mine 64 decisions scored by lookahead regret, per worker and iteration --bank-verify 1 candidates played out, per worker and iteration --bank-options 3 the policy's favourites measured, plus the value head's --bank-rollouts 64 rollouts per option at most --bank-threshold 0.15 held-out gain needed, by 2 SE, to accept --bank-capacity 2,000 positions kept at most --bank-rows 128 positions drawn for rows at each update --bank-weight 1 weight of a bank row, in self-play rows --bank-restart 0.1 share of new games restarted from the bank, with a full bank --bank-restart-full 200 bank size from which that share applies --bank-solved-streak 10 refreshes in a row with mass ≥ 0.8 to retire as solved --bank-max-age 200 iterations before a position's Q is too old"
+  },
+  {
+   "doc": "bank.html",
+   "heading": "Glossary",
+   "subheadings": [],
+   "url": "bank.html#glossary",
+   "text": "advantage How much better an option is than what the policy plays on average: A(a) = Q(a) − Σ π̃(b)·Q(b). clip PPO's rule: a row stops pushing once its ratio leaves [0.8, 1.2] in the direction it pushes. common random numbers The same redeal and random draws for rollout j of every option, so that their difference shows the choice and not the luck. dual clip A row with a negative advantage also stops pushing once its ratio passes 3. early stop Skipping an update's remaining passes when the policy moved more than 0.05 in KL, on the games or on the bank. gain The best option's Q minus the policy's average Q at a position. hard position A position whose gain is large and was confirmed by verification. held-out gain The gain of the option chosen on the even rollouts, measured on the odd ones: free of the winner's curse. iteration One round of self-play games followed by one update. KL divergence How different two policies are on the same positions; 0 when identical. lookahead regret The best option's one-step value minus the policy's average one-step value: a cheap sign that the policy and the value head disagree. option One of the choices offered at a decision. policy π The network's head that gives each option a probability. position A game frozen at a decision, stored as its seed and the answers given so far. priority A bank position's regret plus a small bonus when unused; positions are drawn in proportion to it. puzzles 15 hard positions kept out of the bank, scored at every evaluation. Q An option's value: the mean result of the rollouts that start with it. ratio The probability the network now gives a row's option, divided by the probability at the start of the update. redeal Shuffling the cards the player to move can't locate, keeping everything they see (section 06). rollout One game played from a position to its end by the network on both sides. update The gradient descent passes that train the network on an iteration's data. value V The network's head that gives a position the result it expects, from −1 to +1."
   },
   {
    "doc": "training-on-ubuntu.md",

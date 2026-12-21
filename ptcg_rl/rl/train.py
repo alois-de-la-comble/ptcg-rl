@@ -296,7 +296,11 @@ def _line(record: dict) -> str:
             f"ver {record['bank_verified']} acc {record['bank_accepted']} (rej: pi {record['bank_rejected_policy_right']} "
             f"v {record['bank_rejected_value_right']}) regret {record['bank_regret']:.3f} restart {record['bank_restart_share']:.0%} "
             f"verify {record['bank_verify_seconds']:.1f}s main {record['bank_main_seconds']:.1f}s"
-            + (f" rows {record['bank_rows']} clip {record['branch_clip_fraction']:.2f}" if "branch_clip_fraction" in record else "")
+            + (
+                f" rows {record['bank_rows']} clip {record['branch_clip_fraction']:.2f} kl {record['branch_kl']:.3f}"
+                + (" stopped" if record.get("stopped_by_branch") else "")
+                if "branch_clip_fraction" in record else ""
+            )
             if "bank_size" in record else ""
         )
     )
