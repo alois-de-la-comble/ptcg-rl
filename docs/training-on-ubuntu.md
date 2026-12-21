@@ -10,7 +10,7 @@ The training has three stages, all run from this repository:
 2. **Clone** greedy: train the network to choose greedy's option at each decision (minutes).
 3. **PPO**: let the network improve by playing, starting from the clone (hours to days).
 
-For several matchups, use [one experiment file](../configs/README.md) with `scripts/train_matchups.py` or pass it unchanged to each step with `--config`. The [Absolutions and Flygon example](../configs/absolutions-flygon.json) includes the training budgets and learning rate schedules. Set `train.scheduler.kind` to `"plateau"` to reduce the PPO learning rate when evaluation win rates stop improving.
+For several matchups, use [one experiment file](../configs/README.md) with `scripts/train_end_to_end.py` or pass it unchanged to each step with `--config`. The [Absolutions and Flygon example](../configs/absolutions-flygon.json) uses `cosine` for cloning and `plateau` for PPO. The latter reduces the learning rate when the mean evaluation win rate stops improving.
 
 Why the first two stages exist, and what PPO does, is explained in [ppo.html](ppo.html) (section 9, "The head start, in practice"). In short: a network that starts from random play never learns to take prizes. Measured numbers are in [rl-memo.md](rl-memo.md), sections 8 and 9.
 
@@ -120,7 +120,7 @@ It prints one line per epoch, then plays 400 evaluation games against `greedy:pl
 Three iterations, to see real timings before committing hours:
 
 ```bash
-uv run python scripts/train.py --run runs/smoke --init runs/clone/latest.pt --workers 8 --iterations 3 --eval-every 3 --eval-games 64
+uv run python scripts/train_ppo.py --run runs/smoke --init runs/clone/latest.pt --workers 8 --iterations 3 --eval-every 3 --eval-games 64
 ```
 
 Each iteration prints a line like this:
@@ -140,7 +140,7 @@ Delete the smoke run afterwards with `rm -r runs/smoke`.
 In tmux:
 
 ```bash
-uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt --workers 8 --iterations 1000 2>&1 | tee -a runs/warm.log
+uv run python scripts/train_ppo.py --run runs/warm --init runs/clone/latest.pt --workers 8 --iterations 1000 2>&1 | tee -a runs/warm.log
 ```
 
 - **What happens.** Each iteration plays about 65,000 decisions (about 600 games) and then updates the network once. Opponents: 75 % itself, 20 % its past copies, 5 % `greedy:plan_depth=0`. It saves a checkpoint every 20 iterations, and every 50 it plays 400 evaluation games against `greedy:plan_depth=0`.

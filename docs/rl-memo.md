@@ -165,7 +165,7 @@ Noted on 05/12/2026, to do only once an agent plays well. None is started.
 
 ## 8. The PPO trainer and how long training should take
 
-**What it is.** `scripts/train.py` runs the loop of [ppo.html](ppo.html), section 8:
+**What it is.** `scripts/train_ppo.py` runs the loop of [ppo.html](ppo.html), section 8:
 - `rollout.py` computes GAE per player trajectory and stores the steps padded, in int16 and float16.
 - `ppo.py` runs the update: clipped loss over the legal options, value loss, entropy bonus, and an early stop when the KL from the playing policy passes 0.05.
 - `workers.py` collects in worker processes and draws an opponent per game from an `OpponentMix` (self-play, a past snapshot, or an agent spec). It also plays evaluation games.
@@ -207,7 +207,7 @@ Two speed-ups are not implemented yet. Collecting the next batch while the GPU u
 **What it is** (`ptcg_rl/rl/clone.py`, `scripts/clone.py`):
 - `record`: the teacher plays itself, and every decision is kept with the teacher's answer and that player's result, discounted by γ per later decision as PPO's targets are. Shards of 100 games go to `runs/<data>/shard_XXXXX.npz`. A stopped recording keeps its shards and continues. Teacher seeds start at 2 × 10¹⁵, away from training and evaluation seeds.
 - `fit`: cross-entropy on the teacher's answer, plus the value loss, with Adam and a cosine learning rate. One game in 20 is held out to measure agreement on games the network never saw. It ends with evaluation games against `greedy:plan_depth=0`.
-- `scripts/train.py --init runs/clone/latest.pt`: PPO starts from the clone (its network sizes replace `--width` and `--layers`) and adds `anchor_weight × KL(clone ‖ current)` to the loss. The weight starts at 0.5 (`--anchor`) and falls linearly to 0 over 200 iterations (`--anchor-iterations`). After that the anchor's forward pass is skipped. `--resume` finds the anchor in the checkpoint.
+- `scripts/train_ppo.py --init runs/clone/latest.pt`: PPO starts from the clone (its network sizes replace `--width` and `--layers`) and adds `anchor_weight × KL(clone ‖ current)` to the loss. The weight starts at 0.5 (`--anchor`) and falls linearly to 0 over 200 iterations (`--anchor-iterations`). After that the anchor's forward pass is skipped. `--resume` finds the anchor in the checkpoint.
 
 ### Planning depth for the teacher
 

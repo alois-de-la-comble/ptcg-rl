@@ -1,8 +1,8 @@
-"""Record teacher games or fit the network. Both commands accept the same JSON as train.py and train_matchups.py.
+"""Record teacher games or fit the network. Both commands accept the same JSON as train_ppo.py and train_end_to_end.py.
 
     uv run python scripts/clone.py record --config configs/absolutions-flygon.json
     uv run python scripts/clone.py fit --config configs/absolutions-flygon.json
-    uv run python scripts/train.py --config configs/absolutions-flygon.json
+    uv run python scripts/train_ppo.py --config configs/absolutions-flygon.json
 
 With a legacy matchup list, pass --data and --run as before. Use --print-config to inspect the settings.
 """

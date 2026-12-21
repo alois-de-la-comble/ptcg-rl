@@ -78,7 +78,7 @@ def _common(parser, *, pipeline=False):
 
 def parse_cli(command: str, description: str, argv=None) -> tuple[Experiment, str | None]:
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
-    pipeline = command == "train_matchups"
+    pipeline = command == "train_end_to_end"
     if command == "clone":
         subcommands = parser.add_subparsers(dest="action", required=True)
         for action, stage in (("record", "record"), ("fit", "clone")):

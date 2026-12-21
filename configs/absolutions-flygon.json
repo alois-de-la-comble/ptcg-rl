@@ -57,7 +57,7 @@
       "amp": true
     },
     "scheduler": {
-      "kind": "constant",
+      "kind": "plateau",
       "factor": 0.1,
       "patience": 10,
       "threshold": 0.0001,

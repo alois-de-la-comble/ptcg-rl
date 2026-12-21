@@ -12,20 +12,20 @@ torch = pytest.importorskip("torch")
 from ptcg_rl.rl.cli import parse_cli  # noqa: E402
 from ptcg_rl.rl.experiment import read_recipe, resolve  # noqa: E402
 from ptcg_rl.rl.schedule import LearningRate, ScheduleConfig  # noqa: E402
-from ptcg_rl.rl.train import train  # noqa: E402
 
 PRESET = Path(__file__).parents[1] / "configs/absolutions-flygon.json"
 CONFIG = ["--config", str(PRESET)]
 
 
 def test_same_recipe_and_derived_paths_for_all_four_commands():
-    pipeline, _ = parse_cli("train_matchups", "", CONFIG)
-    for command, args in [("clone", ["record"]), ("clone", ["fit"]), ("train", [])]:
+    pipeline, _ = parse_cli("train_end_to_end", "", CONFIG)
+    for command, args in [("clone", ["record"]), ("clone", ["fit"]), ("train_ppo", [])]:
         stage, _ = parse_cli(command, "", args + CONFIG)
         assert stage == pipeline
     assert pipeline.clone.data_dir == pipeline.record.data_dir == f"{pipeline.run}/games"
     assert pipeline.train.init == f"{pipeline.clone.run_dir}/latest.pt"
-    assert pipeline.train.scheduler.kind == "constant" and pipeline.clone.scheduler.kind == "cosine"
+    assert pipeline.clone.scheduler.kind == "cosine"
+    assert pipeline.train.scheduler == ScheduleConfig("plateau")
     assert pipeline.train.ppo.learning_rate == 3e-4
 
 
@@ -33,11 +33,11 @@ def test_explicit_stage_flags_win_over_smoke_and_file_and_round_trip(tmp_path, c
     args = CONFIG + [
         "--run", str(tmp_path / "run"), "--smoke", "--print-config", "--record-games", "5",
         "--clone-epochs", "3", "--train-epochs", "2", "--train-learning-rate", "0.001",
-        "--train-lr-scheduler", "plateau", "--train-lr-patience", "1", "--train-opponent", "random=0.05",
+        "--train-lr-scheduler", "cosine", "--train-min-lr", "0.0001", "--train-opponent", "random=0.05",
         "--train-eval-opponent", "random", "--train-no-amp", "--train-reproducible",
     ]
     with pytest.raises(SystemExit) as done:
-        parse_cli("train_matchups", "", args)
+        parse_cli("train_end_to_end", "", args)
     assert done.value.code == 0 and not (tmp_path / "run").exists()
     raw = json.loads(capsys.readouterr().out)
     exp = resolve(raw, {}, pipeline=True)
@@ -45,7 +45,7 @@ def test_explicit_stage_flags_win_over_smoke_and_file_and_round_trip(tmp_path, c
     assert exp.clone.epochs == 3 and exp.train.ppo.epochs == 2
     assert exp.clone.net.width == exp.train.net.width == 32
     assert exp.train.ppo.learning_rate == 0.001 and not exp.train.ppo.amp and exp.train.reproducible
-    assert exp.train.scheduler == ScheduleConfig("plateau", patience=1)
+    assert exp.train.scheduler == ScheduleConfig("cosine", min_lr=0.0001)
     assert exp.train.mix.agents == {"random": 0.05} and exp.train.eval_opponents == ("random",)
     moved = resolve(raw, {"run": "runs/new"}, pipeline=True)
     assert moved.record.data_dir == moved.clone.data_dir == "runs/new/games"
@@ -55,7 +55,8 @@ def test_explicit_stage_flags_win_over_smoke_and_file_and_round_trip(tmp_path, c
 def test_legacy_lists_and_standalone_flags_still_work(tmp_path):
     path = tmp_path / "list.json"
     path.write_text('[{"matchup": "absolutions:absolutions", "teacher": "random"}]')
-    exp, _ = parse_cli("train", "", ["--config", str(path), "--run", "runs/old", "--no-amp", "--opponent", "none"])
+    exp, _ = parse_cli("train_ppo", "", ["--config", str(path), "--run", "runs/old", "--no-amp", "--opponent", "none"])
+    assert exp.train.scheduler.kind == "constant"
     assert exp.train.run_dir == "runs/old" and exp.train.init is None
     assert exp.train.matchups[0].teacher == "random" and exp.train.mix.agents == {} and not exp.train.ppo.amp
     exp, _ = parse_cli("clone", "", ["record", "--matchup", "flygon_ex:absolutions", "--teacher", "random"])
@@ -122,15 +123,15 @@ def test_pipeline_saves_recipe_and_plateau_survives_cli_resume(tmp_path, monkeyp
                   "eval_every": 1, "eval_games": 1, "eval_opponents": ["random"],
                   "mix": {"self_play": 1, "snapshots": 0, "agents": {}}},
     }))
-    monkeypatch.setattr(sys, "argv", ["train_matchups.py", "--config", str(source)])
-    runpy.run_path(str(PRESET.parents[1] / "scripts/train_matchups.py"), run_name="__main__")
+    monkeypatch.setattr(sys, "argv", ["train_end_to_end.py", "--config", str(source)])
+    runpy.run_path(str(PRESET.parents[1] / "scripts/train_end_to_end.py"), run_name="__main__")
     restored = resolve(read_recipe(run / "config.json"), {}, pipeline=True)
     assert restored == resolve(read_recipe(source), {}, pipeline=True)
     assert json.loads((run / "clone/clone.jsonl").read_text().splitlines()[-1])["next_learning_rate"] == 0.0005
     with pytest.raises(SystemExit, match="Checkpoint already exists"):
-        runpy.run_path(str(PRESET.parents[1] / "scripts/train_matchups.py"), run_name="__main__")
-    exp, _ = parse_cli("train", "", ["--resume", "--run", str(run / "ppo"), "--iterations", "3"])
-    train(exp.train, resume=exp.resume)
+        runpy.run_path(str(PRESET.parents[1] / "scripts/train_end_to_end.py"), run_name="__main__")
+    monkeypatch.setattr(sys, "argv", ["train_ppo.py", "--resume", "--run", str(run / "ppo"), "--iterations", "3"])
+    runpy.run_path(str(PRESET.parents[1] / "scripts/train_ppo.py"), run_name="__main__")
     records = [json.loads(line) for line in (run / "ppo/metrics.jsonl").read_text().splitlines()]
     assert [r["learning_rate"] for r in records] == [0.0008, 0.0008, 0.0004]
     checkpoint = torch.load(run / "ppo/latest.pt", map_location="cpu", weights_only=False)

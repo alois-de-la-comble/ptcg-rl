@@ -3,7 +3,7 @@
 Use **the same [absolutions-flygon.json](absolutions-flygon.json) file** with all three scripts. From the repository root, run the entire experiment with one command.
 
 ```bash
-uv run python scripts/train_matchups.py --config configs/absolutions-flygon.json
+uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json
 ```
 
 Or run the identical stages separately. The file supplies all paths, network sizes, budgets, opponent mixes and learning rates.
@@ -11,7 +11,7 @@ Or run the identical stages separately. The file supplies all paths, network siz
 ```bash
 uv run python scripts/clone.py record --config configs/absolutions-flygon.json
 uv run python scripts/clone.py fit    --config configs/absolutions-flygon.json
-uv run python scripts/train.py        --config configs/absolutions-flygon.json
+uv run python scripts/train_ppo.py    --config configs/absolutions-flygon.json
 ```
 
 | JSON setting | Used by | Derived path under `run` |
@@ -19,7 +19,7 @@ uv run python scripts/train.py        --config configs/absolutions-flygon.json
 | `matchups` | All stages | Same ordered decks, teachers, sampling weights and opponent overrides |
 | `record` | `clone.py record` | `record.data_dir` defaults to `games/` |
 | `clone` | `clone.py fit` | `clone.data_dir` follows recording, `clone.run_dir` defaults to `clone/` |
-| `train` | `train.py` | `train.run_dir` defaults to `ppo/`, `train.init` to `clone/latest.pt` |
+| `train` | `train_ppo.py` | `train.run_dir` defaults to `ppo/`, `train.init` to `clone/latest.pt` |
 
 The launcher saves the complete resolved file at `<run>/config.json`. Pass this file to any command to reproduce the settings. The files inside `games/`, `clone/` and `ppo/` describe individual stages. Keep the clone checkpoint available for the PPO anchor. Set `train.init` to an external checkpoint to start PPO from another model, or to JSON `null` to train from scratch. Both cases skip recording and fitting in the launcher. For a fresh network, configure `train.net`. When starting from a checkpoint, the checkpoint determines the network dimensions.
 
@@ -30,22 +30,22 @@ Append `--print-config` to any command to see the resolved JSON without creating
 The launcher prefixes the standalone flags with `--record-`, `--clone-` and `--train-`. Its unprefixed `--run` moves the entire experiment, including derived paths. On a standalone command `--run` still names that stage's output directory. Use `--help` for the CLI flags and their JSON fields.
 
 ```bash
-uv run python scripts/train_matchups.py --config configs/absolutions-flygon.json \
+uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json \
   --run runs/af-test --record-workers 4 --clone-epochs 3 --train-epochs 2 \
-  --train-device cuda --train-lr-scheduler plateau --print-config
+  --train-device cuda --train-lr-scheduler constant --print-config
 ```
 
 For a CPU pipeline check, use a separate directory.
 
 ```bash
-uv run python scripts/train_matchups.py --config configs/absolutions-flygon.json --smoke --run runs/af-smoke
+uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json --smoke --run runs/af-smoke
 ```
 
 The smoke preset uses 12 games so that the default seeds cover all four ordered matchups after game zero is held out. It uses three recording workers, one game per shard, width 32, one layer, one clone epoch, one PPO iteration (16 games in flight, 2,048 target decisions, one epoch, minibatches of 256) and two evaluation games per matchup per stage. These budgets check the pipeline only.
 
 ## Learning rates
 
-Set `clone.learning_rate` and `train.ppo.learning_rate` independently. Choose `constant`, `cosine` or `plateau` in each stage's `scheduler.kind`. The shipped preset keeps cosine for cloning and constant for PPO. To enable automatic reductions in PPO, change `train.scheduler.kind` to `"plateau"` or use `--train-lr-scheduler plateau` on the launcher (`--lr-scheduler plateau` on a standalone stage).
+Set `clone.learning_rate` and `train.ppo.learning_rate` independently. Choose `constant`, `cosine` or `plateau` in each stage's `scheduler.kind`. The Absolutions and Flygon example uses `cosine` for cloning and `plateau` for PPO. To keep the PPO rate fixed, pass `--train-lr-scheduler constant` to the launcher or `--lr-scheduler constant` to `train_ppo.py`. PPO still defaults to `constant` when no scheduler is configured.
 
 | Scheduler | Clone | PPO |
 | --- | --- | --- |
@@ -64,12 +64,12 @@ The preset exposes PyTorch's `ReduceLROnPlateau` defaults. They have not been tu
 ## Resume PPO
 
 ```bash
-uv run python scripts/train.py --config runs/absolutions-flygon/config.json --resume --iterations 2000
+uv run python scripts/train_ppo.py --config runs/absolutions-flygon/config.json --resume --iterations 2000
 # Equivalent via the launcher
-uv run python scripts/train_matchups.py --config runs/absolutions-flygon/config.json --train-resume --train-iterations 2000
+uv run python scripts/train_end_to_end.py --config runs/absolutions-flygon/config.json --train-resume --train-iterations 2000
 ```
 
-Both commands target 2,000 total iterations. You can also use `scripts/train.py --run runs/absolutions-flygon/ppo --resume --iterations 2000` to reuse the last stage settings. A missing checkpoint is an error. Repeating the launcher without resume reuses completed recording shards and stops if a target checkpoint already exists. To restart an interrupted fit, point `clone.py fit` at the same data and a fresh output directory.
+Both commands target 2,000 total iterations. You can also use `scripts/train_ppo.py --run runs/absolutions-flygon/ppo --resume --iterations 2000` to reuse the last stage settings. A missing checkpoint is an error. Repeating the launcher without resume reuses completed recording shards and stops if a target checkpoint already exists. To restart an interrupted fit, point `clone.py fit` at the same data and a fresh output directory.
 
 ## Sampling and budgets
 
@@ -84,10 +84,10 @@ Both commands target 2,000 total iterations. You can also use `scripts/train.py 
 
 Both seats use `greedy:plan_depth=1`, the current greedy default. All decisions from both players in a game share the same train/validation split. Long games contribute more labels. Depth 2 remains a [separate teacher experiment](../docs/rl-memo.md#planning-depth-for-the-teacher).
 
-The full run uses the repository defaults. Device selection is automatic (CUDA when available, otherwise CPU). Set `clone.device` and `train.device` to choose devices explicitly.
+Device selection is automatic (CUDA when available, otherwise CPU). Set `clone.device` and `train.device` to choose devices explicitly.
 
 - **Recording and fit** use 8 workers for recording and evaluation, shards of 100 games, 8 clone epochs, width 128, 3 layers, minibatches of 1,024 and a cosine learning rate starting at 0.001.
-- **PPO** starts from `clone/latest.pt` and inherits its matchup list. The KL anchor starts at 0.5 and fades to zero over 200 iterations. The budget is 1,000 iterations targeting 65,536 decisions each. Opponents are 75% self-play, 20% past snapshots and 5% `greedy:plan_depth=0`. Until the first snapshot, self-play receives 95%. Both seats train in self-play.
+- **PPO** starts from `clone/latest.pt` and inherits its matchup list. Its learning rate starts at 0.0003. The KL anchor starts at 0.5 and fades to zero over 200 iterations. The budget is 1,000 iterations targeting 65,536 decisions each. Opponents are 75% self-play, 20% past snapshots and 5% `greedy:plan_depth=0`. Until the first snapshot, self-play receives 95%. Both seats train in self-play.
 - **Evaluation** plays 400 games against `greedy:plan_depth=0` for each ordered pair after cloning and every 50 PPO iterations. Compare each row separately in `clone/evaluations.jsonl` and `ppo/evaluations.jsonl`. Check the resolved opponent mix in `ppo/matchups.json`.
 
 ## Legacy matchup lists
@@ -97,11 +97,11 @@ A bare JSON array like [matchups.json](matchups.json) still works. It only suppl
 ```bash
 uv run python scripts/clone.py record --config configs/matchups.json --data runs/mixed-games
 uv run python scripts/clone.py fit --data runs/mixed-games --run runs/mixed-clone
-uv run python scripts/train.py --init runs/mixed-clone/latest.pt --run runs/mixed
-uv run python scripts/train.py --resume --run runs/mixed --iterations 2000
+uv run python scripts/train_ppo.py --init runs/mixed-clone/latest.pt --run runs/mixed
+uv run python scripts/train_ppo.py --resume --run runs/mixed --iterations 2000
 ```
 
-For PPO from scratch, use `uv run python scripts/train.py --config configs/matchups.json --run runs/scratch`.
+For PPO from scratch, use `uv run python scripts/train_ppo.py --config configs/matchups.json --run runs/scratch`.
 
 ## What goes in the list
 

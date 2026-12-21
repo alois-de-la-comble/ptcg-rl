@@ -617,8 +617,8 @@ optimizer.step()                                              # the training ste
       <text x="282" y="222" text-anchor="middle" class="s" style="fill: var(--accent)">throw the batch away, play new games with the updated network</text>
     </svg>
   </figure>
-  <p>What already exists (see <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md">rl-memo.md</a>, section 6): <code>encode</code> turns an observation into arrays, <code>PolicyValueNet</code> gives the scores and the value, <code>GameBatch</code> plays many games and returns finished <code>Episode</code>s with each player's <code>Step</code>s, and <code>act_on_requests</code> samples options and saves log p and value with each step. Steps 2 to 4 are in <code>rollout.py</code> (GAE), <code>ppo.py</code> (the update), <code>workers.py</code> (collection in worker processes) and <code>train.py</code> (the loop), and <code>scripts/train.py</code> runs it all:</p>
-<pre><code>uv run python scripts/train.py --run runs/first --workers 8
+  <p>What already exists (see <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md">rl-memo.md</a>, section 6): <code>encode</code> turns an observation into arrays, <code>PolicyValueNet</code> gives the scores and the value, <code>GameBatch</code> plays many games and returns finished <code>Episode</code>s with each player's <code>Step</code>s, and <code>act_on_requests</code> samples options and saves log p and value with each step. Steps 2 to 4 are in <code>rollout.py</code> (GAE), <code>ppo.py</code> (the update), <code>workers.py</code> (collection in worker processes) and <code>train.py</code> (the loop), and <code>scripts/train_ppo.py</code> runs it all:</p>
+<pre><code>uv run python scripts/train_ppo.py --run runs/first --workers 8
 uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</code></pre>
   <p>One difference from the textbook loop: each worker keeps its games running from one update to the next, so no game is cut short. A game can therefore span two updates, and some steps were played by a slightly older policy than the one that played the rest. Each step keeps the log p of the policy that actually played it, so the ratio of section 6 stays correct, and the clipping absorbs the difference. The training log shows the average age of the steps, in updates ("lag").</p>
 
@@ -753,7 +753,7 @@ uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</co
   <p><b>What it gave on the Mac,</b> with the faster greedy (without its turn plan) as teacher. 4,000 games recorded in 12 minutes, about 425,000 decisions. After 7 minutes of cloning, the network agrees with greedy on 69 % of the decisions of games it never saw. Against that same greedy, on the same 400 deals, it wins 39 % of its games, where the network trained from random play won none. After 30 PPO updates from the clone, it wins 43 %, and no game ends in a deck out any more.</p>
 <pre><code>uv run python scripts/clone.py record --data runs/greedy-games --games 10000 --workers 8
 uv run python scripts/clone.py fit --data runs/greedy-games --run runs/clone
-uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt</code></pre>
+uv run python scripts/train_ppo.py --run runs/warm --init runs/clone/latest.pt</code></pre>
 
   <details class="deep">
     <summary><span class="kind">Theory</span>Why KL(clone ‖ current) and not the other way round</summary>
