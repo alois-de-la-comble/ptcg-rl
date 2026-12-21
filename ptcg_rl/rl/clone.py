@@ -37,6 +37,7 @@ from .encode import Batch, collate, encode, upgrade_arrays
 from .matchups import DEFAULT_EVAL_OPPONENTS, Matchup, check_matchups, draw_matchup, evaluations, parse_matchups, save_matchups
 from .network import NetConfig, PolicyValueNet, parameter_count
 from .rollout import Rollout, compact, concat, minibatch
+from .schedule import LearningRate, ScheduleConfig
 from .workers import CollectConfig, Collectors, OpponentMix, evaluate_against
 
 TEACHER_SEED = 2 * 10**15  # far from the training seeds (0, ...) and the evaluation seeds (10**15, ...)
@@ -195,7 +196,7 @@ class CloneConfig:
     net: NetConfig = field(default_factory=NetConfig)
     epochs: int = 8
     minibatch: int = 1024
-    learning_rate: float = 1e-3  # decays to 0 along a cosine over the whole training
+    learning_rate: float = 1e-3
     value_weight: float = 0.5
     max_grad_norm: float = 1.0
     validation_every: int = 20  # one game in 20 is kept aside to measure how well the network generalizes
@@ -206,6 +207,7 @@ class CloneConfig:
     device: str = "auto"
     seed: int = 0
     matchups: tuple[Matchup, ...] | None = None
+    scheduler: ScheduleConfig = field(default_factory=lambda: ScheduleConfig("cosine"))
 
 
 def clone(config: CloneConfig) -> dict:
@@ -237,7 +239,8 @@ def clone(config: CloneConfig) -> dict:
     optimizer = torch.optim.Adam(net.parameters(), lr=config.learning_rate, eps=1e-5)
     steps_per_epoch = math.ceil(len(train_index) / config.minibatch)
     total_steps = steps_per_epoch * config.epochs
-    schedule = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: 0.5 * (1 + math.cos(math.pi * min(step, total_steps) / total_steps)))
+    schedule = LearningRate(optimizer, config.scheduler, total_steps, mode="min")
+    completed = 0
     print(
         f"{parameter_count(net) / 1e6:.2f}M parameters on {device}; {len(dataset)} decisions from "
         f"{len(np.unique(dataset.games))} games ({len(validation_index)} held out)",
@@ -249,7 +252,7 @@ def clone(config: CloneConfig) -> dict:
     with open(run / "clone.jsonl", "a") as log:
         for epoch in range(1, config.epochs + 1):
             began = time.perf_counter()
-            rate = optimizer.param_groups[0]["lr"]  # the cosine schedule's rate as the epoch starts
+            rate = schedule.rate
             net.train()
             totals = {"loss": 0.0, "accuracy": 0.0}
             order = rng.permutation(train_index)
@@ -264,14 +267,18 @@ def clone(config: CloneConfig) -> dict:
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(net.parameters(), config.max_grad_norm)
                 optimizer.step()
-                schedule.step()
+                completed += 1
+                schedule.step(completed)
                 totals["loss"] += policy_loss.item()
                 totals["accuracy"] += (output.logits.argmax(-1) == data["actions"]).float().mean().item()
+            validation = validate(net, dataset.data, validation_index, device, config.minibatch * 4)
+            schedule.observe(validation["policy_loss"])
             metrics = {
                 "epoch": epoch,
                 "train_policy_loss": round(totals["loss"] / steps_per_epoch, 4),
                 "train_accuracy": round(totals["accuracy"] / steps_per_epoch, 4),
-                **validate(net, dataset.data, validation_index, device, config.minibatch * 4),
+                **validation,
+                "next_learning_rate": schedule.rate,
                 "learning_rate": rate,
                 "seconds": round(time.perf_counter() - began, 1),
             }
@@ -279,12 +286,13 @@ def clone(config: CloneConfig) -> dict:
             log.flush()
             board.scalars(epoch, "clone", metrics)
             print(
-                f"epoch {epoch:>2}  train loss {metrics['train_policy_loss']:.3f}  agrees {metrics['train_accuracy']:.1%}  |  "
+                f"epoch {epoch:>2}  lr {rate:.3g}  train loss {metrics['train_policy_loss']:.3f}  agrees {metrics['train_accuracy']:.1%}  |  "
                 f"held out: loss {metrics['policy_loss']:.3f}  agrees {metrics['accuracy']:.1%}  "
                 f"value ev {metrics['explained_variance']:.2f}  ({metrics['seconds']:.0f}s)",
                 flush=True,
             )
-            torch.save(net.checkpoint() | {"clone_config": asdict(config), "metrics": metrics}, run / "latest.pt")
+            checkpoint = net.checkpoint() | {"clone_config": asdict(config), "metrics": metrics, "scheduler": schedule.state_dict()}
+            torch.save(checkpoint, run / "latest.pt")
 
     if pairs:
         weights = {name: tensor.detach().cpu() for name, tensor in net.state_dict().items()}
@@ -317,7 +325,7 @@ def validate(net: PolicyValueNet, data: Rollout, index: np.ndarray, device, chun
     actual = data.targets[index]
     variance = float(np.var(actual))
     return {
-        "policy_loss": round(loss / len(index), 4),
+        "policy_loss": loss / len(index),
         "accuracy": round(agree / len(index), 4),
         "explained_variance": round(1 - float(np.var(actual - predicted)) / variance, 4) if variance else float("nan"),
     }

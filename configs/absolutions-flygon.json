@@ -1,6 +1,78 @@
-[
-  {"matchup": "absolutions:absolutions", "teacher": "greedy:plan_depth=1", "weight": 1},
-  {"matchup": "absolutions:flygon_ex", "teacher": "greedy:plan_depth=1", "weight": 1},
-  {"matchup": "flygon_ex:absolutions", "teacher": "greedy:plan_depth=1", "weight": 1},
-  {"matchup": "flygon_ex:flygon_ex", "teacher": "greedy:plan_depth=1", "weight": 1}
-]
+{
+  "run": "runs/absolutions-flygon",
+  "smoke": false,
+  "matchups": [
+    {"matchup": "absolutions:absolutions", "teacher": "greedy:plan_depth=1", "weight": 1},
+    {"matchup": "absolutions:flygon_ex", "teacher": "greedy:plan_depth=1", "weight": 1},
+    {"matchup": "flygon_ex:absolutions", "teacher": "greedy:plan_depth=1", "weight": 1},
+    {"matchup": "flygon_ex:flygon_ex", "teacher": "greedy:plan_depth=1", "weight": 1}
+  ],
+  "record": {
+    "games": 10000,
+    "shard_games": 100,
+    "workers": 8,
+    "first_seed": 2000000000000000,
+    "gamma": 0.999,
+    "draw_reward": -0.1
+  },
+  "clone": {
+    "net": {"width": 128, "layers": 3, "heads": 4, "feedforward": 4, "dropout": 0.0},
+    "device": "auto",
+    "workers": 8,
+    "seed": 0,
+    "epochs": 8,
+    "minibatch": 1024,
+    "learning_rate": 0.001,
+    "scheduler": {"kind": "cosine", "min_lr": 0},
+    "value_weight": 0.5,
+    "max_grad_norm": 1.0,
+    "validation_every": 20,
+    "eval_games": 400,
+    "eval_opponents": ["greedy:plan_depth=0"],
+    "eval_seed": 1000000000000000
+  },
+  "train": {
+    "resume": false,
+    "iterations": 1000,
+    "workers": 8,
+    "games_in_flight": 64,
+    "decisions_per_iteration": 65536,
+    "device": "auto",
+    "seed": 0,
+    "reproducible": false,
+    "anchor_weight": 0.5,
+    "anchor_iterations": 200,
+    "ppo": {
+      "learning_rate": 0.0003,
+      "epochs": 4,
+      "minibatch": 4096,
+      "gamma": 0.999,
+      "lam": 0.95,
+      "clip": 0.2,
+      "value_weight": 0.5,
+      "entropy_weight": 0.01,
+      "max_grad_norm": 0.5,
+      "draw_reward": -0.1,
+      "target_kl": 0.05,
+      "amp": true
+    },
+    "scheduler": {
+      "kind": "constant",
+      "factor": 0.1,
+      "patience": 10,
+      "threshold": 0.0001,
+      "threshold_mode": "rel",
+      "cooldown": 0,
+      "min_lr": 0,
+      "eps": 1e-8
+    },
+    "mix": {"self_play": 0.75, "snapshots": 0.2, "agents": {"greedy:plan_depth=0": 0.05}},
+    "snapshot_every": 10,
+    "max_snapshots": 20,
+    "checkpoint_every": 20,
+    "eval_every": 50,
+    "eval_games": 400,
+    "eval_opponents": ["greedy:plan_depth=0"],
+    "eval_seed": 1000000000000000
+  }
+}

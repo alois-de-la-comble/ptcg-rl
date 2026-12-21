@@ -10,6 +10,8 @@ The training has three stages, all run from this repository:
 2. **Clone** greedy: train the network to choose greedy's option at each decision (minutes).
 3. **PPO**: let the network improve by playing, starting from the clone (hours to days).
 
+For several matchups, use [one experiment file](../configs/README.md) with `scripts/train_matchups.py` or pass it unchanged to each step with `--config`. The [Absolutions and Flygon example](../configs/absolutions-flygon.json) includes the training budgets and learning rate schedules. Set `train.scheduler.kind` to `"plateau"` to reduce the PPO learning rate when evaluation win rates stop improving.
+
 Why the first two stages exist, and what PPO does, is explained in [ppo.html](ppo.html) (section 9, "The head start, in practice"). In short: a network that starts from random play never learns to take prizes. Measured numbers are in [rl-memo.md](rl-memo.md), sections 8 and 9.
 
 | Stage | Where it runs | Rough time on i7 + RTX 3070 |

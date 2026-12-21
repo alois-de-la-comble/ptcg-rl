@@ -237,7 +237,7 @@ def evaluate_against(
     margin = 1.96 * math.sqrt(rate * (1 - rate) / played)
     label = ":".join(matchup)
     print(f"  eval {label} vs {opponent}: {rate:.1%} ± {margin:.1%} over {played} games ({time.perf_counter() - began:.0f}s)", flush=True)
-    return {"matchup": label, "opponent": opponent, "games": played, "win_rate": round(rate, 4), "margin": round(margin, 4), "draws": draws}
+    return {"matchup": label, "opponent": opponent, "games": played, "wins": wins, "win_rate": round(rate, 4), "margin": round(margin, 4), "draws": draws}
 
 
 def _summary(episode: Episode) -> GameSummary:

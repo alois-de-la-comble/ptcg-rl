@@ -26,6 +26,7 @@ from .network import NetConfig, PolicyValueNet, parameter_count
 from .matchups import DEFAULT_EVAL_OPPONENTS, Matchup, check_matchups, evaluations, parse_matchups, save_matchups
 from .ppo import PPOConfig, make_scaler, update
 from .rollout import concat
+from .schedule import LearningRate, ScheduleConfig
 from .workers import CollectConfig, Collectors, CollectTask, OpponentMix, evaluate_against
 
 
@@ -64,6 +65,7 @@ class TrainConfig:
     anchor_weight: float = 0.5
     anchor_iterations: int = 200
     matchups: tuple[Matchup, ...] | None = None  # inherit the checkpoint's list when omitted
+    scheduler: ScheduleConfig | None = None  # inherit on resume, constant for a new run
 
     def inference_device(self, device: torch.device) -> torch.device | None:
         """None keeps inference local to each CPU worker."""
@@ -111,6 +113,10 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         replace(row, mix=row.mix or config.mix, eval_opponents=config.eval_opponents if row.eval_opponents is None else row.eval_opponents)
         for row in config.matchups
     )
+    if config.scheduler is None:
+        config.scheduler = ScheduleConfig(**saved.get("scheduler", {}))
+    if config.scheduler.kind == "plateau" and (not config.eval_games or not evaluations(effective, config.eval_opponents)):
+        raise ValueError("PPO plateau requires evaluation games against at least one opponent")
     net = PolicyValueNet(config.net).to(device)
     if anchor is not None:
         net.load_state_dict(anchor.state_dict())
@@ -121,6 +127,9 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         snapshots = restore_checkpoint(checkpoint, net, optimizer, scaler, config.ppo.learning_rate)
         print(f"resuming {run}/latest.pt at iteration {start} with {len(snapshots)} snapshots")
     run.mkdir(parents=True, exist_ok=True)
+    schedule = LearningRate(optimizer, config.scheduler, config.iterations, mode="max")
+    if checkpoint is not None and saved.get("scheduler") == asdict(config.scheduler):
+        schedule.resume(start - 1, checkpoint.get("scheduler"))
     save_matchups(run, effective)
     (run / "config.json").write_text(json.dumps(asdict(config), indent=2))
 
@@ -189,20 +198,28 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                 **_game_stats(summaries),
                 **{name: round(value, 5) for name, value in stats.items()},
             }
-            metrics_file.write(json.dumps(record) + "\n")
-            metrics_file.flush()
-            board.iteration(iteration, record)
-            print(_line(record), flush=True)
-
             if iteration % config.snapshot_every == 0:
                 snapshots[f"snapshot:{iteration}"] = cpu_state(net)
                 while len(snapshots) > config.max_snapshots:
                     snapshots.pop(next(iter(snapshots)))
-            last = iteration == config.iterations
-            if iteration % config.checkpoint_every == 0 or iteration % config.eval_every == 0 or last:
-                save_checkpoint(run, net, optimizer, scaler, iteration, snapshots, config)
-            if config.eval_games and (iteration % config.eval_every == 0 or last):
-                _evaluate(run, collectors, net, iteration, config, board)
+            evaluate = iteration % config.eval_every == 0 or iteration == config.iterations
+            save = iteration % config.checkpoint_every == 0 or evaluate
+            # Keep the pre-evaluation checkpoint for fixed schedules. Plateau needs the score first.
+            schedule.step(iteration)
+            if save and schedule.plateau is None:
+                save_checkpoint(run, net, optimizer, scaler, iteration, snapshots, config, schedule)
+            if config.eval_games and evaluate:
+                score = _evaluate(run, collectors, net, iteration, config, board)
+                if score is not None:
+                    record["eval_mean_win_rate"] = score
+                    schedule.observe(score)
+            if save and schedule.plateau is not None:
+                save_checkpoint(run, net, optimizer, scaler, iteration, snapshots, config, schedule)
+            record["next_learning_rate"] = schedule.rate
+            metrics_file.write(json.dumps(record) + "\n")
+            metrics_file.flush()
+            board.iteration(iteration, record)
+            print(_line(record), flush=True)
 
 
 def _game_stats(summaries) -> dict:
@@ -222,7 +239,7 @@ def _game_stats(summaries) -> dict:
 def _line(record: dict) -> str:
     wins = " ".join(f"{name[9:-1]} {value:.0%}" for name, value in record.items() if name.startswith("win_rate["))
     return (
-        f"it {record['iteration']:>5}  {record['decisions']:>6} dec  {record['games']:>4} games  "
+        f"it {record['iteration']:>5}  lr {record['learning_rate']:.3g}  {record['decisions']:>6} dec  {record['games']:>4} games  "
         f"collect {record['collect_seconds']:>5.1f}s  update {record['update_seconds']:>5.1f}s  "
         f"ent {record['entropy']:.3f}  kl {record['approx_kl']:.4f}  clip {record['clip_fraction']:.2f}  "
         f"ev {record['explained_variance']:.2f}  lag {record['policy_lag']:.1f}  turns {record['turns']:.0f}  {wins}"
@@ -230,10 +247,16 @@ def _line(record: dict) -> str:
     )
 
 
-def _evaluate(run: Path, collectors: Collectors, net, iteration: int, config: TrainConfig, board: Board) -> None:
+def _evaluate(run: Path, collectors: Collectors, net, iteration: int, config: TrainConfig, board: Board) -> float | None:
+    rates = defaultdict(list)
     weights = cpu_state(net)
     with open(run / "evaluations.jsonl", "a") as file:
         for matchup, opponent in evaluations(config.matchups, config.eval_opponents):
             record = {"iteration": iteration} | evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games, matchup)
             file.write(json.dumps(record) + "\n")
             board.evaluation(iteration, record)
+            rates[matchup].append(record["wins"] / record["games"])
+    # Give every evaluated matchup equal influence, even if some have more opponents.
+    if not rates:
+        return None
+    return sum(sum(values) / len(values) for values in rates.values()) / len(rates)

@@ -118,16 +118,8 @@ def parse_matchups(rows: list | tuple) -> tuple[Matchup, ...]:
 
 
 def load_matchups(path: str | Path) -> tuple[Matchup, ...]:
-    return parse_matchups(json.loads(Path(path).read_text()))
-
-
-def matchups_argument(path: str) -> tuple[Matchup, ...]:
-    import argparse
-
-    try:
-        return load_matchups(path)
-    except (OSError, ValueError) as error:
-        raise argparse.ArgumentTypeError(f"{path}: {error}") from None
+    raw = json.loads(Path(path).read_text())
+    return parse_matchups(raw["matchups"] if isinstance(raw, dict) and "matchups" in raw else raw)
 
 
 def save_matchups(directory: Path, matchups: tuple[Matchup, ...]) -> None:
