@@ -90,6 +90,22 @@ Device selection is automatic (CUDA when available, otherwise CPU). Set `clone.d
 - **PPO** starts from `clone/latest.pt` and inherits its matchup list. Its learning rate starts at 0.0003. The KL anchor starts at 0.5 and fades to zero over 200 iterations. The budget is 1,000 iterations targeting 65,536 decisions each. Opponents are 75% self-play, 20% past snapshots and 5% `greedy:plan_depth=0`. Until the first snapshot, self-play receives 95%. Both seats train in self-play.
 - **Evaluation** plays 400 games against `greedy:plan_depth=0` for each ordered pair after cloning and every 50 PPO iterations. Compare each row separately in `clone/evaluations.jsonl` and `ppo/evaluations.jsonl`. Check the resolved opponent mix in `ppo/matchups.json`.
 
+## Tracking matchups in TensorBoard
+
+Run `uv run tensorboard --logdir runs` and filter tags by `absolutions:absolutions` to follow the mirror in both stages.
+
+| Tag | Measurement |
+| --- | --- |
+| `clone/accuracy/<matchup>` | Fraction of held-out decisions where the network's top action matches the teacher, after each epoch |
+| `clone/decisions/<matchup>` | Number of held-out decisions behind that accuracy |
+| `eval/win_rate/<matchup>/<opponent>` | Fraction of games won against a fixed opponent at each clone or PPO evaluation |
+
+By default, `clone.eval_every` is `0` and only the final epoch gets a win rate. Set it to a positive interval in epochs with `--clone-eval-every N` on the launcher or `--eval-every N` on `clone.py fit`. The last epoch is always evaluated once unless evaluation is disabled with `clone.eval_games=0` or empty opponent lists. Each evaluation reuses the same seeds. With four matchups, one opponent and 400 games per pair, evaluating every epoch costs 12,800 games over eight epochs versus 1,600 for the final epoch alone. The clone scheduler still uses held-out policy loss.
+
+Clone validation groups decisions by the ordered matchup drawn for the recorded game. When both seats use the same teacher, both players' decisions count toward that row. Each decision counts once in the overall `clone/accuracy`. The breakdown reuses the validation pass, including when `clone.eval_games` is zero. It requires the original `record.json` for mixed recordings. A matchup with no validation decisions has no accuracy point. The default smoke run holds out only game zero.
+
+The same values are in `clone/clone.jsonl` and the two stages' `evaluations.jsonl` files. Older runs logged the Absolutions mirror as `eval/win_rate/<opponent>`. On PPO resume, earlier points remain under the old tag and new ones use the explicit matchup.
+
 ## Legacy matchup lists
 
 A bare JSON array like [matchups.json](matchups.json) still works. It only supplies the matchup list. Set paths and other options explicitly.
@@ -114,7 +130,7 @@ Give each ordered matchup one teacher and one PPO mix. For a specialist, set `"t
 | `teacher` | Agent to imitate, default `greedy`. Use e.g. `greedy:plan_depth=2` to set the planning depth. |
 | `opponent` | Recording opponent, defaults to the teacher. Identical agent specs record both players. With different specs only the teacher's actions become labels. |
 | `mix` | PPO opponent weights for this row. Omit the whole field to inherit global CLI settings, initially 75% self-play, 20% past snapshots and 5% `greedy:plan_depth=0`. Within an explicit mix, omitted categories have zero weight. For pure self-play use `{"self_play": 1}`. Until the first snapshot its share goes to self-play. Self-play trains both seats. |
-| `eval_opponents` | Agent specs for evaluation after cloning and during PPO. Defaults to the stage's `--eval-opponent` options. Use `[]` to skip this row. Each distinct ordered matchup and opponent gets its own `--eval-games` budget, rounded up to a multiple of the worker count. |
+| `eval_opponents` | Agent specs for clone and PPO evaluations. Defaults to the stage's `--eval-opponent` options. Use `[]` to skip this row. Each distinct ordered matchup and opponent gets its own `--eval-games` budget per evaluation, rounded up to a multiple of the worker count. |
 
 The example's equal weights illustrate the format. They have not been tuned. With no list or checkpoint, the original Absolutions mirror remains the default.
 
@@ -123,4 +139,3 @@ The example's equal weights illustrate the format. They have not been tuned. Wit
 - Recording writes `record.json` and `matchups.json` alongside the shards. A game's seed fixes its draw even if workers change. Keep the same list and order when continuing a recording. The older `--matchup` and `--teacher` options still work for a single entry.
 - Fit reads `record.json` automatically. An optional `--config` must contain the same matchup list as the recording. Both fit and PPO save the list in `matchups.json`, `config.json` and `latest.pt`. The PPO list includes resolved opponent weights and evaluation opponents. It can be passed back to `--config`.
 - PPO takes the first available list from an explicit `--config`, the resumed checkpoint, or the `--init` checkpoint. Row settings take priority over global defaults. To replace the list itself, pass the edited file with `--config`. Keep the original clone checkpoint available for the PPO anchor.
-- Check `evaluations.jsonl` for the matchup and opponent on each line. TensorBoard separates these pairs under `eval/win_rate/`. The Absolutions mirror keeps its original tag.

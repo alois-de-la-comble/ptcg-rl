@@ -27,6 +27,7 @@
     "value_weight": 0.5,
     "max_grad_norm": 1.0,
     "validation_every": 20,
+    "eval_every": 0,
     "eval_games": 400,
     "eval_opponents": ["greedy:plan_depth=0"],
     "eval_seed": 1000000000000000

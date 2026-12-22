@@ -49,6 +49,7 @@ def _stage_flags(parser, stage: str, *, prefix: bool):
     if stage == "clone":
         option("data", "data_dir")
         option("validation-every", type=int)
+        option("eval-every", type=int, help="evaluate every N epochs and at the end (0 for final epoch only)")
         return
 
     option("init", help="checkpoint used for the warm start")

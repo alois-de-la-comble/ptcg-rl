@@ -108,11 +108,15 @@ class Experiment:
         for stage in STAGES:
             config = getattr(self, stage)
             for attr in ("games", "shard_games", "epochs", "minibatch", "iterations", "games_in_flight",
-                         "decisions_per_iteration", "snapshot_every", "checkpoint_every", "eval_every"):
+                         "decisions_per_iteration", "snapshot_every", "checkpoint_every"):
                 if getattr(config, attr, 1) <= 0:
                     raise ValueError(f"{stage}.{attr} must be positive")
             if config.workers < 0 or getattr(config, "eval_games", 0) < 0:
                 raise ValueError(f"{stage} requires nonnegative workers and eval_games")
+        if self.train.eval_every <= 0:
+            raise ValueError("train.eval_every must be positive")
+        if self.clone.eval_every < 0:
+            raise ValueError("clone.eval_every must be nonnegative")
         if self.clone.validation_every < 2:
             raise ValueError("clone.validation_every must be at least 2")
         if self.train.ppo.epochs < 1 or self.train.ppo.minibatch < 1 or self.train.max_snapshots < 0:

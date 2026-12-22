@@ -1,6 +1,7 @@
 """Warm start: recording the teacher's games, cloning, and PPO kept near the clone by the anchor."""
 
 import json
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -44,6 +45,8 @@ def test_recording_keeps_every_decision_with_the_result_of_its_player(games):
 
 
 def test_cloning_learns_the_teachers_answers(games, tmp_path):
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
     config = CloneConfig(
         data_dir=str(games), run_dir=str(tmp_path / "clone"), net=SMALL, epochs=12, minibatch=64, learning_rate=3e-3,
         validation_every=1000, workers=0, eval_games=2, eval_opponents=("random",), device="cpu",
@@ -53,7 +56,29 @@ def test_cloning_learns_the_teachers_answers(games, tmp_path):
     assert lines[-1]["train_accuracy"] > lines[0]["train_accuracy"] + 0.1
     assert lines[-1]["train_policy_loss"] < lines[0]["train_policy_loss"]
     assert "win_rate[random]" in metrics
+    events = EventAccumulator(str(tmp_path / "clone")).Reload()
+    assert [p.step for p in events.Scalars("eval/win_rate/absolutions:absolutions/random")] == [config.epochs]
     assert isinstance(make_agent(f"policy:checkpoint={tmp_path / 'clone' / 'latest.pt'}"), PolicyAgent)
+
+
+def test_intermediate_win_rates_keep_the_final_evaluation_and_do_not_change_training(games, tmp_path):
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
+    config = CloneConfig(
+        data_dir=str(games), run_dir=str(tmp_path / "final"), net=replace(SMALL, dropout=0.1),
+        epochs=3, minibatch=64, workers=0, eval_games=1, eval_opponents=("random",), device="cpu",
+    )
+    clone(config)
+    run = tmp_path / "periodic"
+    clone(replace(config, run_dir=str(run), eval_every=2))
+    records = [json.loads(line) for line in (run / "evaluations.jsonl").read_text().splitlines()]
+    assert [r["epoch"] for r in records] == [2, 3]
+    events = EventAccumulator(str(run)).Reload()
+    assert [p.step for p in events.Scalars("eval/win_rate/absolutions:absolutions/random")] == [2, 3]
+    reference = torch.load(tmp_path / "final/latest.pt", map_location="cpu", weights_only=False)
+    periodic = torch.load(run / "latest.pt", map_location="cpu", weights_only=False)
+    for key, tensor in reference["state"].items():
+        assert torch.equal(tensor, periodic["state"][key])
 
 
 def test_the_anchor_keeps_the_policy_near_the_clone(games):

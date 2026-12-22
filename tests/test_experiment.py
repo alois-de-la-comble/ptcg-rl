@@ -32,7 +32,7 @@ def test_same_recipe_and_derived_paths_for_all_four_commands():
 def test_explicit_stage_flags_win_over_smoke_and_file_and_round_trip(tmp_path, capsys):
     args = CONFIG + [
         "--run", str(tmp_path / "run"), "--smoke", "--print-config", "--record-games", "5",
-        "--clone-epochs", "3", "--train-epochs", "2", "--train-learning-rate", "0.001",
+        "--clone-epochs", "3", "--clone-eval-every", "1", "--train-epochs", "2", "--train-learning-rate", "0.001",
         "--train-lr-scheduler", "cosine", "--train-min-lr", "0.0001", "--train-opponent", "random=0.05",
         "--train-eval-opponent", "random", "--train-no-amp", "--train-reproducible",
     ]
@@ -43,6 +43,7 @@ def test_explicit_stage_flags_win_over_smoke_and_file_and_round_trip(tmp_path, c
     exp = resolve(raw, {}, pipeline=True)
     assert exp.record.games == 5 and exp.record.workers == 3
     assert exp.clone.epochs == 3 and exp.train.ppo.epochs == 2
+    assert exp.clone.eval_every == 1 and exp.train.eval_every == 50
     assert exp.clone.net.width == exp.train.net.width == 32
     assert exp.train.ppo.learning_rate == 0.001 and not exp.train.ppo.amp and exp.train.reproducible
     assert exp.train.scheduler == ScheduleConfig("cosine", min_lr=0.0001)
@@ -67,6 +68,8 @@ def test_legacy_lists_and_standalone_flags_still_work(tmp_path):
     ({"train": {"ppo": {"leaning_rate": 0.2}}}, "train.ppo.leaning_rate"),
     ({"record": {"workers": False}}, "record.workers"),
     ({"clone": {"scheduler": {"patience": -1}}}, "patience"),
+    ({"clone": {"eval_every": -1}}, "clone.eval_every"),
+    ({"train": {"eval_every": 0}}, "train.eval_every"),
     ({"train": {"scheduler": {"kind": "plateau"}, "eval_games": 0}}, "requires evaluation"),
     ({"train": {"scheduler": {"kind": "plateau"}, "eval_opponents": []}}, "requires evaluation"),
     ({"train": {"scheduler": {"kind": "plateau", "factor": 1}}}, "factor"),

@@ -292,7 +292,8 @@ def test_training_writes_tensorboard_curves_and_restarts_them_on_resume(tmp_path
     events = EventAccumulator(str(tmp_path / "run"))
     events.Reload()
     tags = set(events.Tags()["scalars"])
-    assert {"ppo/approx_kl", "ppo/explained_variance", "games/turns", "speed/decisions_per_second", "eval/win_rate/random"} <= tags
+    assert {"ppo/approx_kl", "ppo/explained_variance", "games/turns", "speed/decisions_per_second"} <= tags
+    assert [event.step for event in events.Scalars("eval/win_rate/absolutions:absolutions/random")] == [2, 3]
     assert [event.step for event in events.Scalars("ppo/approx_kl")] == [1, 2, 3]
 
 

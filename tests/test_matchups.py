@@ -134,6 +134,33 @@ def test_each_ppo_matchup_uses_its_own_opponents_and_keeps_decks_when_swapping()
     assert evaluations(rows + rows, ("random",)) == [(row.decks, "random") for row in rows]
 
 
+def test_clone_reports_held_out_agreement_by_recorded_matchup_each_epoch(tmp_path):
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
+    games, run = tmp_path / "games", tmp_path / "clone"
+    rows = tuple(Matchup(name, teacher="random") for name in ("absolutions:absolutions", "absolutions:flygon_ex", CROSS, MIRROR))
+    config = RecordConfig(data_dir=str(games), games=6, shard_games=2, workers=0, first_seed=recording.TEACHER_SEED + 11, matchups=rows)
+    record_teacher_games(config)
+    clone(CloneConfig(data_dir=str(games), run_dir=str(run), net=SMALL, epochs=2, minibatch=32,
+                      validation_every=2, eval_games=0, workers=0, device="cpu"))
+    events = EventAccumulator(str(run)).Reload()
+    logs = [json.loads(line) for line in (run / "clone.jsonl").read_text().splitlines()]
+    # These three held-out games have distinct matchups. No held-out Flygon mirror.
+    expected = {0: "absolutions:flygon_ex", 2: CROSS, 4: "absolutions:absolutions"}
+    tags = {tag for tag in events.Tags()["scalars"] if tag.startswith("clone/accuracy/")}
+    assert tags == {f"clone/accuracy/{name}" for name in expected.values()}
+    dataset = load_dataset(str(games))
+    checkpoint = torch.load(run / "latest.pt", map_location="cpu", weights_only=False)
+    net = PolicyValueNet.from_checkpoint(checkpoint)
+    for number, name in expected.items():
+        points = events.Scalars(f"clone/accuracy/{name}")
+        assert [p.step for p in points] == [1, 2]
+        assert [p.value for p in points] == pytest.approx([line[f"accuracy/{name}"] for line in logs])
+        indices = np.flatnonzero(dataset.games == number)
+        assert logs[-1][f"decisions/{name}"] == len(indices)
+        assert logs[-1][f"accuracy/{name}"] == recording.validate(net, dataset.data, indices, "cpu", 128)["accuracy"]
+
+
 def test_clone_train_and_resume_carry_the_list_without_the_original_json(tmp_path):
     games, fitted, run = tmp_path / "games", tmp_path / "clone", tmp_path / "ppo"
     source = tmp_path / "input.json"

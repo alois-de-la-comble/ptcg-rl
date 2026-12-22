@@ -21,6 +21,7 @@ import math
 import multiprocessing
 import random
 import time
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
@@ -117,6 +118,11 @@ def _shard_path(directory: Path, shard: int) -> Path:
     return directory / f"shard_{shard:05d}.npz"
 
 
+def _game_matchup(rows: tuple[Matchup, ...], seed: int) -> Matchup:
+    # Existing shards store game numbers. Replay the same draw to identify the recording row.
+    return draw_matchup(rows, random.Random(f"matchup:{seed}"))
+
+
 def _record_shard(task: tuple[RecordConfig, int]) -> tuple[int, int]:
     config, shard = task
     torch.set_num_threads(1)
@@ -134,7 +140,7 @@ def _record_shard(task: tuple[RecordConfig, int]) -> tuple[int, int]:
 
     for number in range(first, last):
         seed = config.first_seed + number
-        row = draw_matchup(config.matchups, random.Random(f"matchup:{seed}"))
+        row = _game_matchup(config.matchups, seed)
         decks = load_deck(row.decks[0]), load_deck(row.decks[1])
         trajectories = {0: [], 1: []} if row.teacher == row.opponent else {0: []}
 
@@ -200,7 +206,7 @@ class CloneConfig:
     value_weight: float = 0.5
     max_grad_norm: float = 1.0
     validation_every: int = 20  # one game in 20 is kept aside to measure how well the network generalizes
-    workers: int = 8  # for the evaluation games at the end
+    workers: int = 8  # for evaluation games
     eval_games: int = 400
     eval_opponents: tuple[str, ...] = DEFAULT_EVAL_OPPONENTS
     eval_seed: int = 10**15
@@ -208,15 +214,45 @@ class CloneConfig:
     seed: int = 0
     matchups: tuple[Matchup, ...] | None = None
     scheduler: ScheduleConfig = field(default_factory=lambda: ScheduleConfig("cosine"))
+    eval_every: int = 0  # additional evaluation interval in epochs, 0 for final epoch only
+
+
+def _validation_groups(games: np.ndarray, rows: tuple[Matchup, ...], first_seed: int | None) -> dict[str, np.ndarray]:
+    """Positions within the validation batch, grouped by the ordered matchup of the recorded game."""
+    if len(rows) == 1:
+        return {rows[0].matchup: np.arange(len(games))}
+    if first_seed is None:
+        return {}  # Without recording metadata we cannot identify the sampled row.
+    numbers, inverse = np.unique(games, return_inverse=True)
+    labels = np.array([_game_matchup(rows, first_seed + int(number)).matchup for number in numbers])
+    return {row.matchup: np.flatnonzero((labels == row.matchup)[inverse]) for row in rows if row.matchup in labels}
+
+
+@contextmanager
+def _evaluation_context():
+    # A local worker initializes a CPU network and switches to one thread. Keep training
+    # independent of evaluation frequency, including the RNG used for dropout.
+    threads = torch.get_num_threads()
+    with torch.random.fork_rng(devices=[]):
+        try:
+            yield
+        finally:
+            if torch.get_num_threads() != threads:
+                torch.set_num_threads(threads)
 
 
 def clone(config: CloneConfig) -> dict:
     """Train a network on the teacher's games; returns the last validation metrics."""
     from .train import pick_device  # train imports workers; imported here to keep the module light
 
+    if config.eval_every < 0:
+        raise ValueError("clone.eval_every must be nonnegative")
     metadata = Path(config.data_dir) / "record.json"
+    first_seed = None
     if metadata.exists():
-        recorded = _recorded_matchups(json.loads(metadata.read_text()))
+        settings = json.loads(metadata.read_text())
+        first_seed = settings.get("first_seed")
+        recorded = _recorded_matchups(settings)
         if config.matchups is not None and config.matchups != recorded:
             raise ValueError("Matchups do not match the recorded games in record.json")
         config.matchups = recorded
@@ -235,6 +271,7 @@ def clone(config: CloneConfig) -> dict:
     dataset = load_dataset(config.data_dir)
     held_out = dataset.games % config.validation_every == 0
     train_index, validation_index = np.flatnonzero(~held_out), np.flatnonzero(held_out)
+    groups = _validation_groups(dataset.games[validation_index], config.matchups, first_seed)
     net = PolicyValueNet(config.net).to(device)
     optimizer = torch.optim.Adam(net.parameters(), lr=config.learning_rate, eps=1e-5)
     steps_per_epoch = math.ceil(len(train_index) / config.minibatch)
@@ -248,8 +285,10 @@ def clone(config: CloneConfig) -> dict:
     )
 
     metrics = {}
-    board = Board(run)
-    with open(run / "clone.jsonl", "a") as log:
+    collectors = None
+    with ExitStack() as stack, open(run / "clone.jsonl", "a") as log:
+        board = Board(run)
+        stack.callback(board.close)
         for epoch in range(1, config.epochs + 1):
             began = time.perf_counter()
             rate = schedule.rate
@@ -271,7 +310,7 @@ def clone(config: CloneConfig) -> dict:
                 schedule.step(completed)
                 totals["loss"] += policy_loss.item()
                 totals["accuracy"] += (output.logits.argmax(-1) == data["actions"]).float().mean().item()
-            validation = validate(net, dataset.data, validation_index, device, config.minibatch * 4)
+            validation = validate(net, dataset.data, validation_index, device, config.minibatch * 4, groups)
             schedule.observe(validation["policy_loss"])
             metrics = {
                 "epoch": epoch,
@@ -294,38 +333,47 @@ def clone(config: CloneConfig) -> dict:
             checkpoint = net.checkpoint() | {"clone_config": asdict(config), "metrics": metrics, "scheduler": schedule.state_dict()}
             torch.save(checkpoint, run / "latest.pt")
 
-    if pairs:
-        weights = {name: tensor.detach().cpu() for name, tensor in net.state_dict().items()}
-        collect_config = CollectConfig(net=config.net, mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}), games_in_flight=32)
-        with Collectors(config.workers, collect_config) as collectors, open(run / "evaluations.jsonl", "a") as file:
-            for matchup, opponent in pairs:
-                record = evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games, matchup)
-                file.write(json.dumps(record) + "\n")
-                board.evaluation(config.epochs, record)  # at the last epoch, on the same charts as PPO's
-                label = opponent if matchup == MIRROR else f"{record['matchup']}/{opponent}"
-                metrics[f"win_rate[{label}]"] = record["win_rate"]
-    board.close()
+            evaluate = epoch == config.epochs or (config.eval_every > 0 and epoch % config.eval_every == 0)
+            if not pairs or not evaluate:
+                continue
+            with _evaluation_context(), open(run / "evaluations.jsonl", "a") as file:
+                if collectors is None:
+                    mix = OpponentMix(self_play=1.0, snapshots=0.0, agents={})
+                    collect_config = CollectConfig(net=config.net, mix=mix, games_in_flight=32)
+                    collectors = stack.enter_context(Collectors(config.workers, collect_config))
+                weights = {name: tensor.detach().cpu() for name, tensor in net.state_dict().items()}
+                for matchup, opponent in pairs:
+                    record = evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games, matchup)
+                    file.write(json.dumps({"epoch": epoch} | record) + "\n")
+                    board.evaluation(epoch, record)
+                    label = opponent if matchup == MIRROR else f"{record['matchup']}/{opponent}"
+                    metrics[f"win_rate[{label}]"] = record["win_rate"]
     return metrics
 
 
 @torch.no_grad()
-def validate(net: PolicyValueNet, data: Rollout, index: np.ndarray, device, chunk: int) -> dict:
+def validate(net: PolicyValueNet, data: Rollout, index: np.ndarray, device, chunk: int, groups: dict[str, np.ndarray] | None = None) -> dict:
     """Cross-entropy, agreement with the teacher and value explained variance on the steps at `index`."""
     net.eval()
-    loss = agree = 0.0
+    loss = 0.0
+    correct = np.empty(len(index), dtype=bool)
     values = []
     for start in range(0, len(index), chunk):
         part = index[start : start + chunk]
         inputs, targets = minibatch(data, part, device)
         output = net(inputs)
         loss += torch.nn.functional.cross_entropy(output.logits, targets["actions"], reduction="sum").item()
-        agree += (output.logits.argmax(-1) == targets["actions"]).sum().item()
+        correct[start : start + len(part)] = (output.logits.argmax(-1) == targets["actions"]).cpu().numpy()
         values.append(output.value.cpu().numpy())
     predicted = np.concatenate(values)
     actual = data.targets[index]
     variance = float(np.var(actual))
-    return {
+    metrics = {
         "policy_loss": loss / len(index),
-        "accuracy": round(agree / len(index), 4),
+        "accuracy": round(float(correct.mean()), 4),
         "explained_variance": round(1 - float(np.var(actual - predicted)) / variance, 4) if variance else float("nan"),
     }
+    for label, positions in (groups or {}).items():
+        metrics[f"accuracy/{label}"] = round(float(correct[positions].mean()), 4)
+        metrics[f"decisions/{label}"] = len(positions)
+    return metrics
