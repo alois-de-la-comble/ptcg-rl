@@ -153,7 +153,7 @@ The tutorial [ppo.html](ppo.html) explains PPO from scratch, with the implementa
 
 ## 7. Follow-ups, once training gives good results
 
-Noted on 05/12/2026, to do only once an agent plays well. None is started.
+Ideas first noted on 05/12/2026.
 
 - **Trick finder.** Play a few thousand self-play games and log the decisions where the agent's top option differs from greedy's and the agent's value is clearly higher afterwards. Group them by card and decision kind, with replays to open in the browser.
 - **The agent judges your moves in the browser.** After each of your decisions, show the probability the agent gave your option and the option it preferred. Flag the moves where it disagrees strongly: your option was below a few percent and its favourite was well above. Show its value before and after.
@@ -161,7 +161,7 @@ Noted on 05/12/2026, to do only once an agent plays well. None is started.
 - **Duplicate evaluation.** Play each seed twice with the seats swapped, so both agents get the same starting hands and prizes. Today `play_match` swaps seats on consecutive seeds, so the deals differ, and luck widens the margins.
 - **A value that sees hidden cards (asymmetric critic).** The value is only used in training, so it may read both decks, the prizes and the opponent's hand. It then judges decisions with less luck in the lesson. Worth trying if training is slow because of noise.
 - **Computed features for options and Pokémon**: done, section 13.
-- **Printed-card features** (HP, type, Weakness, stage, attack costs and damage) added to the card ID embedding. Little gain with 26 cards that all appear in every game; worth it once cards are added, so a new card starts from a meaningful vector instead of noise.
+- **Printed-card features** are optional. See section 14 for the inputs and comparison.
 
 ## 8. The PPO trainer and how long training should take
 
@@ -370,3 +370,11 @@ So the win rate gains more than the overall agreement: the features fix few deci
 **Cost.** Encoding went from 26 to 86 µs per decision, most of it in the per-Pokémon damage and threat. Recording greedy's games took 7 % longer (greedy dominates there). In PPO collection, where encoding was about 10 % of a worker's time, expect about 20 % slower collection until the features are cached: the same Pokémon pairs come back at every decision of a turn, as the heuristic's own memos exploit.
 
 **Decision.** The features are on by default. Start PPO from a clone with features; on the Ubuntu run, re-record the teacher games (the old shards lack the features and are refused).
+
+## 14. Printed card attributes
+
+`card_attributes` defaults to false. With it enabled, each card gets an offset shared across its roles as a Pokémon, stack base, option, decision source, attached card or card in a zone. For a card c, the offset is `attributes(c) @ W`. For a discard pile, the extra input is the sum of those offsets weighted by each count divided by four, just like the learned card IDs. The projection starts at zero and consumes no random draws. At width 128 it adds 31 × 128 = 3,968 trainable parameters. The architecture can learn a shared direction for Pokémon counts, but learning to use it requires training.
+
+The 31 inputs in `rl/attributes.py` are three supertype indicators, three stage indicators, HP divided by 100, ex and δ flags, separate Power and Body flags, prizes divided by two (zero for non-Pokémon), nine Pokémon types, a count of Energy units and nine counts of units providing each type. HP and prizes follow the existing Pokémon and attack input scales. These are conventions, with no calibration against win rate.
+
+The engine supplies Energy units assuming the card is attached alone. One Rainbow Energy provides one unit with several possible types. Multi Energy may provide different types alongside other cards. Holon's Castform is a Pokémon in the discard even though it can supply two units when attached. Conditional effects and attack outcomes belong to the separate heuristic inputs. The [experiment guide](../configs/README.md) shows how to toggle the two groups independently.

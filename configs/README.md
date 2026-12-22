@@ -141,3 +141,23 @@ The example's equal weights illustrate the format. They have not been tuned. Wit
 - Recording writes `record.json` and `matchups.json` alongside the shards. A game's seed fixes its draw even if workers change. Keep the same list and order when continuing a recording. The older `--matchup` and `--teacher` options still work for a single entry.
 - Fit reads `record.json` automatically. An optional `--config` must contain the same matchup list as the recording. Both fit and PPO save the list in `matchups.json`, `config.json` and `latest.pt`. The PPO list includes resolved opponent weights and evaluation opponents. It can be passed back to `--config`.
 - PPO takes the first available list from an explicit `--config`, the resumed checkpoint, or the `--init` checkpoint. Row settings take priority over global defaults. To replace the list itself, pass the edited file with `--config`. Keep the original clone checkpoint available for the PPO anchor.
+
+## Compare printed card attributes on Flygon ex
+
+Use two output directories and one new recording directory. Run these commands in order so the second run reuses the first run's shards. Recordings made without the six Pokémon and five option features lack those columns and must be recorded again.
+
+```bash
+uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json \
+  --record-data runs/af-shared-games --run runs/af-without --no-clone-card-attributes
+uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json \
+  --record-data runs/af-shared-games --run runs/af-with --clone-card-attributes
+```
+
+| JSON setting | Default | What the network receives when enabled |
+|---|---|---|
+| `clone.net.computed_features` | `true` | The heuristic's estimates of damage, Knock Outs and Energy needs |
+| `clone.net.card_attributes` | `false` | A learned projection of printed attributes added to each card embedding |
+
+Both commands keep the heuristic inputs enabled. To isolate printed attributes without the heuristic, add `--no-clone-computed-features` to **both** commands. To compare both additions together against neither, add it only to the first command. The encoder records the same columns either way. The model masks disabled heuristic inputs to zero. A warm-started PPO run inherits both switches from its clone checkpoint. For PPO from scratch set the switches under `train.net`.
+
+Compare held-out clone accuracy and cross-entropy on the same decisions, then evaluation win rates separately by matchup. The recipe uses one training seed and asynchronous PPO collection. Repeat with paired seeds to estimate variability. Add `--train-reproducible` to both commands for fixed worker quotas. PPO trajectories can still differ once the policies differ.

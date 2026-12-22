@@ -68,11 +68,12 @@ def restore_checkpoint(checkpoint: dict, net: PolicyValueNet, optimizer, scaler,
     """Restore each available component independently and return the CPU opponent pool."""
     vocab, fresh = checkpoint.get("vocab"), cpu_state(net)
     net.load_state_dict(adapt_state(checkpoint["state"], vocab, fresh))
+    same_shapes = all(name in fresh and value.shape == fresh[name].shape for name, value in checkpoint["state"].items())
     if not checkpoint.get("optimizer"):
         print("No saved optimizer, starting with fresh Adam")
-    elif vocab != current_vocab():
+    elif vocab != current_vocab() or not same_shapes:
         # Adam's moments are indexed by parameter and shape, which may have changed.
-        print("Missing or different vocabularies, starting with fresh Adam")
+        print("Input shapes or vocabularies changed, starting with fresh Adam")
     else:
         optimizer.load_state_dict(checkpoint["optimizer"])
         for group in optimizer.param_groups:  # --learning-rate wins over the saved rate

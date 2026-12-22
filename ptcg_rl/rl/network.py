@@ -27,6 +27,7 @@ from dataclasses import asdict, dataclass
 import torch
 from torch import nn
 
+from .attributes import CardAttributes
 from .encode import (
     BASE_TOKEN_FLOATS, GLOBALS, LEGACY_TOKEN_FLOATS, OPTION_FEATURES, OPTION_FLOATS,
     SLOT_FLAGS, TOKEN_FEATURES, TOKEN_FLOATS, ZONE_TOKENS, Batch,
@@ -46,6 +47,7 @@ class NetConfig:
     # False: the numbers the heuristic computes (features.py) are read as 0, as if the network didn't
     # have them. For comparisons; a network trained without them must play without them.
     computed_features: bool = True
+    card_attributes: bool = False  # opt in independently of the heuristic inputs
 
 
 @dataclass(slots=True)
@@ -106,24 +108,32 @@ class PolicyValueNet(nn.Module):
         self.option_norm = nn.LayerNorm(width)
         self.score = nn.Sequential(nn.Linear(2 * width, width), nn.GELU(), nn.Linear(width, 1))
         self.value = nn.Sequential(_mlp(width, 1), nn.Tanh())
+        self.attributes = CardAttributes(width) if config.card_attributes else None
 
     def forward(self, batch: dict[str, torch.Tensor]) -> Output:
         """`batch` holds the arrays of an encode.Batch as tensors (see `to_tensors`)."""
+        cards, bases, zone_cards = self.card.weight, self.base.weight, self.zone_card.weight
+        attached, sources = self.energy.weight, self.source.weight
+        if self.attributes is not None:
+            offsets = self.attributes()
+            cards, bases, zone_cards = cards + offsets, bases + offsets, zone_cards + offsets
+            attached = attached + offsets.index_select(0, self.attributes.attached)
+            sources = sources + offsets.index_select(0, self.attributes.sources)
         card, base, zone, owner, position = batch["token_ints"].unbind(-1)
         pokemon = (
-            self.card(card)
-            + self.base(base)
+            nn.functional.embedding(card, cards, padding_idx=0)
+            + nn.functional.embedding(base, bases, padding_idx=0)
             + self.zone(zone)
             + self.owner(owner)
             + self.position(position)
             + self.token_floats(batch["token_floats"] * self.keep_token_floats)
-            + batch["token_energy"] @ self.energy.weight[1:]  # Σ count / 4 × vector of the Energy card
+            + batch["token_energy"] @ attached[1:]  # Σ count / 4 × vector of the Energy card
         )
         decision_kind, source, subject = batch["decision"].unbind(-1)
-        summary = self.globals(batch["globals"]) + self.decision_kind(decision_kind) + self.source(source)
+        summary = self.globals(batch["globals"]) + self.decision_kind(decision_kind) + nn.functional.embedding(source, sources, padding_idx=0)
         counts = batch["zones"]  # count / 4 of each card
         zones = (
-            counts @ self.zone_card.weight[1:]
+            counts @ zone_cards[1:]
             + self.zone_total(counts.sum(-1, keepdim=True) / 5)  # number of cards / 20
             + self.zone(self.zone_ids)
             + self.owner(self.zone_owners)
@@ -139,7 +149,7 @@ class PolicyValueNet(nn.Module):
         option_kind, option_card, attack, option_zone, target = batch["option_ints"].unbind(-1)
         options = self.option_norm(
             self.option_kind(option_kind)
-            + self.card(option_card)
+            + nn.functional.embedding(option_card, cards, padding_idx=0)
             + self.attack(attack)
             + self.option_zone(option_zone)
             + self.option_floats(batch["option_floats"] * self.keep_option_floats)
