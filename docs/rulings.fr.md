@@ -18,6 +18,8 @@ Les règles viennent de [PTCG Legends, Rules by Era (2007-2010)](https://www.ptc
 | Limite de tours | Au bout de 200 tours, la partie est nulle. Cette précaution pour le RL n’intervient jamais en pratique, car un deck se vide avant. | Choix du moteur |
 | Effets des attaques | Ils disparaissent quand le Pokémon évolue, bat en retraite ou rejoint le Banc à la suite d’un échange. | Règle standard |
 | Paralysie | Elle disparaît lors des vérifications qui suivent le tour du propriétaire du Pokémon. | Règle standard |
+| Poké-Powers activables | Chaque Pokémon peut activer son pouvoir une fois par tour pendant la phase principale, sauf en cas d’État spécial ou de blocage par Shield Beam. Après évolution, il peut utiliser son nouveau pouvoir dès ce tour, même si le stade précédent a utilisé le sien. Une retraite ou un échange ne permet pas de deuxième utilisation. | Rules by Era et compendium, *Poké-Powers* |
+| Effets pendant le prochain tour adverse | Un effet sur un Pokémon qui dure « pendant le prochain tour de votre adversaire » (Agility, impossibilité de battre en retraite ou d’attaquer) ne s’applique que pendant ce tour. Il cesse plus tôt si le Pokémon évolue ou quitte le Poste Actif. | Règle standard |
 
 ## Cartes
 

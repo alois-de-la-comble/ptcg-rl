@@ -78,7 +78,7 @@ The [PTCG Legends rules by era](https://www.ptcglegends.com/rules-by-era) cover 
 
 **Implementation choice.** Start in pure Python for quick iteration and easy debugging. Getting the rules right takes priority over speed. Measure throughput in phase 2. If it’s below roughly 200 games/s per core when we start PPO, port the core to Rust via PyO3, keeping the same API and tests.
 
-**Architecture as implemented** (see [README.md](README.md)). `game.py` handles game flow and primitives such as searching, drawing and dealing damage. `cards/pokemon.py` and `cards/trainers.py` implement card effects registered by name. One `random.Random(seed)` per game supplies all randomness.
+**Architecture as implemented** (see [README.md](README.md)). `game.py` handles game flow and primitives such as searching, drawing and dealing damage. Each expansion has a `cards/<expansion>.py` file that registers card effects by name with `registry.py`. One `random.Random(seed)` per game supplies all randomness.
 
 **Cloning.** The game runs inside a Python generator, so `Game.clone()` reconstructs the state by replaying the seed and choice history. That’s enough for PPO. Tree search (ISMCTS) would need a directly copyable state, which would fit with the Rust port.
 

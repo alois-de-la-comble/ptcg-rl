@@ -78,7 +78,7 @@ Source : <https://www.ptcglegends.com/rules-by-era>, période 2007-2010.
 
 **Choix technique.** Moteur en Python pur dans un premier temps : on itère vite et on débogue facilement, ce qui compte plus que la vitesse tant que les règles ne sont pas justes. On mesure le débit en phase 2. Si on est sous ~200 parties/s par cœur au moment de lancer PPO, on porte le cœur du moteur en Rust (via PyO3) en gardant la même API et les mêmes tests.
 
-**Architecture** (telle qu'implémentée, voir [README.fr.md](README.fr.md)) : `game.py` porte le déroulement et les primitives (chercher, piocher, dégâts…), `cards/pokemon.py` et `cards/trainers.py` les effets des cartes, enregistrés par nom. Un seul `random.Random(seed)` par partie est l'unique source d'aléa.
+**Architecture** (telle qu'implémentée, voir [README.fr.md](README.fr.md)) : `game.py` porte le déroulement et les primitives (chercher, piocher, dégâts…), `cards/<extension>.py` les effets des cartes, un fichier par extension, enregistrés par nom auprès de `registry.py`. Un seul `random.Random(seed)` par partie est l'unique source d'aléa.
 
 **Clonage.** Comme la partie tourne dans un générateur Python, on ne copie pas l'état : `Game.clone()` rejoue la seed et l'historique des choix. C'est suffisant pour le PPO. Une recherche arborescente (ISMCTS) demanderait un état copiable directement, ce qui irait avec le portage Rust.
 

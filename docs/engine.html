@@ -378,9 +378,11 @@
   <h2><span class="n">09</span>Where to find the code</h2>
   <div class="tablewrap">
     <table>
-      <tr><td><code>engine/game.py</code></td><td>The core handles setup, turns, attacks, damage, Knock Outs and the end of the game.</td></tr>
+      <tr><td><code>engine/game.py</code></td><td>The core handles setup, turns, attacks, damage, Knock Outs and the end of the game. It never names a specific card.</td></tr>
       <tr><td><code>engine/decisions.py</code></td><td>The structure of a question and its options.</td></tr>
-      <tr><td><code>engine/cards/</code></td><td>The registry of attacks, Poké-Powers and Trainer effects.</td></tr>
+      <tr><td><code>engine/registry.py</code></td><td>Hooks for attacks, triggered and activated Poké-Powers, Poké-Bodies that change costs or attacks, Stadium Bench limits, Special Energy and effects lasting until the next turn.</td></tr>
+      <tr><td><code>engine/cards/</code></td><td>One file per expansion (for example, <code>ex15_dragon_frontiers.py</code>). Each card effect is written once and shared by every deck that uses it.</td></tr>
+      <tr><td><code>engine/rules.py</code></td><td>Pure functions for rules that cards can change, such as attack costs, available attacks and Bench limits. The heuristic calls the same functions.</td></tr>
       <tr><td><code>engine/observe.py</code></td><td>The filtered view each player receives.</td></tr>
       <tr><td><code>engine/state.py</code></td><td>Game objects, including cards, Pokémon in play and each player’s zones.</td></tr>
       <tr><td><code>engine/energy.py</code></td><td>What each Energy provides and which costs it can pay.</td></tr>

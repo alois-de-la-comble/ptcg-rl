@@ -378,9 +378,11 @@
   <h2><span class="n">09</span>Où trouver quoi</h2>
   <div class="tablewrap">
     <table>
-      <tr><td><code>engine/game.py</code></td><td>Le cœur : mise en place, tour de jeu, attaques, dégâts, KO, fin de partie.</td></tr>
+      <tr><td><code>engine/game.py</code></td><td>Le cœur : mise en place, tour de jeu, attaques, dégâts, KO, fin de partie. Il ne nomme aucune carte.</td></tr>
       <tr><td><code>engine/decisions.py</code></td><td>La forme d'une question et de ses options.</td></tr>
-      <tr><td><code>engine/cards/</code></td><td>Le catalogue d'effets : attaques et Poké-Powers des Pokémon, effets des Dresseurs.</td></tr>
+      <tr><td><code>engine/registry.py</code></td><td>Les points d'accroche des cartes : attaques, Poké-Powers (déclenchés ou activés), Poké-Bodies qui changent un coût ou les attaques, limite de Banc d'un Stade, Énergies spéciales, effets qui durent jusqu'au tour suivant.</td></tr>
+      <tr><td><code>engine/cards/</code></td><td>Le catalogue d'effets, un fichier par extension (<code>ex15_dragon_frontiers.py</code>…) : une carte est écrite une fois, et tous les decks qui la jouent la partagent.</td></tr>
+      <tr><td><code>engine/rules.py</code></td><td>Les règles que les cartes modifient (coût d'une attaque, attaques disponibles, limite de Banc), en fonctions pures : l'heuristique appelle les mêmes.</td></tr>
       <tr><td><code>engine/observe.py</code></td><td>La vue filtrée d'un joueur.</td></tr>
       <tr><td><code>engine/state.py</code></td><td>Les objets du jeu : cartes, Pokémon en jeu, zones d'un joueur.</td></tr>
       <tr><td><code>engine/energy.py</code></td><td>Ce que fournit chaque Énergie, et si elle paie un coût.</td></tr>
