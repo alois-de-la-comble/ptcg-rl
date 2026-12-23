@@ -1,5 +1,7 @@
 # Bank experiments
 
+**English** / [Français](README.fr.md)
+
 ## Bank-3 · Supervised preferences
 
 Use `--bank-preferences` on its own for the new experiment. Keep `--bank` for the older replay baseline. Both modes are off by default. Start from the same **healthy checkpoint** as the control, in a fresh directory. Run the block below in Bash from the repository root on `feat/gpu-inference` after `git pull --ff-only && uv sync`. Enter the path to the original `latest.pt` used to start bank-1 and bank-2. Both runs degraded, so avoid their final checkpoints.

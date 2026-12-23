@@ -298,3 +298,26 @@ Les mesures ont conduit à écarter `torch.compile` pour l’inférence dans les
 ## 12. Modèles partagés (09/12/2026)
 
 Les réseaux entraînés sont partagés sur le Hugging Face Hub. `data/models.json` les recense avec les matchups joués par chacun (`deck` contre `against`). Voir le [guide de publication des modèles](publishing-models.fr.md). La liste réside dans le dépôt car un réseau ne se charge qu’avec le code d’entraînement correspondant. Par exemple, `runs/clone-feat` et `runs/clone-nofeat`, entraînés dans une branche qui propose le réglage `computed_features`, ne se chargent pas sur `main`. Les fichiers partagés sont des safetensors épinglés par commit et sha256, ce qui permet d’intégrer un modèle tiers sans exécuter son code. Un modèle partagé joue avec la spécification `policy:model=<id>`. Pour le matchup choisi, le navigateur propose les agents intégrés et les modèles capables de jouer le camp concerné.
+
+## 13. Inférence GPU pour les processus de collecte (13/12/2026)
+
+**Motivation.** Le profil d’un processus en autojeu pur sur le M5 attribue 46 % du temps à la propagation avant du réseau, 27 % à l’encodage, 13 % au moteur, 8 % à `observe` et 3 % à la constitution du lot. Le moteur seul prend 6 à 8 µs par décision. Un portage en Rust ou en C++ rapporterait donc quelques pourcents au maximum tant que le réseau tourne sur les CPU des processus de collecte. Le déplacer vers le GPU est prioritaire. L’accélération du moteur et de l’encodeur vient ensuite.
+
+**Implémentation** (`ptcg_rl/rl/workers.py`, `scripts/train.py --gpu-inference`, `scripts/bench_collect.py`).
+
+- Le processus principal, inactif pendant la collecte, héberge les réseaux (politique courante et instantanés) sur le dispositif de la mise à jour. Chaque processus de collecte envoie son lot. Le processus principal fusionne les lots dans une propagation avant par réseau (`encode.merge`) et renvoie les log-probabilités et les valeurs. Chaque processus échantillonne avec son propre générateur initialisé par graine, comme auparavant.
+- Chaque processus répartit ses parties en deux moitiés. L’une attend la réponse du GPU pendant que le processus joue les coups de l’autre.
+- Les réponses passent par un thread d’envoi par processus de collecte. L’envoi depuis le thread principal d’une réponse plus grande que le tampon du canal bloquait les deux côtés si le processus envoyait en même temps sa requête suivante. Le problème a été observé avec 128 parties par processus sous macOS.
+- Greedy et les autres agents continuent leurs calculs sur les CPU des processus de collecte. La fonctionnalité est désactivée par défaut. `--gpu-inference` l’active avec un `--device` GPU et `--workers > 0`.
+
+**Mesures sur le M5** (8 processus, `scripts/bench_collect.py`, décisions par seconde sur 3 itérations de 131 072).
+
+| Réseau | Adversaires | CPU de chaque processus, 64 parties | Inférence sur MPS, 128 parties | Occupation du serveur MPS |
+|---|---|---|---|---|
+| 128 × 3 (0,71 M) | Autojeu | 21 000 | 19 300 (14 700 avec 64 parties) | 83 % |
+| 128 × 3 | 5 % de greedy | 12 400 | 12 700 | 85 % |
+| 256 × 4 | Autojeu | 6 600 | 7 300 | 93 % |
+
+Sur le Mac, le bilan est mitigé. Le processus principal attend MPS environ 17 ms par propagation avant de 500 lignes (59 % de son temps dans le profil), donc le serveur limite le débit. La 3070 devrait traiter le même lot en quelques millisecondes. La mesure décisive sera `scripts/bench_collect.py --inference cuda` sur Ubuntu. Si le serveur reste saturé, les prochaines pistes sont l’autocast fp16 pour l’inférence et le chevauchement de la propagation avant avec la lecture des requêtes suivantes.
+
+**Âge des données.** Davantage de parties en cours donnent de meilleurs lots au GPU, mais vieillissent les étapes. Avec 8 processus × 128 parties pour 65 536 décisions par itération, le décalage est d’environ 1,4 mise à jour (0,7 avec 64 parties). Augmenter `--decisions` en même temps que `--games-in-flight`.

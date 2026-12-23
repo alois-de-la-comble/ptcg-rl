@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concepts avancés de l’apprentissage par renforcement</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f6f2; --surface: #fff; --text: #1d1c1a; --muted: #66635c;
+    --border: #dedad1; --accent: #c2410c; --blue: #1d4ed8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161513; --surface: #201f1c; --text: #eeece6; --muted: #a29e94;
+      --border: #3a3832; --accent: #fb923c; --blue: #93b4fd;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 16px 72px; }
+  a { color: var(--blue); }
+  .eyebrow { color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .eyebrow a { color: inherit; }
+  h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.15; margin: 8px 0 12px; letter-spacing: -.02em; }
+  .lede { max-width: 680px; color: var(--muted); font-size: 19px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  .toc a { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; color: var(--text); font-size: 13px; text-decoration: none; }
+  .toc a:hover, .toc a:focus-visible { border-color: var(--accent); }
+  section { margin-top: 44px; }
+  h2 { font-size: 24px; line-height: 1.25; margin: 0 0 8px; letter-spacing: -.01em; }
+  p { margin: 12px 0; }
+  .tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { padding: 10px 14px; text-align: left; vertical-align: top; }
+  tbody tr, thead { border-bottom: 1px solid var(--border); }
+  tbody tr:last-child { border-bottom: 0; }
+  footer { margin-top: 48px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="eyebrow"><a href="index.fr.html">Documentation ptcg-rl</a> · <a href="ppo.fr.html">Tutoriel PPO</a> · <a href="advanced-rl.html" lang="en" hreflang="en" rel="alternate">English</a> / Français</div>
+  <h1>Concepts avancés de l’apprentissage par renforcement</h1>
+  <p class="lede">Comment savoir si un agent de jeu de cartes apprend, si son critique sait classer les coups et si de meilleurs résultats se confirment contre d’autres adversaires.</p>
+  <nav class="toc" aria-label="Sur cette page">
+    <a href="#data">Données d’entraînement</a>
+    <a href="#hidden">Information cachée</a>
+    <a href="#credit">Attribution du crédit et récompenses</a>
+    <a href="#critic">Évaluation du critique</a>
+    <a href="#rollouts">Rollouts</a>
+    <a href="#evaluation">Évaluation hors autojeu</a>
+  </nav>
+</header>
+
+<section id="data">
+  <h2>Quelle politique a produit les données ?</h2>
+  <p>La <strong>politique de comportement</strong> a choisi les actions dans vos données. La <strong>politique cible</strong> est celle qu’on veut évaluer ou améliorer. En apprentissage on-policy, elles coïncident au moment de la collecte. PPO réutilise un lot récent pour plusieurs mises à jour et compare les nouvelles probabilités d’action à celles enregistrées au moment de jouer. Lorsque les parties s’étalent sur davantage de mises à jour, vérifiez l’âge du lot et l’évolution des probabilités. La <a href="ppo.fr.html#loop">boucle d’entraînement PPO</a> décrit le chevauchement entre collecte et mises à jour.</p>
+  <p>Les méthodes off-policy comme le Q-learning peuvent aussi apprendre à partir d’anciens checkpoints ou du jeu d’un autre joueur. La couverture des données reste importante. Si vos données contiennent très peu de cas où un Supporter est joué tôt, un Q ajusté sur ces données peut donner à ce choix un score optimiste avec peu d’éléments probants. C’est particulièrement important lorsqu’on entraîne le modèle sur un jeu de données fixe, où il ne peut pas jouer de nouvelles parties pour vérifier cette estimation. Une faible probabilité d’exploration ou un mélange plus varié de politiques de comportement permet de recueillir davantage d’exemples de ces décisions lors de l’entraînement en ligne.</p>
+</section>
+
+<section id="hidden">
+  <h2>Que savait le joueur ?</h2>
+  <p>De votre point de vue, deux parties peuvent avoir le même plateau et la même main, puis mener à des résultats différents à cause de la main cachée de l’adversaire ou de l’ordre du deck. L’historique peut aussi compter. Voir l’adversaire chercher une Énergie vous renseigne sur sa main. Sa décision de la garder peut être informative si vous savez modéliser sa façon de jouer.</p>
+  <p>Une politique peut utiliser un encodeur d’historique ou des variables qui suivent les révélations publiques. Un simulateur peut échantillonner des états cachés compatibles avec ce que le joueur savait au moment de décider. Pour comparer deux actions, commencez chaque paire de rollouts avec les mêmes cartes cachées échantillonnées. Par la suite, chaque joueur simulé ne voit toujours que sa propre observation. Une politique qui explore une seule partie rejouée avec les vraies cartes cachées peut sembler plus forte en planifiant à partir d’informations inaccessibles en partie réelle. Voir <a href="ppo.fr.html#policy-value-disagreement">la comparaison entre politique et valeur</a> pour un exemple à un pas.</p>
+</section>
+
+<section id="credit">
+  <h2>À quoi attribuer le crédit et que récompenser ?</h2>
+  <p>Une victoire peut dépendre d’une Énergie attachée cinq tours avant l’attaque finale. Une récompense terminale finit par remonter jusqu’à cette décision, mais chaque partie ajoute le bruit de tous les tirages et choix intermédiaires. Le <strong>bootstrap</strong> utilise la prédiction du critique pour une partie du retour futur. Il peut réduire la variance et aussi propager une prédiction erronée. GAE règle l’équilibre entre estimations à court horizon et résultat observé. Voir <a href="ppo.fr.html#td">les erreurs TD et GAE</a>.</p>
+  <p>Précisez ce qui constitue un pas pour l’actualisation. À γ = 0.99, une récompense à un pas a un poids de 0.99 et la même récompense à trois pas a un poids d’environ 0.97. Si vous décomposez un choix en trois sélections, actualiser à chaque sélection peut changer le poids de l’effet une fois le choix terminé. Décidez si ces sous-choix doivent faire avancer le compteur de pas.</p>
+  <p>La <strong>mise en forme des récompenses</strong> peut fournir un signal plus dense, mais une récompense de substitution peut changer ce que l’agent apprend à faire. Récompenser la taille de la main peut l’inciter à piocher jusqu’à épuiser son deck. La mise en forme par potentiel utilise γΦ(next) − Φ(current) avec le même facteur d’actualisation que la tâche. Ces termes se télescopent le long d’une trajectoire. Avec un potentiel terminal nul, leur somme actualisée dépend seulement de la position de départ, donc ils préservent le classement des politiques à partir de cette position.</p>
+</section>
+
+<section id="critic">
+  <h2>Le critique sait-il classer les coups ?</h2>
+  <p>Un critique peut bien prédire les retours sur des victoires et défaites évidentes et pourtant inverser l’ordre de deux bons coups sur le même plateau. Vérifiez ses prédictions de retour et ses classements de coups sur des parties tenues à l’écart de l’entraînement.</p>
+  <ul>
+    <li><strong>Prédiction du retour.</strong> Regroupez les prédictions V proches et comparez leurs moyennes aux retours observés avec les mêmes politiques pour la suite du jeu. Utilisez le même facteur d’actualisation et la même récompense en cas de match nul que pour la cible de valeur. Une valeur de +0.4 est un retour espéré sur cette échelle.</li>
+    <li><strong>Classement des coups.</strong> À une même décision, comparez les scores des états successeurs à un pas aux estimations issues de rollouts appariés jusqu’à la fin de la partie. Examinez les résultats par type de décision, par exemple une action principale ou la cible d’une recherche, et vérifiez si l’écart des rollouts est grand par rapport à son incertitude.</li>
+  </ul>
+</section>
+
+<section id="rollouts">
+  <h2>Quelle part du gain se confirme sur de nouveaux rollouts ?</h2>
+  <p>Si vous simulez dix options et retenez la meilleure moyenne, vous avez tendance à choisir une option avantagée par le bruit d’échantillonnage. C’est le <strong>biais de sélection</strong>. Choisissez une option sur un lot de parties simulées, puis estimez son gain sur de nouvelles parties. Utilisez les mêmes distributions de cartes pour les options d’un lot et calculez l’incertitude à partir des différences appariées. Si un test compare seulement les coups préférés de la politique et celui du critique, l’estimation porte sur ces seuls coups.</p>
+  <p>Les valeurs issues des rollouts dépendent aussi de la façon dont les deux joueurs poursuivent la partie. Un coup de préparation peut sembler faible si la politique actuelle ne sait pas en tirer parti. Une attaque risquée peut sembler forte si l’adversaire actuel manque la riposte. Essayez d’autres politiques pour la suite si la question est de savoir si le coup reste bon face à différents styles de jeu.</p>
+</section>
+
+<section id="evaluation">
+  <h2>Le checkpoint est-il plus fort face à d’autres joueurs ?</h2>
+  <p>Quand les deux joueurs utilisent le même checkpoint, toute partie qui se termine par une victoire donne à ce checkpoint une victoire d’un côté et une défaite de l’autre. Ces parties fournissent des données d’entraînement. Pour mesurer les progrès, évaluez le modèle face à un panel fixe d’adversaires, dont l’heuristique et d’anciens checkpoints. Conservez les scores par adversaire ainsi que la moyenne. A peut battre B, B battre C et C battre A. Un unique taux de victoire face au dernier checkpoint peut donc masquer une régression.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th scope="col">Question</th><th scope="col">Comparaison</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Le modèle a-t-il progressé ?</th><td>Faites jouer les deux checkpoints contre les mêmes adversaires sur les mêmes distributions de cartes, en inversant les places. Calculez l’incertitude par distribution pour garder ensemble les parties appariées.</td></tr>
+        <tr><th scope="row">Le progrès se généralise-t-il ?</th><td>Réservez les distributions utilisées pour l’estimation finale. Si l’objectif est de mieux jouer avec d’autres decks, évaluez aussi des confrontations entre decks réservées à cet effet.</td></tr>
+        <tr><th scope="row">Le changement d’entraînement a-t-il aidé ?</th><td>Comparez les entraînements avec et sans le changement à budget égal. Répétez les entraînements avec différentes graines pour mesurer la variabilité entre exécutions. Si la vitesse compte, indiquez le nombre de décisions jouées et le temps écoulé.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<footer><a href="index.fr.html">Toute la documentation</a> · <a href="ppo.fr.html#policy-and-value">Politique et valeur dans PPO</a></footer>
+</main>
+</body>
+</html>

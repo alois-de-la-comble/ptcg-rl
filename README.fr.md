@@ -8,7 +8,7 @@
 
 <a href="https://alois-de-la-comble.github.io/ptcg-rl/index.fr.html"><img alt="Lire la documentation en français" src="https://img.shields.io/badge/Docs_en_fran%C3%A7ais-%E2%86%92-ffcb05?style=for-the-badge&labelColor=3c5aa6&logo=bookstack&logoColor=white" height="40"></a>
 
-[Visite guidée](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.fr.html) · [Comment l’IA apprend](https://alois-de-la-comble.github.io/ptcg-rl/ppo.fr.html) · [Catalogue de modèles](#catalogue-de-modèles) · [La suite du projet](#la-suite-du-projet) · [Contribuer](#contribuer)
+[Visite guidée](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.fr.html) · [Comment l’IA apprend](https://alois-de-la-comble.github.io/ptcg-rl/ppo.fr.html) · [Catalogue de modèles](#catalogue-de-modèles) · [Expériences sur la banque](docs/bank/README.fr.md) · [La suite du projet](#la-suite-du-projet) · [Contribuer](#contribuer)
 
 </div>
 

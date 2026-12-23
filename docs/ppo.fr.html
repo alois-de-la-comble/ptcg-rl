@@ -352,6 +352,27 @@ return Output(logits=logits, value=self.value(summary).squeeze(-1))</code></pre>
   <div class="callout">
     <p><b>Les parties décidées par le hasard pèsent donc moins lourd.</b> Le mécanisme agit de lui-même. Une main de départ désastreuse donne, en cas de défaite, un avantage proche de 0 à chaque décision. La partie n’enseigne presque rien. La section 9 présente deux façons d’aller plus loin.</p>
   </div>
+
+  <h3 id="policy-and-value">Pourquoi avoir à la fois une politique π et une valeur V ?</h3>
+  <p>Supposons que vous puissiez attacher une Énergie ou mettre Absol ex sur le Banc. <b>π(a | s)</b> donne la probabilité de chaque option légale dans la position courante <i>s</i>. Elle apprend directement ces probabilités, ce qui lui permet d’essayer plusieurs lignes pendant l’entraînement ou de continuer à les mélanger si l’adversaire peut exploiter une stratégie prévisible. <b>V(s)</b> donne un seul nombre pour la position. Il estime le retour attendu en poursuivant la partie avec la politique et l’adversaire actuels. Dans PPO, ce nombre sert de référence à l’acteur. Une victoire lui apprend davantage si elle part d’une position équilibrée que d’une position déjà très favorable.</p>
+
+  <p>On peut aussi apprendre <b>Q(s, a)</b>, le retour attendu si l’on prend d’abord l’option <i>a</i>, puis qu’on poursuit le jeu. En Q-learning, la cible utilise la meilleure continuation estimée. En jouant, on peut prendre l’option légale dont Q est maximal ou tirer une option à partir des scores pour varier son jeu.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><th>Choix parmi n options légales</th><th>Ce que le réseau évalue</th></tr>
+      <tr><td>Tirer une option selon π ou prendre la plus probable</td><td>Un encodage de l’observation courante, puis n scores calculés par le MLP de la politique.</td></tr>
+      <tr><td>Prendre l’option dont Q est maximal</td><td>Un réseau avec une tête d’évaluation des actions peut aussi calculer les scores des n options à partir d’une seule position encodée.</td></tr>
+      <tr><td>Simuler chaque option et comparer V</td><td>Jusqu’à n observations successeures, à raison d’une issue simulée par option. Un seul appel par lot suffit, avec un encodage par position résultante. Une branche qui termine la partie a déjà un résultat.</td></tr>
+    </table>
+  </div>
+
+  <h4>Décomposer un choix en plusieurs étapes</h4>
+  <p>Choisir trois cartes parmi vingt donne 1 140 combinaisons sans tenir compte de l’ordre. On peut choisir une carte à la fois et conserver dans l’entrée les cartes déjà choisies. Ce procédé évalue 20 + 19 + 18 = 57 possibilités sur le chemin suivi. Le premier choix compte pour les combinaisons qu’il rend possibles. Le modèle doit donc apprendre la valeur de ces continuations. Le moteur présente déjà les effets en plusieurs parties comme des décisions successives. La même décomposition fonctionne avec π, Q ou une valeur V entraînée sur les sélections partielles. Pour une étape de sélection déterministe, sans récompense ni actualisation, Q pour l’ajout d’une carte est égal à V de la sélection partielle obtenue si les deux valeurs supposent la même continuation.</p>
+
+  <h4 id="policy-value-disagreement">Quand la politique et la valeur divergent</h4>
+  <p>π peut préférer attacher une Énergie alors que la valeur est plus élevée après avoir mis Absol ex sur le Banc. Pour comparer ces préférences, jouez <b>chaque option légale</b> jusqu’à la prochaine décision en attente, puis évaluez la position obtenue du point de vue du joueur de départ. Si l’adversaire décide maintenant, inversez le signe de sa valeur. Si la partie est terminée, prenez son résultat. On compare ainsi toutes les options d’une décision. L’erreur TD de la section 5 suit uniquement l’option effectivement jouée.</p>
+  <p>En cas de pioche ou de lancer de pièce, la comparaison idéale fait la moyenne des issues possibles. L’outil d’examen des branches (<code>ptcg_rl/rl/branch.py</code>) tire une seule nouvelle distribution des cartes cachées et utilise la même graine aléatoire de départ pour toutes les options d’une position. Il calcule le <dfn>regret après anticipation</dfn> en soustrayant la moyenne des scores des positions successeures, pondérée par π, au meilleur de ces scores. Si π attribue 75 % à l’attachement et 25 % à la mise sur le Banc, avec des scores respectifs de +0,20 et +0,36, l’écart vaut 0.36 − (0.75 × 0.20 + 0.25 × 0.36) = 0.12.</p>
+  <p>Un écart important signale une décision à examiner. Une pioche favorable ou une erreur du critique peut modifier le classement, et V estime le jeu sous la politique actuelle. Pour vérifier certaines options, l’outil joue chacune jusqu’à la fin à de nombreuses reprises sous cette politique, avec les mêmes redistributions et graines d’une option à l’autre. Les moyennes obtenues permettent de mieux estimer quelle option fonctionne avec cette continuation.</p>
 </section>
 
 <!-- ===================================================================== 5 -->
@@ -817,7 +838,7 @@ loss = loss + anchor_weight * anchor_kl</code></pre>
     <div class="opt"><span>Jouer Holon Mentor</span><div class="bar"><span style="width:55%"></span></div><span class="p">+0,10</span></div>
     <div class="opt"><span>Terminer le tour</span><div class="bar"><span style="width:30%"></span></div><span class="p">−0,40</span></div>
   </div>
-  <p>Deep Monte Carlo donne un entraînement stable, avec peu de réglages et sans ratio ni bornage. Son signal est le résultat brut de la partie, qui conserve tout le hasard de la section 4 faute d’une valeur à soustraire. En choisissant systématiquement l’option dont l’estimation est la plus élevée, l’agent ne peut pas adopter de stratégie mixte. Ce comportement prévisible le rend vulnérable quand des informations sont cachées. Par exemple, un adversaire qui sait que vous gardez toujours un Super Scoop Up pour éviter un K.O. peut en tenir compte dans sa stratégie.</p>
+  <p>Deep Monte Carlo a peu de réglages et utilise le résultat brut de la partie, qui contient tout le hasard de la section 4. Une politique gloutonne fondée sur Q choisit toujours la même option pour une même observation. Avec des informations cachées, l’adversaire peut exploiter cette prévisibilité. En tirant des actions à partir des scores Q, on peut mélanger les choix. Un acteur peut aussi apprendre directement le mélange. Voir <a href="#policy-and-value">pourquoi utiliser à la fois π et V</a> pour la distinction.</p>
 
   <h3>AlphaZero en détail</h3>
   <figure>
@@ -852,7 +873,7 @@ loss = loss + anchor_weight * anchor_kl</code></pre>
       <tr><th></th><th>PPO</th><th>Deep Monte Carlo</th><th>AlphaZero</th></tr>
       <tr><td><b>Signal par décision</b></td><td>Avantage, issu de la comparaison du résultat à la valeur et réparti dans le temps par GAE</td><td>Résultat brut</td><td>Préférences de la recherche</td></tr>
       <tr><td><b>Hasard dans le signal</b></td><td>Réduit par la valeur</td><td>Intégralement présent</td><td>Réduit par la recherche et la valeur</td></tr>
-      <tr><td><b>Cartes cachées</b></td><td>Bien gérées grâce à l’échantillonnage qui permet une stratégie mixte</td><td>Le jeu reste possible, avec des choix toujours prévisibles</td><td>La recherche doit échantillonner des états cachés, ce qui la complique</td></tr>
+      <tr><td><b>Cartes cachées</b></td><td>Peut apprendre une stratégie mixte</td><td>Peut varier ses choix par tirage à partir des scores Q</td><td>Doit échantillonner des états cachés</td></tr>
       <tr><td><b>Copie rapide de la partie nécessaire</b></td><td>Non</td><td>Non</td><td>Oui</td></tr>
       <tr><td><b>Appels au réseau par décision</b></td><td>1</td><td>1</td><td>Des centaines</td></tr>
       <tr><td><b>Paramètres à régler</b></td><td>Plusieurs</td><td>Peu</td><td>Plusieurs, auxquels s’ajoutent les réglages de la recherche</td></tr>
@@ -862,6 +883,9 @@ loss = loss + anchor_weight * anchor_kl</code></pre>
   <div class="callout blue">
     <p><b>Le choix pour ce dépôt.</b> PPO passe en premier. Il s’appuie sur les composants existants, gère les cartes cachées et sa valeur réduit l’effet du hasard. Deep Monte Carlo sert de solution de repli si PPO se révèle instable. Une recherche pourrait s’ajouter plus tard, uniquement en cours de jeu. Un réseau entraîné et une petite recherche sur des états cachés échantillonnés formeraient un mode de réflexion approfondie lorsque l’agent joue contre vous.</p>
   </div>
+
+  <h3 id="rl-next">Pour aller plus loin</h3>
+  <p>Les <a href="advanced-rl.fr.html">notions avancées d’apprentissage par renforcement</a> abordent les données d’entraînement, les informations cachées, la conception des récompenses, le diagnostic du critique et la mesure des progrès en autojeu.</p>
 </section>
 
 <!-- ===================================================================== glossary -->

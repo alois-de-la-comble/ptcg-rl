@@ -83,6 +83,16 @@ window.DOCS_INDEX = {
    "language": "en"
   },
   {
+   "file": "bank/README.md",
+   "title": "Bank experiments",
+   "summary": "Run the replay and supervised preference experiments, reproduce their controls and interpret the logs.",
+   "kind": "do",
+   "icon": "🧪",
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/bank/README.md",
+   "minutes": 5,
+   "language": "en"
+  },
+  {
    "file": "rulings.md",
    "title": "Rulings",
    "summary": "The rulings the engine applies, for the general rules and for each card where the text leaves room.",
@@ -880,6 +890,69 @@ window.DOCS_INDEX = {
    "subheadings": [],
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#check-that-the-archive-includes-the-weights",
    "text": "Use a fresh extraction and an empty Hugging Face cache. Seed 42 simply reproduces the same deal. Run the command for your platform, then play a move in the browser. Seeing a model in the menu alone doesn’t tell you whether it loads. macOS and Linux sh HF HUB OFFLINE=1 HF HUB CACHE=\"$(mktemp -d)\" ./ptcg-play --agent policy:model=alois-destiny-mirror-v1 --seed 42 Windows, in a new PowerShell window that you close after the test powershell $env:HF HUB OFFLINE = \"1\" $env:HF HUB CACHE = Join-Path $env:TEMP ([guid]::NewGuid().ToString()) .\\ptcg-play.exe --agent policy:model=alois-destiny-mirror-v1 --seed 42 This test blocks access to the Hub. Images come from a separate service. If the test fails, check that both model files are present under internal/models/alois-destiny-mirror-v1/ and that the internal folder is next to the executable. This build provides a console server. It creates neither an installer nor a Finder .app and doesn’t configure code signing or notarization. Before public distribution, test the download process on a machine for each target as well."
+  },
+  {
+   "doc": "bank/README.md",
+   "heading": "Bank experiments",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/bank/README.md",
+   "text": ""
+  },
+  {
+   "doc": "bank/README.md",
+   "heading": "Bank-3 · Supervised preferences",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/bank/README.md#bank-3--supervised-preferences",
+   "text": "Use --bank-preferences on its own for the new experiment. Keep --bank for the older replay baseline. Both modes are off by default. Start from the same healthy checkpoint as the control, in a fresh directory. Run the block below in Bash from the repository root on feat/gpu-inference after git pull --ff-only && uv sync . Enter the path to the original latest.pt used to start bank-1 and bank-2. Both runs degraded, so avoid their final checkpoints. The example assumes iteration 5,450 and adds 1,000 iterations. Adjust --iterations for a different starting iteration. For a resumed bank-3 run, repeat only the uv run python scripts/train.py line. The first launch creates a new directory and stops if it already exists. bash set -o pipefail read -r -p \"Path to the original healthy latest.pt? \" checkpoint && test -s \"$checkpoint\" && mkdir -p runs && mkdir runs/bank-3 && cp -- \"$checkpoint\" runs/bank-3/latest.pt && uv run python scripts/train.py --run runs/bank-3 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 --bank-preferences 2>&1 tee -a runs/bank-3.log"
+  },
+  {
+   "doc": "bank/README.md",
+   "heading": "Control for bank-3",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/bank/README.md#control-for-bank-3",
+   "text": "Reuse control-1 if it ran to the same iteration from the same checkpoint with matching settings. Otherwise run this block in the same shell after bank-3. It uses the original checkpoint path from the prompt above. bash mkdir runs/control-3 && cp -- \"$checkpoint\" runs/control-3/latest.pt && uv run python scripts/train.py --run runs/control-3 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 2>&1 tee -a runs/control-3.log Compare full games against both opponents, the held-out puzzles and elapsed time. The older replay runs used --bank . Bank-2 added a KL early stop and reduced the weight of the extra PPO rows compared with bank-1."
+  },
+  {
+   "doc": "bank/README.md",
+   "heading": "How to read the bank-3 run",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/bank/README.md#how-to-read-the-bank-3-run",
+   "text": "Workers mine the same policy/value disagreements as before. With --bank-rollouts 64 , 32 rollouts per option pick a challenger and 32 fresh paired rollouts compare it to the policy favourite. The challenger must beat the favourite by more than --bank-threshold (0.15) plus two paired standard errors. The test is applied once. With an odd budget the extra rollout goes to confirmation. After ordinary PPO, discard pairs whose favourite has changed. Take at most one pair per source game, once, and apply a single supervised SGD step. There are no game restarts, extra PPO rows or saved pairs. This mode ignores bank.jsonl . See how the pair loss and KL check work. Flag Default Rationale for the initial experiment --- ---: --- --preference-pairs 8 Maximum and fixed loss divisor K, matching eight workers checking one candidate each. Fewer pairs give a smaller step. --preference-lr 0.0001 Separate SGD rate, initially the same number as the example PPO rate. Changing the PPO rate leaves this one unchanged. --preference-probe 512 Maximum number of ordinary decisions sampled without replacement to measure KL at low cost. --preference-kl 0.001 Undo the supervised step if mean KL from the post-PPO policy exceeds this budget or is nonfinite. These are uncalibrated starting values. The probe checks a sample and cannot rule out cumulative drift. In metrics.jsonl , compare preference candidates , preference confirmed , preference stale and preference pairs (attempted). preference applied and preference rejected count steps. On attempts, preference loss is the mean per pair before the step, preference gain is the mean confirmation gain and preference kl measures the proposed step even if rolled back."
+  },
+  {
+   "doc": "bank/README.md",
+   "heading": "Bank-1 and bank-2 · Replay experiments",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/bank/README.md#bank-1-and-bank-2--replay-experiments",
+   "text": "With --bank , workers look for decisions where the policy disagrees with the value head. They play out the candidate moves many times, reshuffling hidden cards. Confirmed mistakes go into a bank. Training restarts some games from these positions and adds one PPO row per measured option. The illustrated guide walks through an iteration. Both experiments used the same flag. The code version determines which replay algorithm runs. The current branch implements bank-2 replay. Naming a folder bank-1 on this branch will also run bank-2."
+  },
+  {
+   "doc": "bank/README.md",
+   "heading": "Check the starting checkpoint",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/bank/README.md#check-the-starting-checkpoint",
+   "text": "Run these Bash commands from the repository root. Start each run from a separate copy of the same healthy latest.pt . It contains the network weights, Adam state, snapshots and iteration. Inspect the saved settings and repeat any non-default training options on the command line, especially --learning-rate . The examples assume 5,450 completed iterations and a target of 6,450. bash set -o pipefail read -r -p \"Path to the original healthy latest.pt? \" checkpoint && test -s \"$checkpoint\" && uv run python -c \"import sys, torch; c = torch.load(sys.argv[1], map location='cpu', weights only=False); print(c['iteration']); print(c['train config'])\" \"$checkpoint\" The launch blocks below use $checkpoint from this prompt. Run one experiment at a time to compare timings."
+  },
+  {
+   "doc": "bank/README.md",
+   "heading": "Bank-1 · Original replay and control-1",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/bank/README.md#bank-1--original-replay-and-control-1",
+   "text": "For historical reproduction, use the code before the replay fix (for example, commit e3dec82 ). In the original configuration, each of 32 bank rows in a minibatch of 4,096 ordinary decisions had the weight of 64 ordinary rows. Only the ordinary decisions could trigger the KL early stop. Performance collapsed during the run. bash mkdir -p runs && mkdir runs/bank-1 && cp -- \"$checkpoint\" runs/bank-1/latest.pt && uv run python scripts/train.py --run runs/bank-1 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 --bank 2>&1 tee -a runs/bank-1.log Run the control from the same starting weights with replay disabled. bash mkdir runs/control-1 && cp -- \"$checkpoint\" runs/control-1/latest.pt && uv run python scripts/train.py --run runs/control-1 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 2>&1 tee -a runs/control-1.log"
+  },
+  {
+   "doc": "bank/README.md",
+   "heading": "Bank-2 · Reduced row weight and KL early stop",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/bank/README.md#bank-2--reduced-row-weight-and-kl-early-stop",
+   "text": "Use the updated branch with the replay fix ( b7a818b or later). By default, --bank-weight 1 gives each bank row the same coefficient as one ordinary row. When the mean KL on bank positions exceeds target kl , PPO skips the remaining epochs and records stopped by branch as 1. Start in a fresh directory. Resuming a failed replay run would reload both its degraded network and its bank.jsonl . Reuse a completed control-1 if the checkpoint and settings match. bash git pull --ff-only && uv sync && mkdir -p runs && mkdir runs/bank-2 && cp -- \"$checkpoint\" runs/bank-2/latest.pt && uv run python scripts/train.py --run runs/bank-2 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 --bank 2>&1 tee -a runs/bank-2.log"
+  },
+  {
+   "doc": "bank/README.md",
+   "heading": "Reading the replay logs",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/bank/README.md#reading-the-replay-logs",
+   "text": "Each iteration reports the bank size, positions added ( + ), retired as solved ( s ) or too old ( a ), and candidates verified and accepted. For rejected candidates, pi and v count how often the policy or the value head picked the best measured move. Bank-2 also reports the bank rows, their clip fraction and KL, and prints stopped when the bank triggered the early stop. Every evaluation scores the 15 held-out puzzles. Their seeds are excluded from mining. To compare checkpoints, run the following command and substitute bank-2 for bank-1 to check the second experiment. bash uv run python scripts/puzzles.py --checkpoint runs/bank-1/latest.pt --checkpoint runs/control-1/latest.pt --details"
   },
   {
    "doc": "rulings.md",
