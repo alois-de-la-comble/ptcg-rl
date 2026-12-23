@@ -1,5 +1,7 @@
 # Rulings applied by the engine
 
+**English** / [Français](rulings.fr.md)
+
 Sources: [PTCG Legends, Rules by Era (2007-2010)](https://www.ptcglegends.com/rules-by-era) and the [EX-era compendium](https://compendium.pokegym.net/compendium-ex.html) (last updated Feb 2008). Points the compendium does not cover were settled for this project (28/11/2026).
 
 ## General rules

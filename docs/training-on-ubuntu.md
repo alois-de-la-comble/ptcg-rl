@@ -1,5 +1,7 @@
 # Training the Absolutions mirror agent on Ubuntu
 
+**English** / [Français](training-on-ubuntu.fr.md)
+
 This guide takes an Ubuntu machine with an NVIDIA GPU from nothing to a trained network you can play against. It was written for an RTX 3070 with an Intel Core i7. Other NVIDIA cards work the same way, only faster or slower.
 
 The training has three stages, all run from this repository:

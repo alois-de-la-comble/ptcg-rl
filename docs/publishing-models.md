@@ -1,5 +1,7 @@
 # Publishing and downloading trained models
 
+**English** / [Français](publishing-models.fr.md)
+
 **Trained a model? Share it.** Every model that plays well, or plays in an interesting way, makes the project better: a stronger opponent to play against, a new matchup covered, another training recipe to compare. Upload your model to the Hugging Face Hub and open a pull request that adds it to the list. Once it is merged, anyone who clones the repository can pick your model in the browser, credited with your name.
 
 This guide explains how models are shared, how to publish yours, and how the code finds and downloads models. Publishing takes three commands and a pull request. Downloading takes none: picking a model in the browser is enough.

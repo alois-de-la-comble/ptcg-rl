@@ -191,7 +191,7 @@
 <main>
 
 <header>
-  <div class="eyebrow"><a href="index.html">ptcg-rl docs</a> · walkthrough</div>
+  <div class="eyebrow"><a href="index.html">ptcg-rl docs</a> · walkthrough · English / <a href="walkthrough.fr.html" lang="fr" hreflang="fr" rel="alternate">Français</a></div>
   <h1>Teaching a machine to play the Absolutions mirror</h1>
   <p class="lede">A guided tour of the project: run a game, drive the engine from Python, write an agent, follow the heuristic agent through one decision, and measure whether a change helps. Each step has something you can run.</p>
   <nav class="toc">
@@ -513,7 +513,7 @@ if len(uids) != total or not uids.isdisjoint(seen_uids) or owners - {player.inde
       <p><code>game.limbo</code> exists for this check: a Trainer being played, or a card found by a search before it reaches the hand, is in no zone for a moment, and would otherwise read as a missing card.</p>
     </div>
   </details>
-  <p class="muted">The engine itself is explained step by step, in French, in <a href="engine.html">engine.html</a>.</p>
+  <p class="muted">The <a href="engine.html">game engine guide</a> walks through the rules step by step.</p>
 </section>
 
 <section id="agent">
@@ -842,7 +842,7 @@ uv run python scripts/bench.py --mode training --profile</code></pre>
       <tr><td><code>ptcg_rl/rl/</code></td><td>The network, PPO training, behaviour cloning, and published models (<code>hub.py</code>).</td></tr>
       <tr><td><code>scripts/</code></td><td>play, simulate, sweep_mirror, fit_weights, fuzz, bench, clone, train, export_model.</td></tr>
       <tr><td><code>docs/</code></td><td>Every page is listed, and searchable, on the <a href="index.html">docs home page</a>.</td></tr>
-      <tr><td><code>PLAN.md</code></td><td>The roadmap and the log of what was done, in French.</td></tr>
+      <tr><td><code>PLAN.md</code></td><td>The roadmap and progress log.</td></tr>
     </table>
   </div>
 </section>

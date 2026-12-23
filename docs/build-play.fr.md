@@ -1,0 +1,173 @@
+# Distribuer le jeu avec les modèles entraînés
+
+[English](build-play.md) / **Français**
+
+Une même commande produit **une archive pour le système et le processeur de la machine de build**.
+Le joueur décompresse le dossier, lance le serveur local et ouvre le jeu dans son navigateur.
+Il n'a besoin ni de Python, ni de `uv`, ni d'un compte Hugging Face.
+
+## Publier une version avec GitHub Actions
+
+Une fois le [workflow](../.github/workflows/release.yml) et les scripts présents dans le
+commit à distribuer, pousser **un nouveau tag** sur ce commit. Tous les noms de tags sont
+acceptés. Par exemple, pour une première version `v0.1.0` si ce tag est libre,
+
+```sh
+git tag -a v0.1.0 -m "PTCG Play v0.1.0"
+git push origin refs/tags/v0.1.0
+```
+
+Suivre [le build dans Actions](https://github.com/alois-de-la-comble/ptcg-rl/actions/workflows/release.yml).
+Le lien à communiquer aux joueurs est [la dernière release](https://github.com/alois-de-la-comble/ptcg-rl/releases/latest).
+Pousser les tags séparément. GitHub [ne déclenche pas l'événement au-delà de trois tags dans
+un même push](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push).
+Déplacer ou supprimer un tag existant ne déclenche aucune publication.
+
+1. Le workflow prépare un brouillon avec le jeton automatique `GITHUB_TOKEN` et le droit
+   `contents: write`. Aucun secret personnel n'est nécessaire.
+2. Quatre machines construisent les archives en parallèle. La CI installe les dépendances
+   d'inférence aux versions indiquées dans le workflow, dont PyTorch CPU sous Windows et
+   Linux. Elle n'installe pas TensorBoard. Chaque machine extrait son archive, démarre
+   le jeu et [joue un coup contre chaque modèle](../scripts/check_play.py) avec le Hub hors ligne.
+3. Les machines envoient directement les fichiers au brouillon. Aucun artefact intermédiaire
+   ni cache de dépendances Actions n'est conservé. Chaque fichier doit rester
+   [strictement sous 2 Gio](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas).
+4. [Le script de publication](../scripts/release_play.py) vérifie les quatre fichiers et le commit
+   du tag. Il publie la release avant de supprimer les anciennes releases de ce workflow
+   et leurs fichiers. Les tags Git et les releases manuelles restent intacts. Conserver
+   le commentaire invisible au début des notes de release, qui identifie les versions gérées.
+
+**En cas d'échec**, la dernière version fonctionnelle reste en ligne. Un build échoué
+entraîne la suppression du brouillon. Dans Actions, utiliser **Re-run all jobs** pour le
+recréer. Si le nettoyage a échoué après publication, la relance ou le prochain tag
+reprend le nettoyage. Deux versions peuvent donc coexister temporairement. Les publications
+sont [mises en file](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+Le numéro d'exécution du workflow détermine la version la plus récente, même pour des tags
+non numériques. Relancer une ancienne exécution ne remplace jamais une version plus récente.
+
+### Si GitHub ne trouve pas de Mac ARM64
+
+La version précédente reste disponible tant que la nouvelle n'est pas publiée.
+Pour terminer la publication depuis un Mac Apple Silicon, utiliser la procédure ci-dessous
+avec un tag qui contient la commande `upload-macos`. Elle nécessite GitHub CLI (`gh`) avec
+un compte autorisé à publier. Remplacer `v0.1.1` par le tag visé.
+
+Depuis la racine du dépôt, construire dans une copie propre du tag pendant que le job
+macOS attend une machine.
+
+```sh
+tag=v0.1.1
+git fetch origin "refs/tags/$tag:refs/tags/$tag"
+git worktree add --detach "../ptcg-play-$tag" "refs/tags/$tag"
+cd "../ptcg-play-$tag"
+uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build_play.py
+```
+
+Une fois les trois jobs Windows et Linux réussis, **pendant que le brouillon existe encore**
+et si macOS est toujours en attente, lancer la publication depuis cette même copie.
+
+```sh
+GITHUB_REPOSITORY=alois-de-la-comble/ptcg-rl uv run --no-project --python 3.13 python scripts/release_play.py upload-macos "$tag"
+```
+
+Le script contrôle le commit, les trois fichiers envoyés par Actions et le fonctionnement du
+jeu local. Il envoie l'archive Mac sans écraser un fichier existant, vérifie son SHA-256 puis
+publie les quatre archives ensemble. Attendre la confirmation de publication avant
+d'annuler le job restant. Si GitHub a déjà supprimé le brouillon après un échec,
+relancer **Re-run all jobs** et réutiliser l'archive du même tag.
+
+## 1. Choisir les machines de build
+
+[PyInstaller](https://pyinstaller.org/en/stable/) construit pour le système sur lequel il s'exécute.
+Utiliser une machine, une VM ou un job de CI natif par cible, avec la même révision Git.
+Voici les cibles pour lesquelles [uv.lock](../uv.lock) référence une roue PyTorch 2.15.0
+pour Python 3.13, la version de [ce dépôt](../.python-version).
+
+| Machine de build | Archive attendue dans `dist/` | Validation locale |
+|---|---|---|
+| macOS 14+ Apple Silicon | `ptcg-play-macos-arm64.tar.gz` | Testée sur Mac ARM64 |
+| Windows x64 | `ptcg-play-windows-x86_64.zip` | À tester sur Windows |
+| Linux x86-64 | `ptcg-play-linux-x86_64.tar.gz` | À tester sur Linux |
+| Linux ARM64 | `ptcg-play-linux-arm64.tar.gz` | À tester sur Linux |
+
+La disponibilité d'une roue ne garantit pas la compatibilité de l'archive. Le verrou actuel
+ne propose pas de roue PyTorch pour Mac Intel. Sous Linux, les roues ciblent `manylinux_2_28`.
+Construire sur la plus ancienne distribution glibc visée qui accepte toutes les dépendances
+([compatibilité Linux](https://pyinstaller.org/en/stable/usage.html#making-gnu-linux-apps-forward-compatible)).
+Le verrou Linux inclut des bibliothèques CUDA qui peuvent alourdir le build, même si le jeu fait
+l'inférence sur CPU.
+
+## 2. Construire sur chaque machine
+
+Installer [uv](https://docs.astral.sh/uv/getting-started/installation/) et récupérer la révision
+qui contient [scripts/build_play.py](../scripts/build_play.py). Depuis la racine du dépôt,
+exécuter la même commande dans PowerShell, Bash ou Zsh.
+
+```sh
+uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build_play.py
+```
+
+Le premier build nécessite Internet pour les dépendances et les modèles absents du cache.
+Le script affiche le chemin de l'archive à la fin. Un nouveau build de la même cible remplace
+l'archive précédente. Conserver une copie par version si nécessaire.
+
+- `--isolated` laisse le `.venv` de développement intact. `--locked` impose le verrou du projet.
+  Les deux versions indiquées après `--with` sont celles du test macOS.
+- Le script valide [data/models.json](../data/models.json), puis utilise
+  [fetch](../ptcg_rl/rl/hub.py) pour vérifier les empreintes SHA-256 et copier
+  `model.json` et `model.safetensors` de chaque modèle publié. Pour ajouter un modèle,
+  [le publier et mettre à jour le manifeste](publishing-models.fr.md), puis reconstruire.
+  Les checkpoints privés de `runs/` restent hors de l'archive.
+- Le [format dossier](https://pyinstaller.org/en/stable/operating-mode.html) évite d'extraire
+  PyTorch à chaque lancement et garde le cache d'images entre les parties. Distribuer
+  **l'archive entière**, avec `_internal/`. Les scans de `data/images/` sont exclus.
+  Distribuer l'archive issue du build avant de jouer, car le serveur télécharge les scans dans
+  le dossier extrait.
+
+## 3. Tester l'archive comme un joueur
+
+Extraire l'archive en dehors du dépôt dans un emplacement où le joueur peut écrire.
+Sous macOS et Linux, utiliser par exemple `tar -xzf ptcg-play-macos-arm64.tar.gz` en adaptant
+le nom. Ouvrir un terminal dans le dossier `ptcg-play` extrait.
+
+| Système | Lancement |
+|---|---|
+| Windows (PowerShell) | `.\ptcg-play.exe` |
+| macOS et Linux | `./ptcg-play` |
+
+1. Ouvrir [http://127.0.0.1:8000](http://127.0.0.1:8000) et laisser le terminal ouvert.
+   Si le port est occupé, ajouter `--port 8001` et ouvrir le port correspondant.
+2. Sélectionner **Absolutions** des deux côtés, puis **alois-destiny-mirror-v1** dans
+   **Opponent** et cliquer sur **New game**. Jouer un coup et vérifier que la partie avance.
+   Adapter ce test si le manifeste change. Le lancement par défaut utilise `random`.
+3. Vérifier la présence des illustrations avec Internet. Sans connexion au premier lancement,
+   les cartes restent jouables avec leur nom. Fermer l'onglet laisse le serveur actif.
+   L'arrêter avec **Ctrl+C**.
+
+### Vérifier que les poids sont bien embarqués
+
+Faire ce test sur une nouvelle extraction avec un cache Hugging Face vide. La graine 42
+sert uniquement à rejouer la même donne. Lancer l'une des commandes suivantes puis jouer
+un coup dans le navigateur. Un modèle présent dans le menu ne suffit pas à vérifier le chargement.
+
+**macOS et Linux**
+
+```sh
+HF_HUB_OFFLINE=1 HF_HUB_CACHE="$(mktemp -d)" ./ptcg-play --agent policy:model=alois-destiny-mirror-v1 --seed 42
+```
+
+**Windows, dans une nouvelle fenêtre PowerShell à fermer après le test**
+
+```powershell
+$env:HF_HUB_OFFLINE = "1"
+$env:HF_HUB_CACHE = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+.\ptcg-play.exe --agent policy:model=alois-destiny-mirror-v1 --seed 42
+```
+
+Ce test bloque l'accès au Hub. Les images utilisent un service distinct.
+En cas d'échec, vérifier que les deux fichiers du modèle sont présents sous
+`_internal/models/alois-destiny-mirror-v1/` et que le dossier `_internal` est resté à côté de l'exécutable.
+
+Ce build fournit un serveur en console. Il ne crée ni installateur, ni application Finder
+`.app`. Il ne configure aucune signature d'éditeur ou notarisation. Tester aussi le parcours
+de téléchargement sur une machine de chaque cible avant diffusion publique.

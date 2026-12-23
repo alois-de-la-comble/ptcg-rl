@@ -1,58 +1,94 @@
-"""The docs home page: its index is current, lists every doc, and its links land on a real section."""
+"""Both languages have a static catalogue, a current search index and working links."""
 
 import importlib.util
 import re
+from functools import cache
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("build_docs_index", ROOT / "scripts" / "build_docs_index.py")
 builder = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(builder)
+DOCS = builder.DOCS_DIR
 
 
-def test_the_search_index_and_the_home_page_are_current():
-    """After changing a doc: uv run python scripts/build_docs_index.py"""
-    index = builder.build()
-    assert builder.INDEX.read_text() == builder.render(index)
-    home = builder.HOME.read_text()
+@pytest.mark.parametrize("language", builder.LANGUAGES)
+def test_the_search_index_and_the_home_page_are_current(language):
+    """After changing a doc run uv run python scripts/build_docs_index.py."""
+    index = builder.build(language)
+    search = builder.localized("search-index.js", language)
+    home = (DOCS / builder.localized("index.html", language)).read_text()
+    assert f'src="{search}"' in home
+    assert (DOCS / search).read_text() == builder.render(index)
     assert home == builder.render_home(index, home)
 
 
-def test_the_home_page_lists_every_doc_without_a_script():
-    home = re.sub(r"<script.*?</script>", "", builder.HOME.read_text(), flags=re.S)
+@pytest.mark.parametrize("language", builder.LANGUAGES)
+def test_the_home_page_lists_every_doc_without_a_script(language):
+    home = (DOCS / builder.localized("index.html", language)).read_text()
+    home = re.sub(r"<script.*?</script>", "", home, flags=re.S)
     for doc in builder.DOCS:
-        assert f'href="{builder.doc_url(doc["file"])}"' in home, doc["file"]
+        file = builder.localized(doc["file"], language)
+        assert f'href="{builder.doc_url(file)}"' in home, file
 
 
-def test_every_doc_is_listed():
-    files = {path.name for path in builder.DOCS_DIR.iterdir() if path.suffix in (".html", ".md")} - {"index.html"}
-    assert files == {doc["file"] for doc in builder.DOCS}
+def test_every_doc_is_listed_in_both_languages():
+    files = {path.relative_to(DOCS).as_posix() for path in DOCS.rglob("*") if path.suffix in (".html", ".md")}
+    pages = ["index.html", *(doc["file"] for doc in builder.DOCS)]
+    assert files == {builder.localized(file, language) for file in pages for language in builder.LANGUAGES}
 
 
-def _anchors(file: str) -> set[str]:
-    path = builder.DOCS_DIR / file
+@cache
+def _anchors(path: Path) -> set[str]:
     if path.suffix == ".md":
         return {section["anchor"] for section in builder.markdown_sections(path)}
     return set(re.findall(r'\sid="([^"]+)"', path.read_text())) | {""}
 
 
 def test_the_links_between_docs_land_on_a_section():
-    links = [link for _, link in (step for task in builder.TASKS for step in task["steps"])]
-    for path in builder.DOCS_DIR.glob("*.html"):
-        links += [href for href in re.findall(r'href="([^"]+)"', path.read_text()) if not re.match(r"[a-z]+:|#", href)]
-    links += [href.removeprefix(builder.GITHUB) for href in re.findall(r'href="([^"]+)"', "".join(
-        path.read_text() for path in builder.DOCS_DIR.glob("*.html"))) if href.startswith(builder.GITHUB)]
-    for path in builder.DOCS_DIR.glob("*.md"):  # relative links between Markdown docs
-        links += [href for href in re.findall(r"\]\(([^)\s]+)\)", path.read_text()) if not re.match(r"[a-z]+:|#|\.\./", href)]
-    for link in links:
-        file, _, anchor = link.partition("#")
-        assert (builder.DOCS_DIR / file).is_file(), link
-        if file != "search-index.js":
-            assert anchor in _anchors(file), link
+    for path in [*DOCS.rglob("*.html"), *DOCS.rglob("*.md"), *ROOT.glob("PLAN*.md"), *ROOT.glob("README*.md")]:
+        text = path.read_text()
+        if path.suffix == ".html":
+            links = re.findall(r'(?:href|src)="([^"]+)"', text)
+        else:
+            links = re.findall(r"\]\(([^)\s]+)\)", re.sub(r"```.*?```", "", text, flags=re.S))
+        for link in links:
+            file, _, anchor = link.partition("#")
+            if file.startswith(builder.GITHUB):
+                target = DOCS / file.removeprefix(builder.GITHUB)
+            elif re.match(r"[a-z]+:", file):
+                continue
+            else:
+                target = (path.parent / file).resolve() if file else path
+            if target.is_relative_to(DOCS) or target.suffix == ".md":
+                assert target.is_file(), (path, link)
+                if anchor:
+                    assert anchor in _anchors(target), (path, link)
+
+
+def test_translations_link_both_ways_and_keep_examples():
+    for file in ["index.html", "../PLAN.md", "../README.md", *(doc["file"] for doc in builder.DOCS)]:
+        en = DOCS / file
+        fr = DOCS / builder.localized(file, "fr")
+        if en.suffix == ".html":
+            for page, other, language in [(en, fr, "en"), (fr, en, "fr")]:
+                assert f'<html lang="{language}">' in page.read_text()
+                assert f'href="{other.name}"' in page.read_text()
+            assert _anchors(en) == _anchors(fr), file
+            pattern = r"<pre\b.*?</pre>"
+        else:
+            assert f"[Français]({fr.name})" in en.read_text()
+            assert f"[English]({en.name})" in fr.read_text()
+            assert re.findall(r"^#+ ", en.read_text(), re.M) == re.findall(r"^#+ ", fr.read_text(), re.M), file
+            pattern = r"^```.*?^```"
+        assert re.findall(pattern, en.read_text(), re.M | re.S) == re.findall(pattern, fr.read_text(), re.M | re.S), file
 
 
 def test_markdown_anchors_follow_github():
     assert builder.github_slug("1. The environment") == "1-the-environment"
+    assert builder.github_slug("8. Suivre l’entraînement") == "8-suivre-lentraînement"
     assert builder.github_slug("Observations after a game against the agent (29/11/2026)") == (
         "observations-after-a-game-against-the-agent-29112026"
     )

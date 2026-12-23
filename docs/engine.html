@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Moteur ptcg-rl</title>
+<title>The game engine · ptcg-rl</title>
 <style>
   :root {
     --bg: #f7f6f2;
@@ -155,244 +155,244 @@
 <main>
 
 <header>
-  <div class="eyebrow"><a href="index.html">ptcg-rl docs</a> · explication</div>
-  <h1>Le moteur de jeu</h1>
-  <p class="lede">Le programme qui fait jouer des parties de Pokémon JCC à une machine : ce qu'il fait, pourquoi il est construit ainsi, et comment on s'assure qu'il ne se trompe pas.</p>
+  <div class="eyebrow"><a href="index.html">ptcg-rl docs</a> · explainer · <span lang="en">English</span> / <a href="engine.fr.html" lang="fr" hreflang="fr" rel="alternate">Français</a></div>
+  <h1>The game engine</h1>
+  <p class="lede">How a computer plays the Pokémon TCG, why the engine works the way it does, and how we check that it gets the rules right.</p>
   <nav class="toc">
-    <a href="#pourquoi">Pourquoi</a><a href="#questions">Des questions</a><a href="#partie">Une partie</a>
-    <a href="#voir">Ce qu'on voit</a><a href="#cartes">Les cartes</a><a href="#hasard">Le hasard</a>
-    <a href="#juste">Fiabilité</a><a href="#apprendre">L'apprentissage</a><a href="#fichiers">Les fichiers</a>
+    <a href="#pourquoi">Why an engine?</a><a href="#questions">Decisions</a><a href="#partie">A game</a>
+    <a href="#voir">What players see</a><a href="#cartes">Cards</a><a href="#hasard">Randomness</a>
+    <a href="#juste">Testing</a><a href="#apprendre">Learning</a><a href="#fichiers">Files</a>
   </nav>
 </header>
 
 <!-- 1 -->
 <section id="pourquoi">
-  <h2><span class="n">01</span>Pourquoi un moteur ?</h2>
-  <p>Le but du projet est qu'un programme apprenne à bien jouer le deck <b>Absolutions</b> (champion du monde 2007), en miroir. Un programme apprend en jouant, et il lui faut des <b>millions de parties</b>. Personne ne peut arbitrer autant de parties à la main.</p>
-  <p>Il faut donc un arbitre automatique qui connaît toutes les règles et toutes les cartes. C'est le moteur. Il ne décide jamais à la place d'un joueur : il arbitre. Il a trois rôles :</p>
+  <h2><span class="n">01</span>Why do we need an engine?</h2>
+  <p>Our goal is to teach a program to play the <b>Absolutions</b> deck that won the 2007 World Championships. In this mirror match, both players use the same deck. Learning by playing takes <b>millions of games</b>. No human judge could oversee that many games.</p>
+  <p>The engine acts as a judge who knows every rule and every card in the deck. Players make their own decisions. The engine has three jobs.</p>
   <div class="grid g3">
-    <div class="card"><span class="icon">⚖️</span><h4>Arbitrer</h4><p>Appliquer les règles et les effets des cartes : dégâts, Faiblesse, KO, Récompenses, fin de partie.</p></div>
-    <div class="card"><span class="icon">📋</span><h4>Proposer</h4><p>À chaque instant, dire exactement quels coups sont permis, ni plus ni moins.</p></div>
-    <div class="card"><span class="icon">🙈</span><h4>Cacher</h4><p>Ne montrer à chaque joueur que ce qu'il a le droit de voir, comme autour d'une vraie table.</p></div>
+    <div class="card"><span class="icon">⚖️</span><h4>Enforce the rules</h4><p>Apply card effects, calculate damage and Weakness, resolve Knock Outs and Prizes, and determine when the game ends.</p></div>
+    <div class="card"><span class="icon">📋</span><h4>List legal moves</h4><p>At each decision, give the player every legal option and exclude all illegal ones.</p></div>
+    <div class="card"><span class="icon">🙈</span><h4>Hide private information</h4><p>Show each player only what they could see if they were sitting at the table.</p></div>
   </div>
 </section>
 
 <!-- 2 -->
 <section id="questions">
-  <h2><span class="n">02</span>L'idée centrale : le moteur pose des questions</h2>
-  <p>Toute la partie se résume à un dialogue. Le moteur avance tout seul jusqu'au moment où un joueur doit faire un choix. Il s'arrête alors et pose une <b>question</b> : qui doit choisir, et la liste des réponses possibles. Le joueur répond par un simple <b>numéro</b>, et le moteur reprend jusqu'à la question suivante.</p>
+  <h2><span class="n">02</span>The engine asks questions</h2>
+  <p>Think of a game as a conversation. The engine runs until a player has a choice to make. It pauses and asks a <b>question</b> that specifies who must choose and lists all the legal options. The player replies with an option <b>number</b>, and the engine runs until the next question.</p>
   <figure>
-    <svg viewBox="0 0 640 250" role="img" aria-label="Le moteur envoie une question au joueur, qui renvoie un numéro d'option">
+    <svg viewBox="0 0 640 250" role="img" aria-label="The engine sends a question to the player, who replies with an option number">
       <defs>
         <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
       </defs>
       <text x="320" y="20" text-anchor="middle" class="svg-text">Question</text>
-      <text x="320" y="40" text-anchor="middle" class="svg-small">« que fais-tu ? » + options 0, 1, 2…</text>
+      <text x="320" y="40" text-anchor="middle" class="svg-small">“What do you do?” + options 0, 1, 2…</text>
       <path d="M200,100 C290,58 350,58 440,100" fill="none" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#ah)"/>
       <rect x="10" y="75" width="190" height="100" rx="14" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
-      <text x="105" y="120" text-anchor="middle" class="svg-text">Moteur</text>
-      <text x="105" y="142" text-anchor="middle" class="svg-small">règles + cartes</text>
+      <text x="105" y="120" text-anchor="middle" class="svg-text">Engine</text>
+      <text x="105" y="142" text-anchor="middle" class="svg-small">rules + cards</text>
       <rect x="440" y="75" width="190" height="100" rx="14" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.5"/>
-      <text x="535" y="120" text-anchor="middle" class="svg-text">Joueur</text>
-      <text x="535" y="142" text-anchor="middle" class="svg-small">qui qu'il soit</text>
+      <text x="535" y="120" text-anchor="middle" class="svg-text">Player</text>
+      <text x="535" y="142" text-anchor="middle" class="svg-small">human or agent</text>
       <path d="M440,150 C350,192 290,192 200,150" fill="none" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#ah)"/>
-      <text x="320" y="222" text-anchor="middle" class="svg-text">Réponse</text>
-      <text x="320" y="242" text-anchor="middle" class="svg-small">un numéro d'option, par ex. 2</text>
+      <text x="320" y="222" text-anchor="middle" class="svg-text">Answer</text>
+      <text x="320" y="242" text-anchor="middle" class="svg-small">an option number, such as 2</text>
     </svg>
   </figure>
-  <p>Voici à quoi ressemble une vraie question, prise au milieu d'une partie :</p>
+  <p>Here’s a question from the middle of a game.</p>
   <div class="decision">
-    <div class="head"><span>Joueur 0 — choisis une action</span><span>tour 7</span></div>
+    <div class="head"><span>Player 0 — choose an action</span><span>turn 7</span></div>
     <ol>
-      <li>Poser Absol ex sur le Banc</li>
-      <li>Évoluer Eevee en Jolteon ex</li>
-      <li class="picked">Attacher Lightning Energy à Eevee<span class="tag">choisi</span></li>
-      <li>Jouer Holon Mentor</li>
-      <li>Rear Kick <span class="muted">(attaque)</span></li>
-      <li>Fin du tour</li>
+      <li>Bench Absol ex</li>
+      <li>Evolve Eevee into Jolteon ex</li>
+      <li class="picked">Attach Lightning Energy to Eevee<span class="tag">selected</span></li>
+      <li>Play Holon Mentor</li>
+      <li>Rear Kick <span class="muted">(attack)</span></li>
+      <li>End turn</li>
     </ol>
   </div>
-  <p>Les questions ne portent pas toutes sur l'action du tour. Le moteur interroge aussi un joueur pendant la résolution d'un effet :</p>
+  <p>Choosing an action is just one kind of decision. The engine can also ask questions while resolving a card effect.</p>
   <div class="chips">
-    <span class="chip">Quel Pokémon viser ?</span><span class="chip">Quelle carte prendre dans le deck ?</span>
-    <span class="chip">Quelle carte défausser ?</span><span class="chip">Combien de cartes piocher ?</span>
-    <span class="chip">Utiliser ce Poké-Power ?</span><span class="chip">Quel Pokémon envoyer au front ?</span>
+    <span class="chip">Which Pokémon do you target?</span><span class="chip">Which card do you take from the deck?</span>
+    <span class="chip">Which card do you discard?</span><span class="chip">How many cards do you draw?</span>
+    <span class="chip">Use this Poké-Power?</span><span class="chip">Which Pokémon do you promote?</span>
   </div>
-  <p>Quand il n'y a qu'une seule réponse possible, le moteur la choisit lui-même et ne dérange personne.</p>
+  <p>When there’s only one legal answer, the engine chooses it automatically.</p>
 
-  <h3>Pourquoi c'est la bonne idée : n'importe qui peut répondre</h3>
-  <p>Comme le joueur n'a qu'à choisir un numéro dans une liste, le moteur ne sait pas et n'a pas besoin de savoir qui répond. Les quatre types de joueurs prévus dans le projet se branchent tous de la même façon :</p>
+  <h3>Why this works for any player</h3>
+  <p>All the engine needs is a number from the list. That lets all four kinds of players use the same interface.</p>
   <div class="players">
-    <div class="card player"><span class="icon">🧑</span><h4>Un humain</h4><p>via une interface</p><span class="phase">phase 3</span></div>
-    <div class="card player"><span class="icon">🎲</span><h4>Le hasard</h4><p>un numéro tiré au sort</p><span class="phase">phase 2</span></div>
-    <div class="card player"><span class="icon">📏</span><h4>Une heuristique</h4><p>des règles écrites à la main</p><span class="phase">phase 4</span></div>
-    <div class="card player"><span class="icon">🧠</span><h4>Un réseau de neurones</h4><p>qui apprend à choisir</p><span class="phase">phase 5</span></div>
+    <div class="card player"><span class="icon">🧑</span><h4>Human</h4><p>chooses in the browser</p><span class="phase">phase 3</span></div>
+    <div class="card player"><span class="icon">🎲</span><h4>Random agent</h4><p>picks a number at random</p><span class="phase">phase 2</span></div>
+    <div class="card player"><span class="icon">📏</span><h4>Heuristic agent</h4><p>follows hand-written rules</p><span class="phase">phase 4</span></div>
+    <div class="card player"><span class="icon">🧠</span><h4>Neural network</h4><p>learns which option to pick</p><span class="phase">phase 5</span></div>
   </div>
 </section>
 
 <!-- 3 -->
 <section id="partie">
-  <h2><span class="n">03</span>Une partie, du début à la fin</h2>
-  <p>Le moteur suit les règles officielles de 2007. Une partie se déroule ainsi. Les étapes marquées <span class="q" style="position:static">?</span> sont celles où il pose des questions.</p>
+  <h2><span class="n">03</span>A game from start to finish</h2>
+  <p>The engine follows the official 2007 rules. A <span class="q" style="position:static">?</span> marks each step where the engine asks a question.</p>
   <div class="flow">
-    <div class="step"><span class="q">?</span><b>Mise en place</b><span>Mélange, 7 cartes en main, mulligan s'il n'y a aucun Pokémon de Base. Chacun place son Pokémon Actif et son Banc, puis 6 cartes Récompense face cachée. Pile ou face pour savoir qui commence.</span></div>
+    <div class="step"><span class="q">?</span><b>Setup</b><span>Shuffle and draw 7 cards. Take a mulligan if you have no Basic Pokémon. Each player puts down an Active Pokémon, sets up their Bench and lays out 6 Prize cards face down. Flip a coin to see who goes first.</span></div>
     <div class="down">↓</div>
     <div class="turn">
-      <span class="turn-label">Chaque tour</span>
+      <span class="turn-label">Each turn</span>
       <div class="turn-steps">
-        <div class="step"><b>1. Piocher</b><span>Une carte. Impossible si le deck est vide : la partie est perdue.</span></div>
-        <div class="step"><span class="q">?</span><b>2. Agir</b><span>Dans l'ordre qu'on veut : poser des Pokémon, évoluer, attacher une Énergie, jouer des Dresseurs, battre en retraite.</span></div>
-        <div class="step"><span class="q">?</span><b>3. Attaquer</b><span>Facultatif. L'attaque termine le tour. Les Pokémon KO sont défaussés et l'adversaire prend des Récompenses.</span></div>
-        <div class="step"><b>4. Entre les tours</b><span>Effets de fin de tour (Paralysie…) et nouveaux KO éventuels.</span></div>
+        <div class="step"><b>1. Draw</b><span>Draw one card. If your deck is empty, you lose.</span></div>
+        <div class="step"><span class="q">?</span><b>2. Take actions</b><span>In any order, bench Pokémon, evolve, attach an Energy, play Trainers or retreat.</span></div>
+        <div class="step"><span class="q">?</span><b>3. Attack</b><span>Attacking is optional and ends your turn. Discard any Knocked Out Pokémon. For each Knocked Out Pokémon, its owner’s opponent takes Prizes.</span></div>
+        <div class="step"><b>4. Between turns</b><span>Resolve end-of-turn effects such as Paralysis and check for further Knock Outs.</span></div>
       </div>
-      <div class="loop">↺ puis c'est au tour de l'adversaire</div>
+      <div class="loop">↺ Now it’s your opponent’s turn</div>
     </div>
     <div class="down">↓</div>
-    <div class="step end"><b>Fin de la partie</b><span>Dès qu'un joueur a pris ses 6 Récompenses, que l'adversaire n'a plus de Pokémon en jeu, ou qu'il ne peut plus piocher.</span></div>
+    <div class="step end"><b>Game over</b><span>You win when you take all 6 Prizes, your opponent has no Pokémon left in play, or your opponent can’t draw at the start of their turn.</span></div>
   </div>
-  <p class="muted">Quelques règles propres à 2007 sont incluses, par exemple : le joueur qui commence ne peut jouer aucune carte Dresseur à son premier tour, mais il peut attaquer.</p>
+  <p class="muted">Some rules are specific to the 2007 format. For example, the player who goes first can attack on their first turn, but can’t play any Trainer cards that turn.</p>
 </section>
 
 <!-- 4 -->
 <section id="voir">
-  <h2><span class="n">04</span>Ce que le moteur sait, ce que le joueur voit</h2>
-  <p>Le moteur connaît tout : l'ordre des decks, les mains, les cartes Récompense. Un joueur, lui, ne voit que ce qu'il verrait autour d'une vraie table. Le moteur fabrique donc pour chaque joueur une <b>vue</b> filtrée, et c'est uniquement cette vue que le joueur reçoit avec la question.</p>
+  <h2><span class="n">04</span>What the engine knows and what the player sees</h2>
+  <p>The engine knows the order of both decks, the cards in both hands and every face-down Prize card. For each player, it builds a filtered <b>view</b> that shows only what they could see at a real table. That’s the only information about the game state the player receives with the question.</p>
   <div class="grid g2">
     <div class="board">
-      <h4>🔓 Le moteur</h4>
-      <div class="row"><span class="lbl">Main de l'adversaire</span><span class="c">Mew ex</span><span class="c">Scott</span><span class="c">Lightning</span></div>
-      <div class="row"><span class="lbl">Deck de l'adversaire, dans l'ordre</span><span class="c">Eevee</span><span class="c">Windstorm</span><span class="c">Jirachi ex</span><span class="count">… 38 de plus</span></div>
-      <div class="row"><span class="lbl">Récompenses de l'adversaire</span><span class="c">Absol ex</span><span class="c">Multi</span><span class="c">Psychic</span><span class="count">…</span></div>
-      <div class="row"><span class="lbl">Pokémon en jeu</span><span class="c">Jolteon ex · 30 dégâts</span><span class="c">Eevee</span></div>
+      <h4>🔓 The engine</h4>
+      <div class="row"><span class="lbl">Opponent’s hand</span><span class="c">Mew ex</span><span class="c">Scott</span><span class="c">Lightning</span></div>
+      <div class="row"><span class="lbl">Opponent’s deck, in order</span><span class="c">Eevee</span><span class="c">Windstorm</span><span class="c">Jirachi ex</span><span class="count">… 38 more</span></div>
+      <div class="row"><span class="lbl">Opponent’s Prize cards</span><span class="c">Absol ex</span><span class="c">Multi</span><span class="c">Psychic</span><span class="count">…</span></div>
+      <div class="row"><span class="lbl">Pokémon in play</span><span class="c">Jolteon ex · 30 damage</span><span class="c">Eevee</span></div>
     </div>
     <div class="board">
-      <h4>🔒 Ce que voit le joueur 0</h4>
-      <div class="row"><span class="lbl">Main de l'adversaire</span><span class="c back">.</span><span class="c back">.</span><span class="c back">.</span><span class="count">3 cartes</span></div>
-      <div class="row"><span class="lbl">Deck de l'adversaire</span><span class="c back">.</span><span class="count">41 cartes</span></div>
-      <div class="row"><span class="lbl">Récompenses de l'adversaire</span><span class="c back">.</span><span class="c back">.</span><span class="c back">.</span><span class="count">6 cartes</span></div>
-      <div class="row"><span class="lbl">Pokémon en jeu</span><span class="c">Jolteon ex · 30 dégâts</span><span class="c">Eevee</span></div>
+      <h4>🔒 Player 0’s view</h4>
+      <div class="row"><span class="lbl">Opponent’s hand</span><span class="c back">.</span><span class="c back">.</span><span class="c back">.</span><span class="count">3 cards</span></div>
+      <div class="row"><span class="lbl">Opponent’s deck</span><span class="c back">.</span><span class="count">41 cards</span></div>
+      <div class="row"><span class="lbl">Opponent’s Prize cards</span><span class="c back">.</span><span class="c back">.</span><span class="c back">.</span><span class="count">6 cards</span></div>
+      <div class="row"><span class="lbl">Pokémon in play</span><span class="c">Jolteon ex · 30 damage</span><span class="c">Eevee</span></div>
     </div>
   </div>
   <div class="callout">
-    <p><b>Pourquoi c'est important.</b> Si le programme voyait la main adverse pendant l'entraînement, il apprendrait à s'en servir. Il deviendrait très fort… et incapable de jouer face à un vrai adversaire, où cette information n'existe pas.</p>
+    <p><b>Why this matters.</b> If the agent could see its opponent’s hand during training, it would learn to rely on that information. It might play very well in training and then struggle against a real opponent whose hand it can’t see.</p>
   </div>
 </section>
 
 <!-- 5 -->
 <section id="cartes">
-  <h2><span class="n">05</span>Les cartes : des règles communes et des exceptions</h2>
-  <p>L'essentiel d'une partie est commun à toutes les cartes : une attaque inflige des dégâts, la Faiblesse les double, un Pokémon dont les dégâts atteignent ses PV est KO… Chaque carte ajoute ensuite sa petite exception : un <b>effet</b>.</p>
-  <p>Le moteur est donc séparé en deux. Le <b>cœur</b> applique les règles communes. Un <b>catalogue d'effets</b>, rangé par nom de carte, contient les exceptions. À certains moments précis, le cœur regarde dans le catalogue si la carte concernée a un effet, et le déclenche :</p>
+  <h2><span class="n">05</span>How card effects change the rules</h2>
+  <p>Most cards follow the same rules. An attack deals damage, Weakness doubles it in this deck, and a Pokémon is Knocked Out when its damage reaches its HP. A card can introduce an exception through an <b>effect</b>.</p>
+  <p>This gives the engine two parts. The <b>core</b> applies the shared rules. An <b>effect registry</b>, keyed by card name, holds the exceptions. At specific points in the game, the core looks up the card and triggers any matching effect.</p>
   <div class="hooks">
-    <div class="hook"><div class="when">Une attaque est lancée</div><div class="arrow">→</div><div class="who">l'effet de l'attaque (ex. Psyloop compte les Dresseurs adverses)</div></div>
-    <div class="hook"><div class="when">Un Pokémon est posé depuis la main</div><div class="arrow">→</div><div class="who">son Poké-Power (ex. Absol ex déplace des marqueurs)</div></div>
-    <div class="hook"><div class="when">On fait évoluer depuis la main</div><div class="arrow">→</div><div class="who">son Poké-Power (ex. Vaporeon ex fait remélanger la main adverse)</div></div>
-    <div class="hook"><div class="when">On joue un Dresseur</div><div class="arrow">→</div><div class="who">son effet (ex. Holon Mentor : défausser, puis chercher 3 Pokémon)</div></div>
+    <div class="hook"><div class="when">A Pokémon attacks</div><div class="arrow">→</div><div class="who">The attack’s effect runs. For example, Psyloop counts the opponent’s Trainer cards in play.</div></div>
+    <div class="hook"><div class="when">You play a Pokémon from your hand</div><div class="arrow">→</div><div class="who">Its Poké-Power can trigger. Absol ex lets you move damage counters.</div></div>
+    <div class="hook"><div class="when">You evolve a Pokémon from your hand</div><div class="arrow">→</div><div class="who">Its Poké-Power can trigger. Vaporeon ex makes your opponent shuffle their hand into their deck.</div></div>
+    <div class="hook"><div class="when">You play a Trainer</div><div class="arrow">→</div><div class="who">The Trainer’s effect runs. Holon Mentor lets you discard a card, then search for up to 3 Basic Pokémon.</div></div>
   </div>
-  <p>Un effet peut lui-même poser des questions, avec le même mécanisme que tout le reste. Voici par exemple ce qui se passe quand on fait évoluer Eevee en <b>Jolteon ex</b> :</p>
+  <p>Card effects ask questions through the same interface. Here’s what happens when you evolve Eevee into <b>Jolteon ex</b>.</p>
   <ol class="story">
-    <li>Le joueur choisit l'option <i>« Évoluer Eevee en Jolteon ex »</i>.</li>
-    <li>Le cœur place Jolteon ex sur Eevee, puis trouve dans le catalogue que Jolteon ex a un pouvoir qui se déclenche à l'évolution.</li>
-    <li>L'effet pose sa question : <i>« Utiliser Evolutionary Thunder ? »</i> Le joueur répond oui.</li>
-    <li>L'effet place 1 marqueur de dégâts sur chaque Pokémon adverse.</li>
-    <li>Le cœur reprend la main et vérifie les KO. Un Eevee adverse déjà blessé tombe, et le joueur prend sa Récompense.</li>
+    <li>The player chooses <i>“Evolve Eevee into Jolteon ex”</i>.</li>
+    <li>The core places Jolteon ex on top of Eevee and looks it up in the registry. Jolteon ex has a Poké-Power that triggers on evolution.</li>
+    <li>The effect asks <i>“Use Evolutionary Thunder?”</i> The player says yes.</li>
+    <li>The effect places 1 damage counter on each of the opponent’s Pokémon.</li>
+    <li>The core checks for Knock Outs. An opposing Eevee that already had damage on it is Knocked Out, and the player takes a Prize.</li>
   </ol>
-  <p class="muted">Certaines cartes sont ambiguës, par exemple Mew ex qui copie l'attaque d'un autre Pokémon. Chaque décision prise et sa source sont notées dans <code>docs/rulings.md</code>.</p>
+  <p class="muted">Some cards leave room for interpretation. For example, what happens when Mew ex copies another Pokémon’s attack? We record each ruling and its source in <code>docs/rulings.md</code>.</p>
 </section>
 
 <!-- 6 -->
 <section id="hasard">
-  <h2><span class="n">06</span>Le hasard, sous contrôle</h2>
-  <p>Le jeu contient du hasard : mélanges, pile ou face. Dans le moteur, tout ce hasard vient d'une seule source, initialisée par un nombre appelé la <b>graine</b>. Avec la même graine et les mêmes réponses, on obtient exactement la même partie, au pile ou face près.</p>
+  <h2><span class="n">06</span>Controlling randomness</h2>
+  <p>Shuffling decks and flipping coins both involve chance. All randomness in the engine comes from a single generator initialized with a number called the <b>seed</b>. Give the engine the same seed and the same answers and you’ll get exactly the same game, down to the last coin flip.</p>
   <div class="seedrow">
-    <span class="seed">graine 42</span><span class="eq">+</span>
+    <span class="seed">seed 42</span><span class="eq">+</span>
     <span class="ans">3</span><span class="ans">0</span><span class="ans">5</span><span class="ans">1</span><span class="ans">…</span>
-    <span class="eq">=</span><span class="same">toujours la même partie</span>
+    <span class="eq">=</span><span class="same">the same game every time</span>
   </div>
   <div class="grid g3">
-    <div class="card"><h4>Reproduire un bug</h4><p>Une partie bizarre se rejoue à l'identique à partir de sa graine.</p></div>
-    <div class="card"><h4>Copier une partie</h4><p>Pour dupliquer une partie en cours, on la rejoue depuis le début.</p></div>
-    <div class="card"><h4>Comparer équitablement</h4><p>Deux joueurs peuvent être testés sur exactement les mêmes mélanges.</p></div>
+    <div class="card"><h4>Reproduce a bug</h4><p>Use the seed and recorded choices to replay a game that went wrong.</p></div>
+    <div class="card"><h4>Copy a game</h4><p>To duplicate a game in progress, replay it from the start up to the current decision.</p></div>
+    <div class="card"><h4>Compare players fairly</h4><p>Test two players on exactly the same shuffles.</p></div>
   </div>
 </section>
 
 <!-- 7 -->
 <section id="juste">
-  <h2><span class="n">07</span>Comment on sait que c'est juste</h2>
-  <p>Un moteur faux apprendrait au programme un jeu qui n'existe pas. Deux filets de sécurité l'en empêchent.</p>
-  <h3>Des tests ciblés</h3>
-  <p>Pour chaque carte et chaque règle, on construit une situation à la main et on vérifie le résultat. Par exemple : <i>« Jolteon ex évolue et l'adversaire a 3 Pokémon → chacun reçoit 1 marqueur »</i>, ou <i>« le premier joueur ne peut pas jouer de Dresseur à son premier tour »</i>.</p>
-  <h3>Des parties au hasard, par milliers</h3>
-  <p>On fait jouer au moteur des parties où chaque réponse est tirée au sort. Ces parties n'ont aucun sens stratégique, et c'est justement leur intérêt : elles explorent des situations que personne n'aurait pensé à tester. Après chaque question, le moteur vérifie des règles qui doivent toujours être vraies :</p>
+  <h2><span class="n">07</span>How we check the rules</h2>
+  <p>A mistake in the engine could teach the agent to play a game that doesn’t exist. We use two kinds of tests to catch mistakes.</p>
+  <h3>Targeted tests</h3>
+  <p>For each card and rule, we set up a position by hand and check the outcome. For example, <i>“When Eevee evolves into Jolteon ex and uses its power, each of the opponent’s 3 Pokémon gets 1 damage counter”</i> or <i>“The player who goes first can’t play a Trainer on their first turn”</i>.</p>
+  <h3>Thousands of random games</h3>
+  <p>We play games by choosing every answer at random. These players have no strategy, which makes them useful for testing. They reach positions we might never think to set up by hand. After each decision, the tests check that the game still obeys rules like these.</p>
   <ul class="checks">
-    <li>chaque joueur a toujours ses 60 cartes, réparties entre ses zones ;</li>
-    <li>une carte n'est jamais à deux endroits à la fois ;</li>
-    <li>le Banc ne dépasse jamais sa limite (5, ou 3 avec Giant Stump) ;</li>
-    <li>les dégâts sont toujours positifs et multiples de 10 ;</li>
-    <li>aucun Pokémon KO n'est resté en jeu.</li>
+    <li>Each player still has all 60 cards across their zones.</li>
+    <li>No card is in two places at once.</li>
+    <li>The Bench stays within its limit of 5 Pokémon, or 3 with Giant Stump.</li>
+    <li>Damage is a nonnegative multiple of 10.</li>
+    <li>No Knocked Out Pokémon remains in play after Knock Outs resolve.</li>
   </ul>
   <div class="grid g4">
-    <div class="stat"><div class="v">46</div><div class="k">tests ciblés, tous verts</div></div>
-    <div class="stat"><div class="v">100 000</div><div class="k">parties aléatoires</div></div>
-    <div class="stat"><div class="v">0</div><div class="k">erreur ou règle violée</div></div>
-    <div class="stat"><div class="v">51 s</div><div class="k">pour les jouer, sur 8 cœurs</div></div>
+    <div class="stat"><div class="v">46</div><div class="k">targeted tests, all passing</div></div>
+    <div class="stat"><div class="v">100,000</div><div class="k">random games</div></div>
+    <div class="stat"><div class="v">0</div><div class="k">errors or rule violations</div></div>
+    <div class="stat"><div class="v">51 s</div><div class="k">to play them on 8 cores</div></div>
   </div>
 </section>
 
 <!-- 8 -->
 <section id="apprendre">
-  <h2><span class="n">08</span>Et l'apprentissage, dans tout ça ?</h2>
-  <p>Le programme qui apprendra (phase 5) est un joueur comme les autres : il reçoit une question et répond par un numéro. Au début, il répond à peu près au hasard. À la fin de chaque partie, le moteur annonce qui a gagné. Le programme ajuste alors légèrement sa façon de répondre, pour rendre plus probables les choix qui ont mené à la victoire. Puis il rejoue, des millions de fois, contre lui-même.</p>
+  <h2><span class="n">08</span>How does the agent learn?</h2>
+  <p>The learning agent in phase 5 plays like any other player. It receives a question and replies with a number. At first, its answers are almost random. At the end of each game, the engine announces the winner. The agent makes a small adjustment to increase the probability of choosing moves that led to a win. Then it plays against itself again, millions of times.</p>
   <figure>
-    <svg viewBox="0 0 640 230" role="img" aria-label="Cycle : jouer une partie, connaître le résultat, ajuster ses réponses">
+    <svg viewBox="0 0 640 230" role="img" aria-label="The agent plays a game, learns the outcome and adjusts how it chooses its moves">
       <defs>
         <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
       </defs>
       <rect x="225" y="10" width="190" height="62" rx="12" fill="var(--surface)" stroke="var(--border)"/>
-      <text x="320" y="38" text-anchor="middle" class="svg-text">Jouer une partie</text>
-      <text x="320" y="58" text-anchor="middle" class="svg-small">questions → réponses</text>
+      <text x="320" y="38" text-anchor="middle" class="svg-text">Play a game</text>
+      <text x="320" y="58" text-anchor="middle" class="svg-small">questions → answers</text>
       <rect x="430" y="150" width="190" height="62" rx="12" fill="var(--surface)" stroke="var(--border)"/>
-      <text x="525" y="178" text-anchor="middle" class="svg-text">Résultat</text>
-      <text x="525" y="198" text-anchor="middle" class="svg-small">victoire ou défaite</text>
+      <text x="525" y="178" text-anchor="middle" class="svg-text">Outcome</text>
+      <text x="525" y="198" text-anchor="middle" class="svg-small">win or loss</text>
       <rect x="20" y="150" width="190" height="62" rx="12" fill="var(--surface)" stroke="var(--border)"/>
-      <text x="115" y="178" text-anchor="middle" class="svg-text">Ajuster</text>
-      <text x="115" y="198" text-anchor="middle" class="svg-small">favoriser les bons choix</text>
+      <text x="115" y="178" text-anchor="middle" class="svg-text">Update</text>
+      <text x="115" y="198" text-anchor="middle" class="svg-small">favor successful moves</text>
       <path d="M415,55 C480,70 520,105 525,148" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#ah2)"/>
       <path d="M430,195 L212,195" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#ah2)"/>
       <path d="M115,150 C120,105 160,70 223,55" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#ah2)"/>
     </svg>
   </figure>
-  <p>Dans cette boucle, le moteur apporte trois choses :</p>
+  <p>The engine supplies three things in this loop.</p>
   <div class="grid g3">
-    <div class="card"><h4>La situation</h4><p>La vue filtrée, sans information cachée.</p></div>
-    <div class="card"><h4>Les coups permis</h4><p>Le programme n'a jamais à apprendre les règles : il ne voit que des options légales.</p></div>
-    <div class="card"><h4>Le résultat</h4><p>Qui a gagné, et de quelle façon.</p></div>
+    <div class="card"><h4>The position</h4><p>A filtered view that leaves out hidden information.</p></div>
+    <div class="card"><h4>Legal moves</h4><p>The agent only sees legal options, so it doesn’t have to learn the rules.</p></div>
+    <div class="card"><h4>The outcome</h4><p>Who won and how.</p></div>
   </div>
   <div class="callout">
-    <p><b>Pourquoi la vitesse compte.</b> Le moteur joue environ <b>245 parties par seconde et par cœur</b> avec des réponses aléatoires, soit à peu près un million de parties en 8 minutes et demie sur 8 cœurs. Avec un réseau de neurones qui réfléchit à chaque coup, ce sera plus lent. Mais c'est le moteur qui fixe la limite, et elle est confortable pour démarrer.</p>
+    <p><b>Why speed matters.</b> With random answers, the engine runs about <b>245 games per second per core</b>. That’s roughly a million games in 8 and a half minutes on 8 cores. A neural network that evaluates every move will play more slowly. The engine sets the upper limit on throughput, and that leaves plenty of room to get started.</p>
   </div>
 </section>
 
 <!-- 9 -->
 <section id="fichiers">
-  <h2><span class="n">09</span>Où trouver quoi</h2>
+  <h2><span class="n">09</span>Where to find the code</h2>
   <div class="tablewrap">
     <table>
-      <tr><td><code>engine/game.py</code></td><td>Le cœur : mise en place, tour de jeu, attaques, dégâts, KO, fin de partie.</td></tr>
-      <tr><td><code>engine/decisions.py</code></td><td>La forme d'une question et de ses options.</td></tr>
-      <tr><td><code>engine/cards/</code></td><td>Le catalogue d'effets : attaques et Poké-Powers des Pokémon, effets des Dresseurs.</td></tr>
-      <tr><td><code>engine/observe.py</code></td><td>La vue filtrée d'un joueur.</td></tr>
-      <tr><td><code>engine/state.py</code></td><td>Les objets du jeu : cartes, Pokémon en jeu, zones d'un joueur.</td></tr>
-      <tr><td><code>engine/energy.py</code></td><td>Ce que fournit chaque Énergie, et si elle paie un coût.</td></tr>
-      <tr><td><code>engine/invariants.py</code></td><td>Les règles qui doivent toujours être vraies.</td></tr>
-      <tr><td><code>data/</code></td><td>Le texte des cartes et la liste du deck Absolutions.</td></tr>
-      <tr><td><code>tests/</code>, <code>scripts/fuzz.py</code></td><td>Les tests ciblés et les parties aléatoires.</td></tr>
-      <tr><td><code>docs/rulings.md</code></td><td>Les points de règle tranchés et leurs sources.</td></tr>
+      <tr><td><code>engine/game.py</code></td><td>The core handles setup, turns, attacks, damage, Knock Outs and the end of the game.</td></tr>
+      <tr><td><code>engine/decisions.py</code></td><td>The structure of a question and its options.</td></tr>
+      <tr><td><code>engine/cards/</code></td><td>The registry of attacks, Poké-Powers and Trainer effects.</td></tr>
+      <tr><td><code>engine/observe.py</code></td><td>The filtered view each player receives.</td></tr>
+      <tr><td><code>engine/state.py</code></td><td>Game objects, including cards, Pokémon in play and each player’s zones.</td></tr>
+      <tr><td><code>engine/energy.py</code></td><td>What each Energy provides and which costs it can pay.</td></tr>
+      <tr><td><code>engine/invariants.py</code></td><td>Rules that must always hold.</td></tr>
+      <tr><td><code>data/</code></td><td>Card text and the Absolutions deck list.</td></tr>
+      <tr><td><code>tests/</code>, <code>scripts/fuzz.py</code></td><td>Targeted tests and random games.</td></tr>
+      <tr><td><code>docs/rulings.md</code></td><td>Rulings and their sources.</td></tr>
     </table>
   </div>
 </section>
 
-<footer>ptcg-rl · moteur de jeu, phase 1 · novembre 2026 · <a href="index.html">toute la documentation</a></footer>
+<footer>ptcg-rl · game engine, phase 1 · November 2026 · <a href="index.html">all documentation</a></footer>
 </main>
 </body>
 </html>

@@ -1,0 +1,853 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visite guidée de ptcg-rl</title>
+<style>
+  :root {
+    --bg: #f7f6f2;
+    --surface: #ffffff;
+    --surface-2: #f0eee8;
+    --text: #1d1c1a;
+    --muted: #66635c;
+    --border: #dedad1;
+    --accent: #c2410c;
+    --accent-soft: #fde7da;
+    --blue: #1d4ed8;
+    --blue-soft: #dce6fd;
+    --green: #15803d;
+    --green-soft: #d9f2e1;
+    --yellow: #a16207;
+    --yellow-soft: #fbf0cf;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161513; --surface: #201f1c; --surface-2: #2a2925; --text: #eeece6; --muted: #a29e94;
+      --border: #3a3832; --accent: #fb923c; --accent-soft: #3d2416; --blue: #93b4fd; --blue-soft: #1c2742;
+      --green: #6ad48f; --green-soft: #15301f; --yellow: #f0c75e; --yellow-soft: #352b12;
+      --shadow: 0 1px 2px rgba(0,0,0,.3);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161513; --surface: #201f1c; --surface-2: #2a2925; --text: #eeece6; --muted: #a29e94;
+    --border: #3a3832; --accent: #fb923c; --accent-soft: #3d2416; --blue: #93b4fd; --blue-soft: #1c2742;
+    --green: #6ad48f; --green-soft: #15301f; --yellow: #f0c75e; --yellow-soft: #352b12;
+    --shadow: 0 1px 2px rgba(0,0,0,.3);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 16px 96px; }
+  header { margin-bottom: 40px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+  .eyebrow a { color: inherit; }
+  h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.15; margin: 8px 0 12px; letter-spacing: -.02em; }
+  .lede { font-size: 19px; color: var(--muted); margin: 0; max-width: 680px; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  nav.toc a { font-size: 13px; color: var(--text); text-decoration: none; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+  nav.toc a:hover { border-color: var(--accent); }
+  section { margin-top: 64px; }
+  h2 { font-size: 26px; letter-spacing: -.01em; margin: 0 0 6px; display: flex; align-items: baseline; gap: 12px; }
+  h2 .n { color: var(--accent); font-variant-numeric: tabular-nums; font-size: 18px; }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p { margin: 12px 0; }
+  .muted { color: var(--muted); }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .grid { display: grid; gap: 14px; }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); }
+  .card h4 { margin: 0 0 4px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .icon { font-size: 22px; line-height: 1; margin-bottom: 10px; display: block; }
+  figure { margin: 24px 0; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; text-align: center; }
+  svg { display: block; width: 100%; height: auto; }
+  .svg-text { fill: var(--text); font: 600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .svg-small { fill: var(--muted); font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+  .callout p { margin: 4px 0; }
+
+  /* decision mock */
+  .decision { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); max-width: 520px; margin: 24px auto; }
+  .decision .head { padding: 12px 16px; background: var(--blue-soft); color: var(--blue); font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; }
+  .decision ol { list-style: none; margin: 0; padding: 6px; counter-reset: opt; }
+  .decision li { counter-increment: opt; display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; font-size: 15px; }
+  .decision li::before { content: counter(opt, decimal); counter-increment: none; font: 600 12px ui-monospace, Menlo, monospace; color: var(--muted); background: var(--surface-2); border-radius: 6px; min-width: 26px; text-align: center; padding: 3px 0; }
+  .decision li:nth-child(1)::before { content: "0"; } .decision li:nth-child(2)::before { content: "1"; } .decision li:nth-child(3)::before { content: "2"; }
+  .decision li:nth-child(4)::before { content: "3"; } .decision li:nth-child(5)::before { content: "4"; } .decision li:nth-child(6)::before { content: "5"; }
+  .decision li.picked { background: var(--accent-soft); }
+  .tag { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-left: auto; }
+
+  /* players */
+  .players { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .player { text-align: center; }
+  .player .phase { display: inline-block; font-size: 12px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 1px 8px; margin-top: 6px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .chip { font-size: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+
+  /* game flow */
+  .flow { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+  .step { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; position: relative; }
+  .step b { display: block; }
+  .step span { color: var(--muted); font-size: 14px; }
+  .q { position: absolute; top: 10px; right: 12px; background: var(--blue-soft); color: var(--blue); font-weight: 700; font-size: 12px; border-radius: 999px; padding: 1px 8px; }
+  .down { text-align: center; color: var(--muted); font-size: 18px; line-height: 1; }
+  .turn { border: 2px dashed var(--accent); border-radius: 16px; padding: 30px 14px 14px; position: relative; }
+  .turn-label { position: absolute; top: -12px; left: 16px; background: var(--bg); color: var(--accent); font-weight: 700; font-size: 14px; padding: 0 8px; }
+  .turn-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .loop { text-align: center; color: var(--accent); font-weight: 600; font-size: 14px; margin-top: 12px; }
+  .end { background: var(--green-soft); border-color: transparent; }
+  .end b { color: var(--green); }
+
+  /* boards */
+  .board { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .board h4 { margin: 0 0 10px; font-size: 15px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+  .row .lbl { font-size: 12px; color: var(--muted); width: 100%; }
+  .c { font-size: 12px; border-radius: 6px; padding: 6px 8px; background: var(--yellow-soft); color: var(--text); border: 1px solid var(--border); white-space: nowrap; }
+  .c.back { background: repeating-linear-gradient(45deg, var(--blue-soft), var(--blue-soft) 4px, var(--surface-2) 4px, var(--surface-2) 8px); color: transparent; width: 34px; }
+  .count { font-size: 13px; color: var(--muted); }
+
+  /* hooks */
+  .hooks { display: grid; gap: 10px; }
+  .hook { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+  .hook .when { background: var(--blue-soft); color: var(--blue); border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 600; }
+  .hook .arrow { color: var(--muted); }
+  .hook .who { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+  @media (max-width: 560px) { .hook { grid-template-columns: 1fr; } .hook .arrow { display: none; } }
+
+  .story { counter-reset: s; list-style: none; padding: 0; margin: 16px 0; }
+  .story li { counter-increment: s; position: relative; padding: 0 0 18px 44px; }
+  .story li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+  .story li::after { content: ""; position: absolute; left: 13px; top: 30px; bottom: 2px; width: 2px; background: var(--border); }
+  .story li:last-child::after { display: none; }
+
+  /* seed */
+  .seedrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin: 20px 0; }
+  .seed { background: var(--accent); color: #fff; font-weight: 700; border-radius: 8px; padding: 6px 12px; }
+  .ans { font: 600 13px ui-monospace, Menlo, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+  .eq { font-size: 22px; color: var(--muted); padding: 0 6px; }
+  .same { background: var(--green-soft); color: var(--green); font-weight: 600; border-radius: 8px; padding: 6px 12px; }
+
+  /* stats */
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .stat .v { font-size: 28px; font-weight: 700; letter-spacing: -.02em; }
+  .stat .k { color: var(--muted); font-size: 14px; }
+  ul.checks { list-style: none; padding: 0; }
+  ul.checks li { padding: 4px 0 4px 28px; position: relative; }
+  ul.checks li::before { content: "✓"; position: absolute; left: 4px; color: var(--green); font-weight: 700; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  td:first-child { white-space: nowrap; }
+  .tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  footer { margin-top: 64px; color: var(--muted); font-size: 14px; }
+
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: 16px 0; }
+  pre code { background: none; padding: 0; font-size: 13.5px; line-height: 1.55; }
+  a { color: var(--blue); }
+  th { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--muted); font-weight: 600; }
+  table.scores td:not(:first-child), table.scores th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+  table.scores tr.win td { background: var(--accent-soft); }
+  td.done { color: var(--green); font-weight: 600; } td.todo { color: var(--accent); font-weight: 600; }
+  .formula { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin: 16px 0; overflow-x: auto; text-align: center; }
+  ul { padding-left: 22px; } li { margin: 4px 0; }
+
+  /* engineer dropdowns */
+  :not(pre) > code { overflow-wrap: anywhere; }
+  details.deep { margin: 18px 0; background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--blue); border-radius: 10px; }
+  details.deep > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 15px; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+  details.deep > summary::-webkit-details-marker { display: none; }
+  details.deep > summary::before { content: "▸"; color: var(--blue); display: inline-block; transition: transform .15s; }
+  details.deep[open] > summary::before { transform: rotate(90deg); }
+  details.deep > summary .kind { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--blue); background: var(--blue-soft); border-radius: 999px; padding: 1px 8px; }
+  details.deep > .body { padding: 2px 16px 14px; border-top: 1px solid var(--border); font-size: 15px; }
+  details.deep pre { background: var(--bg); }
+  details.deep h4 { margin: 18px 0 4px; font-size: 15px; }
+  .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 12px 0; }
+  .way { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--bg); font-size: 14.5px; }
+  .way b { display: block; margin-bottom: 4px; }
+  .way.chosen { border-color: var(--green); background: var(--green-soft); }
+  .way.chosen b::after { content: " · retenu"; color: var(--green); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+  .uml-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 14px 0; }
+  .uml { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .uml h5 { margin: 0; padding: 6px 10px; background: var(--blue-soft); color: var(--blue); font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace; display: flex; justify-content: space-between; gap: 8px; }
+  .uml h5 small { font-weight: 400; color: var(--muted); }
+  .uml ul { list-style: none; margin: 0; padding: 6px 10px 8px; }
+  .uml li { margin: 0; }
+  .uml .cm { color: var(--muted); }
+  .rels { font-size: 14px; color: var(--muted); margin: 6px 0 12px; }
+  .rels code { font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow"><a href="index.fr.html">Documentation ptcg-rl</a> · visite guidée · <a href="walkthrough.html" lang="en" hreflang="en" rel="alternate">English</a> / Français</div>
+  <h1>Apprendre à une machine à jouer le miroir Absolutions</h1>
+  <p class="lede">Une visite guidée du projet. Lancez une partie, pilotez le moteur depuis Python, écrivez un agent, suivez une décision de l’agent heuristique et mesurez l’effet d’un changement. Chaque étape propose un exemple à exécuter.</p>
+  <nav class="toc">
+    <a href="#goal">1 · L’objectif</a>
+    <a href="#play">2 · Jouer une partie</a>
+    <a href="#engine">3 · Piloter le moteur</a>
+    <a href="#agent">4 · Écrire un agent</a>
+    <a href="#greedy">5 · Comment greedy décide</a>
+    <a href="#phi">6 · La fonction d’évaluation Φ</a>
+    <a href="#measure">7 · Mesurer un changement</a>
+    <a href="#story">8 · De l’observation au réglage par défaut</a>
+    <a href="#speed">9 · Vitesse et reproductibilité</a>
+    <a href="#next">10 · La suite</a>
+  </nav>
+</header>
+
+<section id="goal">
+  <h2><span class="n">01</span>L’objectif</h2>
+  <p>Le projet entraîne un agent à jouer au Jeu de Cartes à Collectionner Pokémon par apprentissage par renforcement. Il commence par un seul deck joué des deux côtés, le <b>miroir Absolutions</b> (Tom Roos, Championnats du Monde 2007), selon les règles de 2007. Dans un miroir, les listes de decks sont publiques des deux côtés. Seul l’ordre des cartes reste caché.</p>
+  <p>Le travail avance par phases, chacune préparant la suivante.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><td><b>1 · Moteur</b></td><td>Les règles et les effets de toutes les cartes du deck, sous forme d’un programme qui pose des questions et reçoit des réponses.</td><td class="done">terminé</td></tr>
+      <tr><td><b>2 · Agent aléatoire</b></td><td>L’interface commune à tous les joueurs, les matchs entre agents et les statistiques.</td><td class="done">terminé</td></tr>
+      <tr><td><b>3 · Navigateur</b></td><td>Jouer contre un agent, annuler un coup et exporter une partie sous forme de test.</td><td class="done">terminé</td></tr>
+      <tr><td><b>4 · Heuristique</b></td><td>Un agent écrit à la main. Il sert de référence, d’adversaire fixe et de premier enseignant pour la phase suivante.</td><td class="done">terminé</td></tr>
+      <tr><td><b>5 · Apprentissage par renforcement</b></td><td>Un agent entraîné en autojeu, avec pour objectif de battre l’heuristique dans plus de 60 % des cas sur 10 000 parties.</td><td class="todo">à venir</td></tr>
+    </table>
+  </div>
+  <p class="muted">Viendront ensuite d’autres decks, chacun avec ses variantes de l’heuristique, puis les règles d’autres années.</p>
+</section>
+
+<section id="play">
+  <h2><span class="n">02</span>Jouer une partie</h2>
+  <p>Le plus simple est de commencer par perdre une partie contre l’agent. Installez les dépendances avec <a href="https://docs.astral.sh/uv/">uv</a>, puis lancez le serveur local.</p>
+<pre><code>uv sync
+uv run python scripts/play.py --agent greedy</code></pre>
+  <p>Ouvrez <code>http://127.0.0.1:8000</code>. Vous occupez la place 0 et l’agent la place 1. Un lancer de pièce décide qui commence.</p>
+  <div class="grid g3">
+    <div class="card"><span class="icon">🖱️</span><h4>Jouer</h4><p>Cliquez sur une option, ou sur une carte surlignée dans votre main puis sur sa cible. Les touches 1 à 9 sélectionnent une option.</p></div>
+    <div class="card"><span class="icon">↩️</span><h4>Annuler</h4><p>U annule votre dernière décision. « Show hidden cards » révèle les deux mains, les decks et les Récompenses.</p></div>
+    <div class="card"><span class="icon">📤</span><h4>Exporter</h4><p>Exportez la partie en JSON et récupérez un squelette de test unitaire qui la rejoue. En une minute, un bug de règles devient un test.</p></div>
+  </div>
+  <p>Au-dessus du plateau, choisissez votre deck, celui de l’adversaire et qui le joue. Choisissez un agent intégré (<code>random</code>, <code>greedy</code>…) ou un réseau entraîné publié pour cette confrontation, téléchargé à sa première sélection (<a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.fr.md">publishing-models.fr.md</a>).</p>
+  <div class="callout"><p>La plupart des améliorations de l’heuristique sont parties de là. Quelqu’un jouait une partie contre elle, relevait les décisions qui semblaient mauvaises, puis chaque observation devenait une expérience (section 8).</p></div>
+</section>
+
+<section id="engine">
+  <h2><span class="n">03</span>Piloter le moteur</h2>
+  <p>Le moteur laisse le joueur l’appeler. Il s’arrête à une <b>décision</b> et attend l’indice d’une option. La même boucle sert à un agent aléatoire, à l’heuristique, à un humain dans le navigateur et, bientôt, à un réseau de neurones.</p>
+<pre><code>import random
+from ptcg_rl.engine import Game, observe
+
+game = Game(seed=42)                       # Absolutions mirror by default
+while not game.done:
+    decision = game.pending                # who decides, what kind, the options
+    view = observe(game, decision.player)  # what that player is allowed to see
+    game.step(random.randrange(len(decision.options)))
+print(game.winner, game.end_reason)</code></pre>
+  <div class="decision">
+    <div class="head"><span>Action principale du joueur 0</span><span>tour 5</span></div>
+    <ol>
+      <li class="picked">Attacher une Énergie Obscurité à Absol ex<span class="tag">choisie</span></li>
+      <li>Faire évoluer Eevee en Jolteon ex</li>
+      <li>Jouer Holon Mentor</li>
+      <li>Attacher une Énergie Électrique à Eevee</li>
+      <li>Terminer le tour</li>
+    </ol>
+  </div>
+
+  <details class="deep">
+    <summary><span class="kind">Objets</span>Les principaux objets Python</summary>
+    <div class="body">
+      <p>Quatre couches, de la carte imprimée à la question posée. Chaque classe est une dataclass. Le moteur fonctionne sans héritage. Les cartes se distinguent par leurs données et les fonctions enregistrées à leur nom (voir les sections repliables suivantes).</p>
+      <div class="uml-grid">
+        <div class="uml"><h5>CardDef <small>immuable · data/cards.json</small></h5><ul>
+          <li>name, supertype, subtypes: frozenset</li>
+          <li>hp, type, evolves_from</li>
+          <li>attacks: tuple[AttackDef]</li>
+          <li>power, body <span class="cm"># nom du Poké-Power ou Poké-Body</span></li>
+          <li>weakness, resistance, retreat</li>
+          <li class="cm"># cached_property:</li>
+          <li>is_basic_pokemon, stage, is_ex…</li></ul></div>
+        <div class="uml"><h5>Card <small>eq=False</small></h5><ul>
+          <li>uid: int <span class="cm"># unique dans la partie</span></li>
+          <li>definition: CardDef</li>
+          <li>owner: int</li>
+          <li>name: str <span class="cm"># copie, attribut le plus consulté</span></li>
+          <li>shown: bool <span class="cm"># vue par l’adversaire à l’entrée en main</span></li></ul></div>
+        <div class="uml"><h5>PokemonSlot <small>un Pokémon en jeu</small></h5><ul>
+          <li>stack: list[Card] <span class="cm"># [Base, Niveau 1…], carte actuelle au sommet</span></li>
+          <li>energies: list[Card]</li>
+          <li>damage: int <span class="cm"># PV, multiple de 10</span></li>
+          <li>turn_played, turn_evolved</li>
+          <li>rotation: "asleep" | "confused" | "paralyzed" | None</li>
+          <li>poisoned, burned: bool</li>
+          <li>protected_turn <span class="cm"># Agility</span></li></ul></div>
+        <div class="uml"><h5>PlayerState</h5><ul>
+          <li>deck, hand, prizes, discard: list[Card] <span class="cm"># deck[-1] = sommet</span></li>
+          <li>active: PokemonSlot | None</li>
+          <li>bench: list[PokemonSlot]</li>
+          <li>supporter_zone: list[Card]</li>
+          <li>energy_attached, supporter_played, retreated… <span class="cm"># une fois par tour</span></li>
+          <li>has_searched_deck: bool</li></ul></div>
+        <div class="uml"><h5>Game</h5><ul>
+          <li>players: [PlayerState, PlayerState]</li>
+          <li>rng: random.Random(seed) <span class="cm"># seule source d’aléa</span></li>
+          <li>turn, current, phase, stadium</li>
+          <li>limbo: list[Card] <span class="cm"># cartes en cours de résolution</span></li>
+          <li>history: list[int] <span class="cm"># toutes les réponses</span></li>
+          <li>pending: Decision | None</li>
+          <li>step(index), clone()</li></ul></div>
+        <div class="uml"><h5>Decision → Option</h5><ul>
+          <li>player, kind, prompt</li>
+          <li>options: tuple[Option]</li>
+          <li>source <span class="cm"># effet à l’origine du choix</span></li>
+          <li>subject <span class="cm"># couple (propriétaire, position) concerné</span></li>
+          <li class="cm"># Option:</li>
+          <li>kind, label, card, target</li>
+          <li>value <span class="cm"># données internes au moteur</span></li></ul></div>
+      </div>
+      <p class="rels"><code>Game</code> contient 2 <code>PlayerState</code> qui ont chacun jusqu’à 6 <code>PokemonSlot</code> (Actif et Banc). Chaque emplacement contient des <code>Card</code> dans sa pile et ses Énergies. Chaque <code>Card</code> pointe vers le <code>CardDef</code> partagé par nom de carte. <code>Game.pending</code> est l’unique <code>Decision</code> en attente.</p>
+      <h4>Choix d’implémentation</h4>
+      <ul>
+        <li><b><code>Card</code> se compare par identité</b> (<code>eq=False</code>). Deux Eevee en main sont deux objets distincts et <code>hand.remove(card)</code> retire précisément celui désigné. Les contrôles d’invariants comptent les cartes par <code>uid</code>.</li>
+        <li><b>Un champ pour trois États Spéciaux.</b> Endormi, Confus et Paralysé s’excluent, car chacun tourne physiquement la carte. Le champ unique <code>rotation</code> empêche de représenter un Pokémon à la fois endormi et paralysé. Empoisonné et Brûlé utilisent des marqueurs à côté de la carte. Ce sont donc deux booléens qui se combinent librement.</li>
+        <li><b><code>Option</code> se traite en lecture seule et reste modifiable en Python.</b> Une dataclass gelée définit chaque champ via <code>object.__setattr__</code> dans son <code>__init__</code>, environ trois fois plus lent. Le moteur construit plusieurs options par décision. <code>unsafe_hash=True</code> lui donne les mêmes comportements d’égalité et de hachage que si elle était gelée.</li>
+        <li><b><code>Option.value</code> contient l’objet interne du moteur</b>, le <code>PokemonSlot</code> cible ou le couple <code>(CardDef, AttackDef)</code> d’une attaque. <code>step</code> évite ainsi une seconde recherche. <code>observe</code> omet cet objet. L’agent ne reçoit que les noms et les positions.</li>
+        <li><b><code>slots=True</code> partout.</b> Les indicateurs de <code>CardDef</code> utilisent <code>cached_property</code> sur une classe gelée. Le moteur les calcule une fois par définition de carte, puis les lit dans ses boucles les plus profondes.</li>
+      </ul>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Conception</span>Qui appelle qui quand le moteur est un générateur ?</summary>
+    <div class="body">
+      <p>Il existe deux façons courantes de relier un moteur de jeu à ses joueurs.</p>
+      <div class="ways">
+        <div class="way"><b>Fonctions de rappel</b>Le moteur appelle <code>agent.choose(observation)</code> chaque fois qu’il a besoin d’une réponse. C’est simple, et le moteur reste maître de la pile d’appels. Un navigateur qui attend un clic ou un réseau qui veut répondre aux décisions de 64 parties à la fois devrait bloquer le moteur.</div>
+        <div class="way chosen"><b>Inversion du contrôle</b>Le moteur s’arrête et renvoie la question. L’appelant répond quand il le souhaite avec <code>game.step(index)</code>. Aucun appel ne reste bloqué dans le moteur.</div>
+      </div>
+      <p>On pourrait écrire les règles sous forme d’automate explicite (« Holon Mentor, étape 2 sur 3 ») pour inverser le contrôle, au prix de règles difficiles à lire. Un <b>générateur</b> Python permet d’écrire les règles comme du code ordinaire, de haut en bas. Chaque <code>yield</code> pose une question et la réponse revient comme valeur de l’expression <code>yield</code>.</p>
+<pre><code>def ask(self, player, kind, options, prompt="", *, source=None, subject=None):
+    choice = yield Decision(player, kind, prompt, tuple(options), source, subject)
+    return choice                         # the Option the player picked
+
+def _advance(self, answer):
+    try:
+        while True:
+            decision = self._generator.send(answer)
+            if self.auto_resolve and len(decision.options) == 1:
+                answer = decision.options[0]  # a question with one answer isn't asked
+                continue
+            self.pending = decision
+            return
+    except StopIteration:
+        self.pending = None</code></pre>
+      <p>Les questions s’imbriquent. Un effet peut poser une question avec <code>yield from game.choose_slot(...)</code>. Elle remonte à travers <code>_take_turn</code>, <code>_turn_loop</code> et <code>_until_game_over</code> de manière transparente. La partie peut se terminer n’importe où, par exemple si le deck est vide lors d’un tirage ou si une attaque met un Pokémon K.O., en levant <code>GameOver</code>, interceptée à un seul endroit.</p>
+      <p>L’action principale délègue selon le type de l’option. <code>yield from getattr(self, f"_do_{option.kind}")(player, option)</code> exécute <code>_do_attach</code>, <code>_do_evolve</code>, <code>_do_retreat</code>… Pour ajouter un type d’action principale, il suffit d’un constructeur d’option et d’un gestionnaire.</p>
+      <h4>Avantages et coûts</h4>
+      <ul>
+        <li><b>Tous les contrôleurs suivent la même boucle.</b> C’est le cas de random, de greedy, du navigateur (la session web conserve un <code>Game</code> entre deux requêtes HTTP) et de <code>GameBatch</code> dans le code RL, qui suspend 64 parties à leurs décisions et y répond en une passe du réseau.</li>
+        <li><b><code>history</code> est l’historique complet.</b> Annuler revient à rejouer toutes les réponses sauf la dernière. L’export en test enregistre la graine et l’historique.</li>
+        <li><b>Un générateur en cours d’exécution ne peut être ni copié ni sérialisé avec pickle.</b> <code>clone()</code> reconstruit donc la partie depuis sa graine et rejoue chaque réponse. La reconstruction tient en trois lignes et donne toujours le bon état, mais son coût augmente avec la longueur de la partie. C’est le principal obstacle à la recherche arborescente (voir <a href="ppo.fr.html#compare">AlphaZero</a> sur la page RL) et la raison pour laquelle l’heuristique utilise un modèle léger de la position (section 5).</li>
+      </ul>
+<pre><code>def clone(self) -> "Game":
+    copy = Game(self.decks, self.seed, auto_resolve=self.auto_resolve, keep_log=False, max_turns=self.max_turns)
+    for index in self.history:
+        copy.step(index)
+    return copy</code></pre>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Conception</span>Effets de cartes, un registre de petites fonctions illustré par des exemples</summary>
+    <div class="body">
+      <div class="ways">
+        <div class="way"><b>Une classe par carte</b><code>class JolteonEx(Pokemon)</code> redéfinit <code>on_evolve</code>, <code>attack</code>… C’est un modèle familier où la plupart des 60 cartes donneraient des classes vides et chaque règle passerait par des appels de méthodes sur les objets cartes.</div>
+        <div class="way chosen"><b>Un registre indexé par nom</b>Les règles communes résident dans <code>Game</code>. Un décorateur enregistre chaque exception sous le nom de la carte. Le moteur consulte le registre à quatre moments fixes et applique l’effet imprimé en l’absence d’entrée.</div>
+      </div>
+<pre><code># engine/registry.py
+ATTACKS: dict[tuple[str, str], Callable] = {}   # (pokemon, attack) -> fn(ctx)
+ON_BENCH_FROM_HAND: dict[str, Callable] = {}    # pokemon -> fn(game, player, slot)
+ON_EVOLVE_FROM_HAND: dict[str, Callable] = {}   # pokemon -> fn(game, player, slot)
+TRAINERS: dict[str, TrainerEffect] = {}         # name -> (playable, play)
+
+def attack(pokemon, attack_name):
+    def register(effect):
+        ATTACKS[(pokemon, attack_name)] = effect
+        return effect
+    return register</code></pre>
+      <p>Importer <code>ptcg_rl.engine</code> importe <code>engine/cards/</code>, dont les décorateurs remplissent les tables. Rear Kick et Hydrosplash se passent d’entrée. <code>_do_attack</code> inflige les dégâts imprimés. Voici quatre effets de complexité croissante.</p>
+
+      <h4>1 · Une fonction simple pour des dégâts qui dépendent du plateau</h4>
+<pre><code>@attack("Jolteon ex", "Second Bite")
+def second_bite(ctx):
+    ctx.damage(ctx.defender, 20 + 10 * ctx.defender.counters)</code></pre>
+      <p>L’effet indique seulement le montant. <code>ctx.damage</code>, une méthode d’<code>AttackContext</code>, applique le bonus d’Énergie Obscurité, la Faiblesse et la Résistance (sur l’Actif seulement) ainsi que la protection d’Agility.</p>
+
+      <h4>2 · Un générateur pour une attaque qui pose une question</h4>
+<pre><code>@attack("Jolteon ex", "Thunder Blast")
+def thunder_blast(ctx):
+    ctx.damage(ctx.defender, 70)
+    attacker = ctx.attacker
+    lightning = [e for e in attacker.energies if provides_type(e, attacker, "L")]
+    if lightning:
+        yield from ctx.game.discard_attached_energy(
+            ctx.player, attacker, lightning,
+            "Thunder Blast: discard a Lightning Energy", source="Thunder Blast")</code></pre>
+      <p>Les deux types de fonctions sont possibles. Le moteur appelle les effets via <code>_run_effect</code>, qui délègue avec <code>yield from</code> si l’appel renvoie un générateur et se termine directement dans les autres cas. Avec <code>provides_type</code>, Multi Energy et Holon’s Castform comptent aussi comme de l’Énergie Électrique.</p>
+
+      <h4>3 · Cursed Eyes, un Poké-Power qui pose deux questions</h4>
+<pre><code>@on_bench_from_hand("Absol ex")
+def cursed_eyes(game, player, slot):
+    opponent = game.opponent(player)
+    damaged = [p for p in opponent.in_play() if p.damage > 0]
+    if not damaged or len(opponent.in_play()) &lt; 2:
+        return                                   # nothing to move: not even asked
+    source = yield from game.choose_slot(
+        player.index, damaged, "Cursed Eyes: move damage counters from",
+        allow_none=True, none_label="Don't use Cursed Eyes", kind="use_power", source="Cursed Eyes")
+    if source is None:
+        return
+    destination = yield from game.choose_slot(
+        player.index, [p for p in opponent.in_play() if p is not source],
+        "Cursed Eyes: move them to", source="Cursed Eyes", subject=game.position(source))
+    moved = min(3, source.counters)              # fewer than 3: move them all (compendium)
+    source.damage -= 10 * moved
+    destination.damage += 10 * moved</code></pre>
+      <p>La seconde question contient <code>subject</code>. Sans lui, un agent qui ne voit que la destination demandée ignore d’où viennent les marqueurs. Greedy se souvenait de sa première réponse. Un réseau est sans mémoire entre les décisions, donc la question doit porter l’information.</p>
+
+      <h4>4 · Holon Mentor, une carte Dresseur avec précondition</h4>
+<pre><code>@trainer("Holon Mentor", playable=_has_another_card)    # needs a card to discard
+def holon_mentor(game, player, card):
+    yield from game.discard_from_hand(player, "Holon Mentor: discard a card", source="Holon Mentor")
+    found = yield from game.search_deck(
+        player, lambda c: c.definition.is_basic_pokemon and c.definition.hp &lt;= 100, 3,
+        "Holon Mentor: choose a Basic Pokémon (100 HP or less)", source="Holon Mentor")
+    game.add_to_hand(player, found)                     # shown=True: the opponent saw them</code></pre>
+      <p>Le moteur vérifie <code>playable</code> alors que la carte est encore en main, si bien que l’option de jouer Holon Mentor n’apparaît que lorsque l’effet peut se résoudre. <code>search_deck</code> demande une carte à la fois et permet d’interrompre la recherche. Il active <code>has_searched_deck</code> et mélange le deck.</p>
+
+      <h4>Le cas des Poké-Bodies continus</h4>
+      <p>Une fonction de rappel se déclenche à un moment donné. Un Poké-Body, lui, agit en continu. Les Poké-Bodies qui modifient en permanence les règles résident donc au cœur du moteur dans <code>Game.attack_cost</code> et <code>Game.available_attacks</code>. Rage Aura et Star Light diminuent les coûts d’attaque, tandis que Versatile permet à Mew ex d’utiliser toutes les attaques en jeu.</p>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Code</span>Payer un coût en Énergie est un petit problème de couplage</summary>
+    <div class="body">
+      <p>Pour savoir si un Pokémon peut payer <code>[L, C, C]</code>, il faut examiner ce que chaque carte attachée fournit. Une carte fournit des <b>unités</b> et chaque unité est l’ensemble des types qu’elle peut payer.</p>
+      <ul>
+        <li>Une Énergie Électrique de base fournit une unité <code>{L}</code>.</li>
+        <li>Multi Energy fournit une unité de tous les types, réduite à <code>{C}</code> si une autre Énergie spéciale est attachée. Deux Multi Energy s’annulent donc mutuellement.</li>
+        <li>Holon’s Castform attaché comme Énergie fournit deux unités de tous les types. Holon’s Voltorb fournit une unité <code>{C}</code>.</li>
+      </ul>
+      <p>Payer un coût consiste à attribuer une unité distincte à chaque symbole typé, puis à vérifier qu’il reste assez d’unités pour les symboles Incolores. Une attribution gloutonne peut échouer. Si Multi Energy et une Énergie Électrique sont attachées pour un coût de <code>[L, P]</code>, dépenser Multi Energy sur <code>L</code> ne laisse rien pour <code>P</code>. Il s’agit d’un couplage biparti. Les coûts comptent au plus quatre symboles, donc le retour arrière est instantané.</p>
+<pre><code>def can_pay(available: list[frozenset[str]], cost) -> bool:
+    if len(available) &lt; len(cost):      # the usual reason: check it first
+        return False
+    typed_cost = sorted(code for code in cost if code != "C")
+    colorless_count = len(cost) - len(typed_cost)
+
+    def assign(cost_index, used: frozenset[int]) -> bool:
+        if cost_index == len(typed_cost):
+            return len(available) - len(used) >= colorless_count
+        for unit_index, unit in enumerate(available):
+            if unit_index not in used and typed_cost[cost_index] in unit:
+                if assign(cost_index + 1, used | {unit_index}):
+                    return True
+        return False
+
+    return assign(0, frozenset())</code></pre>
+    </div>
+  </details>
+
+  <h3>Ce que voit un joueur</h3>
+  <p><code>observe(game, player)</code> est un dictionnaire avec votre main, les deux plateaux, les piles de défausse et ce qu’un joueur attentif peut déduire.</p>
+  <ul class="checks">
+    <li>Les indicateurs du dernier tour adverse indiquent si l’adversaire a attaché une Énergie, joué un Supporter ou battu en retraite.</li>
+    <li>Les cartes révélées en arrivant dans sa main (<code>known_hand</code>) proviennent de recherches ou de cartes reprises depuis le jeu.</li>
+    <li>Les cartes que vous ne pouvez pas situer dans chaque camp (<code>unseen_cards</code>) figurent sous la forme <code>{name: count}</code>. Une liste révélerait l’ordre du deck.</li>
+    <li>Vos Récompenses sont connues après avoir fouillé votre deck (<code>prize_cards</code>).</li>
+  </ul>
+  <details class="deep">
+    <summary><span class="kind">Code</span>Comment les informations cachées le restent</summary>
+    <div class="body">
+      <p>Le moteur connaît tout l’état de la partie. Les agents reçoivent uniquement le résultat d’<code>observe</code>. Chaque point ci-dessous prévient une fuite.</p>
+      <ul>
+        <li><b>Une carte mémorise si elle a été révélée.</b> <code>Game.add_to_hand</code> (recherches, Devo Flash, Énergie renvoyée par Castform) définit <code>card.shown = True</code>. Un tirage ou une prise de Récompense le met à <code>False</code>. Les cartes révélées de l’adversaire forment <code>known_hand</code>. Les autres rejoignent <code>unseen_cards</code> avec son deck et ses Récompenses. Leur existence est connue, leur emplacement reste caché.</li>
+        <li><b>Comptages par nom.</b> <code>unseen_cards</code> a la forme <code>{name: count}</code>. Une liste dans l’ordre des zones divulguerait l’ordre du deck.</li>
+        <li><b>Déductions communes à tous les agents.</b> Après avoir fouillé votre deck, vous connaissez son contenu et pouvez en déduire vos Récompenses par soustraction. Le moteur suit <code>has_searched_deck</code> et remplit <code>prize_cards</code> pour communiquer la même déduction à chaque agent.</li>
+        <li><b>Mise en place face cachée.</b> Pendant la mise en place, le Pokémon Actif et le Banc adverses valent <code>None</code> et <code>[]</code>.</li>
+        <li><b>Vue limitée aux données de décision.</b> La vue conserve le type, le libellé, la carte et la cible de chaque option, ainsi que quelques champs structurés (nom de l’attaque, quantité, zone de provenance d’une carte). <code>Option.value</code> reste interne au moteur.</li>
+      </ul>
+<pre><code>theirs.update(
+    known_hand=[card.name for card in opponent.hand if card.shown],
+    unseen_cards=_name_counts([*(card for card in opponent.hand if not card.shown),
+                               *opponent.deck, *opponent.prizes]),
+)</code></pre>
+    </div>
+  </details>
+  <h3>Graines aléatoires et rejeu</h3>
+  <p>Une partie dépend uniquement de sa graine et des réponses. <code>game.history</code> contient la liste des réponses, <code>Game.clone()</code> les rejoue et le journal peut être reconstruit à la demande.</p>
+<pre><code>uv run python scripts/simulate.py --show 42                 # the log of the game on seed 42
+uv run python scripts/simulate.py --agents greedy random --games 400</code></pre>
+  <h3>Vérifier les règles</h3>
+  <p>Les décisions d’arbitrage appliquées figurent avec leurs sources dans <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rulings.fr.md">rulings.fr.md</a>. Les tests unitaires couvrent les cartes une à une. Un fuzzer joue des parties au hasard et contrôle les invariants (60 cartes, taille du Banc, dégâts…) avant chaque décision.</p>
+<pre><code>uv run pytest
+uv run python scripts/fuzz.py --games 100000 --workers 8</code></pre>
+  <details class="deep">
+    <summary><span class="kind">Code</span>Vérifier les invariants avant chaque décision à faible coût</summary>
+    <div class="body">
+      <p>Le fuzzer appelle <code>check_invariants(game)</code> avant chaque décision de chaque partie, d’où la nécessité d’un contrôle peu coûteux. Le décompte repose sur des ensembles de <code>uid</code>. Une seule passe construit toutes les zones d’un joueur (deck, main, Récompenses, défausse, zone Supporter, cartes en jeu, zone transitoire et son Stade). Trois comparaisons d’ensembles détectent les cartes manquantes, dupliquées ou appartenant à l’autre joueur. La boucle lente, carte par carte, ne tourne qu’en cas d’échec et nomme la carte en cause dans l’erreur.</p>
+<pre><code>total = sum(map(len, zones.values()))
+uids = {card.uid for cards in zones.values() for card in cards}
+owners = {card.owner for cards in zones.values() for card in cards}
+if len(uids) != total or not uids.isdisjoint(seen_uids) or owners - {player.index}:
+    _explain_misplaced_card(player.index, zones, seen_uids)   # raises, naming the card</code></pre>
+      <p><code>game.limbo</code> permet ce contrôle. Un Dresseur en cours de résolution ou une carte trouvée avant d’arriver dans la main quitte brièvement toute autre zone. Sans cette zone transitoire, la carte semblerait manquante.</p>
+    </div>
+  </details>
+  <p class="muted">Le <a href="engine.fr.html">guide du moteur</a> décrit son fonctionnement pas à pas.</p>
+</section>
+
+<section id="agent">
+  <h2><span class="n">04</span>Écrire un agent</h2>
+  <p>Un agent reçoit uniquement l’observation et renvoie l’indice d’une option. Voici un agent complet qui attaque chaque fois qu’il le peut.</p>
+<pre><code>from ptcg_rl.agents import Agent
+
+class AlwaysAttack(Agent):
+    name = "always_attack"
+
+    def choose(self, observation: dict) -> int:
+        options = observation["decision"]["options"]   # each has kind, label, card, target
+        for index, option in enumerate(options):
+            if option["kind"] == "attack":
+                return index
+        return 0</code></pre>
+  <p>Les matchs passent par <code>ptcg_rl.arena</code>. Les deux agents échangent leurs places une partie sur deux, et les parties tournent en parallèle.</p>
+<pre><code>from ptcg_rl.arena import play_match, summarize
+
+records = play_match(["greedy", "random"], games=400, workers=8)
+print(summarize(records, ["greedy", "random"]))</code></pre>
+  <p>Les agents sont construits par nom, avec des paramètres optionnels, par exemple <code>"greedy"</code>, <code>"greedy:plan_depth=0"</code> ou <code>"greedy_v2"</code>. Pour enregistrer votre agent par nom, ajoutez-le à <code>AGENTS</code> dans <code>ptcg_rl/agents/__init__.py</code>.</p>
+  <details class="deep">
+    <summary><span class="kind">Conception</span>Construire un agent depuis une chaîne et gérer sa mémoire</summary>
+    <div class="body">
+      <p>Chaque joueur est un <code>Agent</code>, un objet de stratégie avec une seule méthode abstraite. Une petite fabrique construit chaque agent à partir d’une <b>chaîne de spécification</b>.</p>
+<pre><code>def make_agent(spec: str) -> Agent:
+    name, _, parameter_text = spec.partition(":")
+    if not parameter_text:
+        return AGENTS[name]()
+    parameters = dict(item.split("=", 1) for item in parameter_text.split(","))
+    return AGENTS[name].with_parameters(parameters)
+
+make_agent("greedy:plan_depth=0,always_attach=1")
+make_agent("policy:checkpoint=runs/warm/latest.pt")   # a trained network, same interface</code></pre>
+      <p>Une chaîne passe facilement d’un processus à l’autre. Les workers de l’arène et de l’entraînement reçoivent chacun <code>"greedy:plan_depth=0"</code> et construisent leur agent localement sans sérialisation pickle. Elle sert aussi sur la ligne de commande, dans le journal et comme nom de ligne dans un tableau de résultats. <code>with_parameters</code> rejette les clés inconnues. Une faute de frappe déclenche donc une erreur explicite et évite de mesurer par mégarde le paramètre par défaut.</p>
+      <p>Le cycle de vie repose sur deux appels. <code>start_game(player, seed)</code> réinitialise l’état de la partie, puis <code>choose(observation)</code> est appelé à chaque décision. Un agent peut mémoriser des éléments entre décisions. Greedy garde une table des positions déjà évaluées ce tour-ci et le Pokémon qu’il avait choisi à la première question de Cursed Eyes. Le moteur fonctionne sans cette mémoire. Chaque question porte son propre <code>source</code> et <code>subject</code> pour qu’un réseau qui reçoit une décision à la fois dispose de toute la question.</p>
+    </div>
+  </details>
+</section>
+
+<section id="greedy">
+  <h2><span class="n">05</span>Comment greedy décide</h2>
+  <p>L’agent heuristique <code>greedy</code> donne un score à chaque option et joue la meilleure. Suivons une décision réelle. Nous sommes au tour 5, à nous de jouer. Absol ex est notre Actif et Eevee est sur le Banc. Notre main contient Jolteon ex, une Énergie Électrique, une Énergie Obscurité et Holon Mentor. L’adversaire a Eevee comme Actif et Rayquaza ex δ sur son Banc.</p>
+
+  <figure>
+    <svg viewBox="0 0 760 190" role="img" aria-label="Observation, position, options, planification, valeur finale, score">
+      <g fill="none" stroke="var(--border)" stroke-width="1.5">
+        <rect x="4" y="50" width="120" height="70" rx="10" fill="var(--surface)"/>
+        <rect x="160" y="50" width="120" height="70" rx="10" fill="var(--surface)"/>
+        <rect x="316" y="50" width="120" height="70" rx="10" fill="var(--surface)"/>
+        <rect x="472" y="50" width="120" height="70" rx="10" fill="var(--surface)"/>
+        <rect x="628" y="50" width="128" height="70" rx="10" fill="var(--accent-soft)"/>
+      </g>
+      <g stroke="var(--muted)" stroke-width="1.5" marker-end="url(#arrow)">
+        <line x1="126" y1="85" x2="156" y2="85"/><line x1="282" y1="85" x2="312" y2="85"/>
+        <line x1="438" y1="85" x2="468" y2="85"/><line x1="594" y1="85" x2="624" y2="85"/>
+      </g>
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+      <text x="64" y="82" text-anchor="middle" class="svg-text">Observation</text>
+      <text x="64" y="102" text-anchor="middle" class="svg-small">observe()</text>
+      <text x="220" y="82" text-anchor="middle" class="svg-text">Position</text>
+      <text x="220" y="102" text-anchor="middle" class="svg-small">position.py</text>
+      <text x="376" y="82" text-anchor="middle" class="svg-text">Chaque option</text>
+      <text x="376" y="102" text-anchor="middle" class="svg-small">forward.py</text>
+      <text x="532" y="82" text-anchor="middle" class="svg-text">Plan du tour</text>
+      <text x="532" y="102" text-anchor="middle" class="svg-small">planner.py</text>
+      <text x="692" y="82" text-anchor="middle" class="svg-text">Φ en fin de tour</text>
+      <text x="692" y="102" text-anchor="middle" class="svg-small">evaluation.py</text>
+      <text x="380" y="160" text-anchor="middle" class="svg-small">score = meilleur Φ en fin de tour + 10⁻⁶ × Φ juste après l’option, puis application des règles</text>
+    </svg>
+  </figure>
+
+  <ol class="story">
+    <li><b>Construire une position.</b> <code>position_from_observation</code> convertit le dictionnaire en objets légers (camps, Pokémon et cartes connues ou non situées), peu coûteux à copier. Les cartes inconnues de la main adverse restent inconnues. Leur valeur est estimée à partir de la moyenne des cartes non situées et de ce qu’on déduit du dernier tour. Si l’adversaire n’a attaché aucune Énergie, il n’en a probablement pas en main.</li>
+    <li><b>Appliquer chaque option.</b> Le modèle de transition (<code>forward.py</code>) joue l’option sur une copie de la position. Il peut attacher, faire évoluer, placer sur le Banc, battre en retraite, chercher une carte ou infliger les dégâts d’une attaque. Un lancer de pièce donne deux issues pondérées. Une recherche donne une issue par carte accessible et seule la meilleure compte.</li>
+    <li><b>Planifier la suite du tour.</b> Une carte jouée maintenant ne paie souvent que plus tard dans le même tour. Pour chaque issue, le planificateur (<code>plan_depth=1</code>) essaie une action supplémentaire, puis compare <i>terminer le tour</i> à <i>attaquer maintenant</i>. Les tirages et les lancers de pièce sont envisagés uniquement en première action. Une fois le résultat connu, la décision suivante planifie à nouveau.</li>
+    <li><b>Évaluer la fin du tour</b> avec Φ (section suivante), puis ajouter une très petite part du Φ juste après l’option. Parmi les options qui mènent à la même fin, le gain immédiat l’emporte.</li>
+    <li><b>Appliquer les règles écrites à la main.</b> Quelques règles ajustent les scores. Par exemple, attacher une Énergie avant de terminer le tour et garder Absol ex et Jolteon ★ en main jusqu’à ce que leur Poké-Power soit utile.</li>
+  </ol>
+
+  <p>Voici les scores calculés par l’agent pour cette position.</p>
+  <div class="tablewrap">
+    <table class="scores">
+      <tr><th>Option</th><th>Sans planification</th><th>Avec planification</th></tr>
+      <tr class="win"><td>Attacher une Énergie Obscurité à Absol ex</td><td>0.265</td><td><b>0.265</b></td></tr>
+      <tr><td>Faire évoluer Eevee en Jolteon ex</td><td>0.136</td><td>0.261</td></tr>
+      <tr><td>Jouer Holon Mentor</td><td>0.113</td><td>0.245</td></tr>
+      <tr><td>Attacher une Énergie Électrique à Absol ex</td><td>0.237</td><td>0.237</td></tr>
+      <tr><td>Attacher une Énergie Électrique à Eevee</td><td>0.098</td><td>0.141</td></tr>
+      <tr><td>Attacher une Énergie Obscurité à Eevee</td><td>0.094</td><td>0.136</td></tr>
+      <tr><td>Terminer le tour</td><td>−0.735</td><td>−0.735</td></tr>
+    </table>
+  </div>
+  <p>Trois effets sont visibles dans ces scores.</p>
+  <ul>
+    <li><b>La planification tient compte de ce que la carte prépare.</b> Sans elle, l’évolution en Jolteon ex vaut la moitié du score de l’attachement. Avec une action de plus, l’évolution peut être suivie de l’attachement. Les deux scores sont presque à égalité et l’agent jouera les deux.</li>
+    <li><b>Sur Absol ex, Obscurité vaut mieux qu’Électrique.</b> L’Énergie Obscurité augmente les dégâts des attaques d’un Pokémon Obscurité, ce qui rend Absol ex plus menaçant.</li>
+    <li><b>« Terminer le tour » se situe exactement 1 point sous le meilleur attachement.</b> C’est l’effet de la règle « Attacher avant de terminer le tour ». Les scores décident toujours quelle Énergie attacher et à quel Pokémon.</li>
+  </ul>
+  <p>Retrouvez ces scores avec <code>make_agent("greedy").option_scores(observe(game, 0))</code>. Ces mêmes scores sont prévus pour le clonage comportemental de la phase suivante.</p>
+
+  <details class="deep">
+    <summary><span class="kind">Conception</span>Pourquoi greedy anticipe avec un modèle distinct</summary>
+    <div class="body">
+      <div class="ways">
+        <div class="way"><b>Essayer chaque option avec <code>Game.clone()</code></b>On bénéficie des règles exactes. Un clone rejoue toutefois toute la partie (ce qui est lent, voir section 3) et connaît la main adverse et l’ordre des deux decks. Anticiper dans cet état reviendrait à tricher.</div>
+        <div class="way chosen"><b>Un modèle léger distinct</b>Une <code>Position</code> construite à partir de la seule observation contient les noms des cartes. Le modèle de transition rejoue les effets de façon approchée sur des copies de cette position.</div>
+      </div>
+      <div class="uml-grid">
+        <div class="uml"><h5>Position</h5><ul>
+          <li>viewer, turn, current, phase</li>
+          <li>stadium, stadium_owner</li>
+          <li>me: Side, opponent: Side</li>
+          <li>cache: dict <span class="cm"># Φ, menaces… de cette position</span></li>
+          <li>settings: dict <span class="cm"># variantes testées</span></li>
+          <li>copy(), content_key()</li></ul></div>
+        <div class="uml"><h5>Side</h5><ul>
+          <li>pokemon: list[Pokemon] <span class="cm"># Actif en premier</span></li>
+          <li>known_hand: list[str] <span class="cm"># main entière pour l’observateur</span></li>
+          <li>hand_count, deck_count, prizes_left</li>
+          <li>unseen: Counter</li>
+          <li>prize_cards: Counter | None</li>
+          <li>energy_attached, supporter_played…</li>
+          <li>deck_pool <span class="cm"># cartes non situées − Récompenses connues</span></li></ul></div>
+        <div class="uml"><h5>Pokemon</h5><ul>
+          <li>definition: CardDef</li>
+          <li>damage: int</li>
+          <li>energies: list[str]</li>
+          <li>is_active, turn_played, turn_evolved</li>
+          <li>stack: list[str], condition</li>
+          <li>energy_units <span class="cm"># mis en cache</span></li></ul></div>
+      </div>
+      <p>Ce choix a pour coût deux implémentations des règles. <code>engine/</code> est exacte et <code>heuristic/forward.py</code> est approchée. Les lancers de pièce sont moyennés et un tirage ajoute des cartes inconnues. Le modèle de transition renvoie <code>None</code> pour les décisions qu’il ne modélise pas. Leur option est notée comme laissant la position telle quelle et comptée dans <code>agent.unhandled</code>, ce qui rend les lacunes visibles dans les mesures.</p>
+      <p>Le planificateur copie les positions des millions de fois par partie. <code>copy()</code> appelle donc le constructeur champ par champ, environ deux fois plus vite que <code>dataclasses.replace</code>, et laisse de côté le cache qui décrit uniquement la position d’origine.</p>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Code</span>Hasard et choix dans un petit expectimax</summary>
+    <div class="body">
+      <p>Chaque fonction du modèle de transition renvoie une liste de couples <code>(probability, alternatives)</code>. Les deux niveaux ont des rôles distincts.</p>
+      <ul>
+        <li><b>Probabilité, pour les issues décidées par le hasard.</b> Le lancer de pièce d’Agility donne deux couples de probabilité 0.5 chacun.</li>
+        <li><b>Options, pour les issues que nous choisissons.</b> Une recherche donne une issue par carte qu’on peut récupérer, Holon’s Castform une issue par Énergie qu’il peut renvoyer en main. On choisira la meilleure, donc c’est elle qui compte.</li>
+      </ul>
+<pre><code>end_of_turn = sum(p * max(self.end_of_turn_value(o) for o in alts) for p, alts in cases)
+immediate   = sum(p * max(self.evaluate(o)          for o in alts) for p, alts in cases)
+score = end_of_turn + 1e-6 * immediate    # on equal endings, take the gain now</code></pre>
+      <p>La somme sur les issues aléatoires et le maximum sur les choix forment un <i>expectimax</i> à un pli. Le très petit second terme exprime un ordre lexicographique sous forme de somme. Il ne départage que les options qui finissent le tour à égalité, car les vrais écarts de Φ sont de plusieurs ordres de grandeur supérieurs à 10⁻⁶.</p>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Conception</span>Planifier le tour avec une chaîne et une table de transposition</summary>
+    <div class="body">
+      <div class="ways">
+        <div class="way"><b>Explorer tous les ordres du tour</b>Six cartes jouables donnent 720 ordres avant même le choix des cibles. Cette recherche exacte serait trop lente avec environ 90 décisions par partie.</div>
+        <div class="way chosen"><b>Suivre une chaîne gloutonne</b>Depuis une position, prenez l’action qui donne la meilleure valeur finale, répétez jusqu’à <code>depth</code> fois et gardez le meilleur état final rencontré. Chaque décision relance la planification. La chaîne est donc révisée après chaque carte.</div>
+      </div>
+<pre><code>def best_plan(position, depth, ending_value, evaluate):
+    best, best_position = ending_value(position), position
+    current = position
+    for _ in range(depth):
+        if current.phase != "play" or current.current != current.viewer:
+            break
+        best_next, best_next_value = None, float("-inf")
+        for alternatives in planned_actions(current, evaluate, ending_value):
+            for outcome in alternatives:
+                value = ending_value(outcome)
+                if value > best_next_value:
+                    best_next, best_next_value = outcome, value
+        if best_next is None:
+            break
+        if best_next_value > best:
+            best, best_position = best_next_value, best_next
+        current = best_next
+    return best, best_position</code></pre>
+      <p><b>La valeur finale.</b> En milieu de tour, la valeur d’une position est <code>max(end the turn now, attack now)</code>, le maximum entre terminer le tour maintenant et attaquer maintenant. Sans ce calcul, une attaque qui termine le tour serait comparée à des positions où le tour continue. Elle passerait chaque fois devant « attacher d’abord une Énergie ».</p>
+      <p><b>La table de transposition.</b> Attacher puis placer sur le Banc, ou l’inverse, peut donner la même position. Les valeurs finales sont mises en cache par <code>position.content_key()</code>, un tuple hachable de tous les champs sauf le cache. Il est construit par introspection avec <code>dataclasses.fields</code>, ce qui inclut automatiquement les futurs champs. La table est vidée à chaque nouveau tour, car une clé n’a de sens qu’au sein d’un tour.</p>
+      <p><b>Seules les actions sans issue cachée s’enchaînent.</b> On peut enchaîner la pose sur le Banc, l’évolution, l’attachement, la retraite et la recherche dans le deck. Un Supporter de pioche ou le lancer de pièce de Super Scoop Up ne sont envisagés qu’en première action. Une fois les cartes piochées, la décision suivante planifie en tenant compte du tirage réel.</p>
+    </div>
+  </details>
+
+  <details class="deep">
+    <summary><span class="kind">Conception</span>Les règles écrites à la main ajustent les scores et conservent les options</summary>
+    <div class="body">
+      <p>Une règle comme « Attacher une Énergie avant de terminer le tour » peut retirer <i>Terminer le tour</i> et les attaques tant qu’un attachement est possible, ou abaisser leurs scores sous le meilleur attachement. Greedy suit la seconde méthode.</p>
+<pre><code>def _attach_before_ending_the_turn(options, scores, pokemon_as_energy):
+    attaches = [i for i, o in enumerate(options)
+                if o["kind"] == "attach" and (pokemon_as_energy or o["card"] not in POKEMON_AS_ENERGY)]
+    if not attaches:
+        return
+    best_attach = max(scores[i] for i in attaches)
+    for i, option in enumerate(options):
+        if option["kind"] in ENDS_THE_TURN and scores[i] &lt; PHI_GAME_OVER:
+            scores[i] = min(scores[i], best_attach - 1.0)</code></pre>
+      <ul>
+        <li><b>L’agent peut toujours répondre.</b> Deux règles incompatibles laissent toutes les options disponibles. Au pire, elles produisent un classement étrange.</li>
+        <li><b>Φ décide encore du reste.</b> Il choisit quelle Énergie attacher et à quel Pokémon. C’est pourquoi « Terminer le tour » se situe exactement 1 point sous le meilleur attachement dans le tableau.</li>
+        <li><b>Une comparaison suffit pour les exceptions.</b> Une attaque qui gagne la partie atteint au moins <code>PHI_GAME_OVER</code> et conserve son score.</li>
+        <li><b>Les règles se composent.</b> Chacune peut seulement baisser certains scores, donc on peut les appliquer à la suite dans n’importe quel ordre.</li>
+      </ul>
+      <p>Chaque règle est aussi un paramètre (<code>always_attach</code>, <code>hold_powers</code>, <code>stump_rule</code>…), qu’on peut désactiver et évaluer comme n’importe quel changement.</p>
+    </div>
+  </details>
+</section>
+
+<section id="phi">
+  <h2><span class="n">06</span>La fonction d’évaluation Φ</h2>
+  <p>Φ mesure la qualité d’une position du point de vue du joueur qui l’observe. Elle compare trois éléments entre les deux camps en prenant le logarithme de leurs rapports.</p>
+  <div class="formula">Φ = 1 · log(rapport des Récompenses) + 0.1 · log(rapport des mains) + 1 · log(rapport des plateaux)</div>
+  <div class="grid g3">
+    <div class="card"><span class="icon">🏆</span><h4>Progression vers les Récompenses</h4><p>Les Récompenses qu’il reste à prendre, moins la progression déjà acquise. Les dégâts sur un Pokémon adverse comptent comme une fraction de ses Récompenses, de sorte qu’un K.O. ne peut pas faire baisser le score. Une Récompense vaut 20 points, soit 5 marqueurs de dégâts.</p></div>
+    <div class="card"><span class="icon">🃏</span><h4>Main</h4><p>Chaque carte a une valeur qui dépend du plateau. Une Évolution vaut davantage à côté de son Pokémon de Base. Des pénalités s’appliquent en l’absence de Supporter ou d’Énergie accessible et lorsque le deck s’épuise.</p></div>
+    <div class="card"><span class="icon">⚔️</span><h4>Menaces sur le plateau</h4><p>Ce que chaque Pokémon peut faire lors de ses prochaines attaques, pondéré par le nombre d’Énergies qui lui manquent encore (γ par Énergie) et sa durée de survie.</p></div>
+  </div>
+  <p>Dans la position ci-dessus, chaque camp doit prendre 6 Récompenses (rapport de 1, logarithme de 0). Notre main vaut beaucoup plus que la main adverse (+0.34 après pondération à 0.1), et notre plateau un peu plus (+0.07). Φ = 0.40.</p>
+  <div class="callout">
+    <p><b>Pourquoi des rapports et des logarithmes ?</b> Φ a des valeurs opposées selon le côté (mon Φ est l’opposé du vôtre). Une composante proche de zéro tire l’ensemble du score vers le bas. L’échelle correspond au logarithme de la cote de victoire, ce qui permet d’ajuster les poids sur les résultats des parties (<code>scripts/fit_weights.py</code>).</p>
+  </div>
+  <p>Les valeurs et leur justification figurent dans le document de conception <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.fr.md">heuristic.fr.md</a>. <code>features(observation)</code> renvoie Φ, ses composantes et leurs valeurs brutes.</p>
+  <details class="deep">
+    <summary><span class="kind">Théorie</span>Φ comme logarithme de la cote de victoire et son lien avec la valeur en RL</summary>
+    <div class="body">
+      <p>Chaque composante est <code>log(max(mine, ε) / max(theirs, ε))</code>. Le plancher ε évite un log 0 lorsque la main est vide. Trois propriétés découlent directement de cette forme.</p>
+      <ul>
+        <li><b>Antisymétrie.</b> log(a/b) = −log(b/a), donc Φ change de signe quand on change de côté. L’évaluation est à somme nulle, comme le jeu.</li>
+        <li><b>Mesure relative.</b> Avoir besoin de 2 Récompenses contre 4 compte comme 1 contre 2. C’est le rapport entre les deux camps qui compte.</li>
+        <li><b>Probabilité de victoire.</b> Si Φ est le logarithme de la cote, P(win) = σ(Φ) = 1 / (1 + e<sup>−Φ</sup>). Par antisymétrie, σ(0) = ½ dans une position équilibrée. Le modèle peut se passer d’ordonnée à l’origine.</li>
+      </ul>
+      <p>Cette dernière propriété permet d’ajuster les poids. <code>scripts/fit_weights.py</code> enregistre les composantes vues par le joueur actif au début de chaque tour, attribue l’étiquette 1 si ce joueur gagne, puis ajuste une régression logistique sans ordonnée à l’origine, P(win) = σ(Σ wᵢ xᵢ). Les 20 % dernières parties sont réservées pour comparer l’ajustement aux poids réglés à la main.</p>
+      <p>Le réseau de valeur RL de la phase suivante prédit la même quantité sur une autre échelle. Son résultat espéré dans [−1, 1] est 2·P(win) − 1 = tanh(Φ/2) si Φ est un logarithme de cote calibré. Φ est une fonction de valeur écrite à la main. Le réseau apprend sa propre fonction.</p>
+    </div>
+  </details>
+</section>
+
+<section id="measure">
+  <h2><span class="n">07</span>Mesurer un changement</h2>
+  <p>Un changement qui paraît judicieux peut coûter des parties. Chaque idée commence comme un <b>paramètre</b>, évalué contre une copie figée d’un agent antérieur sur les mêmes graines. Elle devient le réglage par défaut si elle tient lors de l’évaluation.</p>
+<pre><code># one setting changed, against the frozen greedy_v2; "" is the control
+GAMES=1000 uv run python scripts/sweep_mirror.py "" gamma=0.7</code></pre>
+  <div class="grid g2">
+    <div class="card"><h4>Adversaires figés</h4><p><code>greedy_v1</code> et <code>greedy_v2</code> sont des copies d’agents antérieurs (<code>ptcg_rl/heuristic_v1</code>, <code>heuristic_v2</code>). Face à une copie de lui-même, un agent gagne environ 50 % des parties. Un gain de quelques points est alors particulièrement visible.</p></div>
+    <div class="card"><h4>Deux étapes</h4><p>D’abord 2 000 parties sans planification des deux côtés (rapide, ±2.2 points), puis 1 000 avec planification (±3.1). Un changement doit tenir aux deux profondeurs.</p></div>
+  </div>
+  <h3>Résultats de l’agent</h3>
+  <div class="grid g4">
+    <div class="stat"><div class="v">86 %</div><div class="k">greedy après réglage face à random (78 % au départ)</div></div>
+    <div class="stat"><div class="v">91.2 %</div><div class="k">contre la première heuristique, greedy_v1</div></div>
+    <div class="stat"><div class="v">55.5 %</div><div class="k">contre greedy_v2 avec planification (52 % avant les changements issus de la troisième partie)</div></div>
+    <div class="stat"><div class="v">±3.1</div><div class="k">marge à 95 % sur 1 000 parties</div></div>
+  </div>
+  <details class="deep">
+    <summary><span class="kind">Théorie</span>D’où vient la marge de ±3.1 et pourquoi réutiliser les graines</summary>
+    <div class="body">
+      <p>Un taux de victoire sur n parties indépendantes a pour erreur standard √(p(1 − p)/n). La marge à 95 % vaut 1.96 fois cette erreur. Voici les marges près de p = 0.5.</p>
+      <div class="tablewrap" style="background:var(--bg)">
+        <table>
+          <tr><th>Parties</th><th>Marge à 95 %</th></tr>
+          <tr><td>400</td><td>± 4.9 points</td></tr>
+          <tr><td>1,000</td><td>± 3.1 points</td></tr>
+          <tr><td>2,000</td><td>± 2.2 points</td></tr>
+          <tr><td>10,000</td><td>± 1.0 point</td></tr>
+        </table>
+      </div>
+      <p>La marge décroît comme l’inverse de √n. La diviser par deux coûte quatre fois plus de parties. Pour mettre en évidence un gain réel de 2 points avec un taux de victoire de référence de 50 %, la marge doit passer sous 2 points, soit n ≥ (1.96 × 0.5 / 0.02)² ≈ 2 400 parties. On mesure donc le changement contre une copie figée de niveau proche. Loin de 50 %, comme pour greedy contre random, p(1 − p) diminue, mais un gain fait moins bouger le taux de victoire.</p>
+      <p><b>Mêmes graines pour toutes les variantes.</b> Une graine fixe les mélanges et les lancers de pièce, de sorte que le témoin et la variante jouent les mêmes distributions de cartes. Leurs résultats sont positivement corrélés et la variance de la différence, Var(A) + Var(B) − 2 Cov(A, B), est plus petite qu’avec des parties indépendantes. En simulation, on parle de <i>nombres aléatoires communs</i>. Les marges indiquées ignorent la covariance. Elles sont donc prudentes pour comparer les variantes.</p>
+      <p><b>Les agents échangent leurs places une partie sur deux.</b> L’avantage de commencer se compense entre les deux agents.</p>
+    </div>
+  </details>
+</section>
+
+<section id="story">
+  <h2><span class="n">08</span>De l’observation au réglage par défaut</h2>
+  <p>Voici un exemple complet, issu de la troisième partie jouée contre l’agent dans le navigateur.</p>
+  <ol class="story">
+    <li><b>Observation.</b> « Super Scoop Up sur Jolteon ★ pour rejouer Yellow Ray et Cursed Eyes pour déplacer un ou deux marqueurs gaspillent la carte ou le pouvoir quand ils ne préparent aucun K.O. »</li>
+    <li><b>Cause.</b> La progression vers les Récompenses compte tous les marqueurs de dégâts. Infliger 10 dégâts rapporte donc un peu, quel que soit le K.O. auquel ils contribuent.</li>
+    <li><b>Premier essai rejeté.</b> Compter les dégâts seulement s’ils économisent une attaque, dans toutes les situations (<code>progress=attacks</code>), donne 40 % et 33 %. La mesure cesse aussi de valoriser les petits dégâts des attaques, sur lesquels repose la planification.</li>
+    <li><b>Deuxième essai.</b> Limiter le test aux Poké-Powers (<code>power_progress=attacks</code>). Un usage de Cursed Eyes ou de Yellow Ray compte seulement s’il augmente la valeur de fin de tour en mesurant la progression par le nombre d’attaques économisées. Sur 400 parties, les usages de Yellow Ray passent de 137 à 96 et la proportion suivie d’un K.O. passe de 56 % à 70 %.</li>
+    <li><b>Mesure.</b> 53.8 % sans planification et 54.8 % avec planification, au-dessus des deux témoins. Le paramètre est activé par défaut. Avec les autres changements issus de la partie, les taux atteignent 55.2 % et 55.5 %.</li>
+  </ol>
+  <p>Chaque expérience, acceptée ou rejetée, figure dans les tableaux de <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.fr.md">heuristic.fr.md</a>, ce qui évite de retester une idée déjà rejetée.</p>
+</section>
+
+<section id="speed">
+  <h2><span class="n">09</span>Vitesse et reproductibilité</h2>
+  <div class="grid g3">
+    <div class="stat"><div class="v">~250</div><div class="k">parties par seconde et par cœur, avec réponses aléatoires et observation à chaque décision</div></div>
+    <div class="stat"><div class="v">2.5×</div><div class="k">plus rapide après mise en cache des calculs purs et ajout d’une table de transposition, à décisions identiques</div></div>
+    <div class="stat"><div class="v">~6 s</div><div class="k">CPU par partie avec planification des deux côtés, contre environ 1.3 s sans planification</div></div>
+  </div>
+  <p>Deux pratiques rendent les mesures comparables.</p>
+  <ul>
+    <li><b>Mêmes graines pour toutes les variantes.</b> Le témoin et la variante font face aux mêmes tirages.</li>
+    <li><b>Mêmes décisions après optimisation.</b> Rejouez des parties avec les mêmes graines avant et après, et comparez les historiques complets, y compris toutes les décisions. Fixez <code>PYTHONHASHSEED</code>. L’heuristique parcourt parfois des ensembles de noms de cartes et Python rend aléatoire le hachage des chaînes par processus. Des égalités peuvent donc être départagées différemment entre processus.</li>
+  </ul>
+<pre><code>uv run python scripts/bench.py --games 2000          # engine throughput
+uv run python scripts/bench.py --mode training --profile</code></pre>
+  <details class="deep">
+    <summary><span class="kind">Code</span>D’où vient le gain de vitesse ?</summary>
+    <div class="body">
+      <p>Toutes les optimisations ont été identifiées avec le profileur (<code>--profile</code>) et conservent les mêmes décisions.</p>
+      <ul>
+        <li><b>Un calcul par carte.</b> <code>CardDef</code> est gelée, donc ses indicateurs dérivés (<code>is_basic_pokemon</code>, <code>stage</code>, <code>is_ex</code>…) utilisent <code>cached_property</code>. Les fonctions pures d’un nom de carte sont mises en cache avec <code>@functools.cache</code>. <code>is_attachable_energy</code> reçoit des dizaines de millions d’appels pour quelques dizaines de noms.</li>
+        <li><b>Objets peu coûteux.</b> Les dataclasses utilisent toutes <code>slots=True</code>. <code>Option</code> est modifiable et trois fois plus rapide à construire. <code>Position.copy()</code> passe par le constructeur et va deux fois plus vite que <code>dataclasses.replace</code>.</li>
+        <li><b>Une évaluation par position.</b> Φ est stockée dans <code>position.cache</code> et les valeurs finales dans la table de transposition du tour, indexée par <code>content_key()</code>.</li>
+        <li><b>Un calcul des emplacements par décision.</b> <code>in_play_with_positions</code> liste les <code>(slot, (owner, position))</code> en une passe, ce qui évite de parcourir le Banc pour chaque option.</li>
+      </ul>
+      <p>Après chaque optimisation, on rejoue des parties avec les mêmes graines et on compare les historiques complets avant et après. Il faut fixer <code>PYTHONHASHSEED</code>, car Python sale le hachage des chaînes par processus. L’ordre de parcours d’un <code>set</code> de noms de cartes peut varier entre deux exécutions et modifier le départage des égalités.</p>
+    </div>
+  </details>
+</section>
+
+<section id="next">
+  <h2><span class="n">10</span>La suite</h2>
+  <p>L’heuristique est suffisante pour l’instant. Vient ensuite l’apprentissage par renforcement, avec un agent entraîné en autojeu qui utilise l’heuristique comme adversaire, référence et enseignant. <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.fr.md">rl-memo.fr.md</a> liste ce qu’il peut réutiliser, de la boucle de décision aux scores des options. Le guide <a href="ppo.fr.html">Apprendre en jouant</a> explique le fonctionnement de l’apprentissage depuis les bases.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><td><code>ptcg_rl/engine/</code></td><td>Règles, effets de cartes, décisions, observations et invariants.</td></tr>
+      <tr><td><code>ptcg_rl/agents/</code></td><td>L’interface <code>Agent</code>, random, greedy et les versions figées greedy_v1 et greedy_v2.</td></tr>
+      <tr><td><code>ptcg_rl/heuristic/</code></td><td>Position, modèle de transition, planification du tour, évaluation Φ, réponse adverse et paramètres.</td></tr>
+      <tr><td><code>ptcg_rl/arena.py</code></td><td>Matchs entre agents, parallèles et reproductibles par graine.</td></tr>
+      <tr><td><code>ptcg_rl/web/</code></td><td>Le jeu dans le navigateur.</td></tr>
+      <tr><td><code>ptcg_rl/rl/</code></td><td>Le réseau, l’entraînement PPO, le clonage comportemental et les modèles publiés (<code>hub.py</code>).</td></tr>
+      <tr><td><code>scripts/</code></td><td>play, simulate, sweep_mirror, fit_weights, fuzz, bench, clone, train, export_model.</td></tr>
+      <tr><td><code>docs/</code></td><td>Toutes les pages sont listées et accessibles par la recherche sur l’<a href="index.fr.html">accueil de la documentation</a>.</td></tr>
+      <tr><td><code>PLAN.fr.md</code></td><td>La feuille de route et le journal des travaux réalisés.</td></tr>
+    </table>
+  </div>
+</section>
+
+<footer>ptcg-rl · visite guidée · décembre 2026 · <a href="index.fr.html">toute la documentation</a></footer>
+</main>
+</body>
+</html>

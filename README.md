@@ -2,6 +2,8 @@
 
 # Teaching an AI to play Pokémon TCG
 
+**English** / [Français](README.fr.md)
+
 **Play the Pokémon Trading Card Game in your browser against an AI that learns by playing,<br>and help it find the decks nobody has thought of yet.**
 
 <a href="https://alois-de-la-comble.github.io/ptcg-rl/"><img alt="Read the docs" src="https://img.shields.io/badge/Read_the_docs-%E2%86%92-ffcb05?style=for-the-badge&labelColor=3c5aa6&logo=bookstack&logoColor=white" height="40"></a>
@@ -45,7 +47,7 @@ uv run python scripts/play.py
 
 Then open http://127.0.0.1:8000 in your browser. The card images download during your first game; after that, the page works offline.
 
-To share the game with players who don't have Python, [build a Windows, macOS or Linux archive with the trained models](docs/build-play.md) (guide in French).
+To share the game with players who don't have Python, [build a Windows, macOS or Linux archive with the trained models](docs/build-play.md).
 
 ## Model zoo
 

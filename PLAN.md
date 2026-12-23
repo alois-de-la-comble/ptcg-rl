@@ -1,45 +1,47 @@
-# ptcg-rl — apprendre à jouer au JCC Pokémon par reinforcement learning
+# ptcg-rl — Learning to play the Pokémon TCG with reinforcement learning
 
-## Objectif
+**English** / [Français](PLAN.fr.md)
 
-Entraîner un agent qui joue le deck **Absolutions** (Tom Roos, champion du monde Masters 2007, format DX-DP) en miroir : les deux joueurs ont exactement la même liste de 60 cartes.
+## Goal
 
-On avance en cinq phases. Chacune se termine par un critère de validation vérifiable, et on ne passe à la suivante qu'une fois ce critère atteint.
+Train an agent to play the **Absolutions** mirror match (Tom Roos, 2007 Masters World Champion, DX–DP format). Both players use exactly the same 60-card list.
 
-| Phase | Livrable | Critère de validation |
+The project has five phases. Each ends with a check we must pass before moving on.
+
+| Phase | Deliverable | Acceptance criterion |
 |---|---|---|
-| 1. Moteur de jeu | Simulateur complet des règles 2007 et des 26 cartes du deck | Tous les tests de cartes et de règles passent ; 100 000 parties aléatoires sans erreur ni état illégal |
-| 2. Agent aléatoire | Agent qui choisit uniformément parmi les actions légales | Parties aléatoires reproductibles à seed donné ; mesure du débit (parties/s) |
-| 3. Interface | Interface web pour jouer contre l'agent aléatoire | On joue une dizaine de parties à la main sans trouver de bug de règle |
-| 4. Heuristique | Bot scripté, conçu ensemble | Bat l'agent aléatoire à plus de 95 % |
-| 5. PPO | Agent entraîné en self-play | Bat l'heuristique à plus de 60 % sur 10 000 parties |
+| 1. Game engine | Full simulator for the 2007 rules and all 26 cards in the deck | All card and rule tests pass, and 100,000 random games finish without errors or illegal states |
+| 2. Random agent | Agent that chooses uniformly among legal actions | Random games are reproducible for a given seed and throughput is measured in games/s |
+| 3. Interface | Web interface for playing against the random agent | Play about ten games by hand without finding a rules bug |
+| 4. Heuristic | A scripted bot we design together | Beats the random agent more than 95% of the time |
+| 5. PPO | Agent trained through self-play | Beats the heuristic more than 60% of the time over 10,000 games |
 
-## Le deck
+## The deck
 
-Source : <https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI>
+[Tom Roos’s list on PTCG Legends](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI)
 
-Les données complètes (textes, attaques, PV, faiblesses, illustrations) sont dans [data/cards.json](data/cards.json), la liste dans [data/deck_absolutions.json](data/deck_absolutions.json). Elles viennent de l'API pokemontcg.io.
+[data/cards.json](data/cards.json) contains the full card data (text, attacks, HP, Weakness and illustrations). [data/deck_absolutions.json](data/deck_absolutions.json) contains the deck list. The card data comes from the pokemontcg.io API.
 
 **Pokémon (22)**
 
-| Qté | Carte | Ce qui la rend délicate à implémenter |
+| Qty | Card | What makes it tricky to implement |
 |---|---|---|
-| 4 | Absol ex | Cursed Eyes : déclencheur quand on la pose sur le Banc depuis la main ; déplacement de marqueurs de dégâts |
-| 2 | Rayquaza ex δ | Rage Aura : coût d'attaque qui dépend du nombre de Récompenses restantes ; dégâts sur le Banc |
-| 2 | Mew ex | **Versatile : peut utiliser les attaques de tous les Pokémon en jeu** (des deux côtés). La carte la plus complexe du deck |
-| 3 | Jolteon ex | Déclencheur à l'évolution depuis la main ; dégâts qui dépendent des marqueurs |
-| 1 | Espeon ex | Devo Flash : dé-évolue un Pokémon adverse ; Psyloop compte les cartes Dresseur adverses en jeu |
-| 1 | Vaporeon ex | Evolutionary Swirl : l'adversaire mélange sa main et repioche (touche l'information cachée) ; Fastwave ignore les effets défensifs |
-| 4 | Eevee | Call for Family : recherche dans le deck |
-| 1 | Jirachi ex | Star Light : réduction de coût conditionnelle ; Shield Beam bloque les Poké-Powers adverses pendant un tour |
-| 1 | Jolteon ★ | Limite d'une carte Star ; Agility annule l'attaque suivante sur pile ou face |
-| 1 | Lickitung δ | Simple |
-| 1 | Holon's Castform | **Se joue soit comme Pokémon, soit comme Énergie spéciale** (2 énergies de n'importe quel type, en renvoyant une énergie en main) |
-| 1 | Holon's Voltorb | Se joue soit comme Pokémon, soit comme Énergie spéciale Incolore |
+| 4 | Absol ex | Cursed Eyes triggers when you bench it from your hand and lets you move damage counters |
+| 2 | Rayquaza ex δ | Rage Aura changes the attack cost according to the number of Prizes remaining. Attacks can damage the Bench |
+| 2 | Mew ex | **Versatile lets it use the attacks of every Pokémon in play** on both sides. The most complex card in the deck |
+| 3 | Jolteon ex | A power triggers on evolution from the hand. Damage depends on damage counters |
+| 1 | Espeon ex | Devo Flash devolves an opposing Pokémon. Psyloop counts the opponent’s Trainer cards in play |
+| 1 | Vaporeon ex | Evolutionary Swirl makes the opponent shuffle their hand back in and draw again, which affects hidden information. Fastwave ignores defensive effects |
+| 4 | Eevee | Call for Family searches the deck |
+| 1 | Jirachi ex | Star Light conditionally reduces the attack cost. Shield Beam blocks opposing Poké-Powers for a turn |
+| 1 | Jolteon ★ | Only one Pokémon Star per deck. Agility can prevent the next attack on a coin flip |
+| 1 | Lickitung δ | Straightforward |
+| 1 | Holon's Castform | **Playable as a Pokémon or as Special Energy** (2 Energy of any type, returning an Energy to your hand) |
+| 1 | Holon's Voltorb | Playable as a Pokémon or as Colorless Special Energy |
 
-**Dresseurs (22)**
+**Trainers (22)**
 
-| Qté | Carte | Type |
+| Qty | Card | Type |
 |---|---|---|
 | 3 | Professor Elm's Training Method | Supporter |
 | 2 | Mary's Request | Supporter |
@@ -47,176 +49,176 @@ Les données complètes (textes, attaques, PV, faiblesses, illustrations) sont d
 | 1 | Holon Scientist | Supporter |
 | 1 | Holon Adventurer | Supporter |
 | 1 | Scott | Supporter |
-| 4 | Holon Transceiver | Objet |
-| 4 | Super Scoop Up | Objet |
-| 3 | Windstorm | Objet |
-| 1 | Giant Stump | Stade (Banc limité à 3) |
+| 4 | Holon Transceiver | Item |
+| 4 | Super Scoop Up | Item |
+| 3 | Windstorm | Item |
+| 1 | Giant Stump | Stadium (Bench limited to 3) |
 
-**Énergies (16)** : 7 Électrique, 4 Psy, 3 Obscurité, 2 Multi Energy (spéciale).
+**Energy (16)** includes 7 Lightning, 4 Psychic, 3 Darkness and 2 Multi Energy (Special).
 
-## Règles à implémenter (format 2007, après Diamant & Perle)
+## Rules to implement (2007 format, after Diamond & Pearl)
 
-Source : <https://www.ptcglegends.com/rules-by-era>, période 2007-2010.
+The [PTCG Legends rules by era](https://www.ptcglegends.com/rules-by-era) cover the 2007–2010 period.
 
-- Deck de 60 cartes, main de départ de 7, 6 cartes Récompense, Banc de 5 maximum.
-- Mise en place : chaque joueur pose un Actif et jusqu'à 5 Pokémon de Base sur le Banc. Pile ou face **après** la mise en place ; le gagnant commence obligatoirement.
-- Mulligan : si la main ne contient aucun Pokémon de Base, on la montre, on remélange et on repioche ; l'adversaire peut piocher 1 carte par mulligan.
-- Premier joueur : pioche au premier tour, **ne peut jouer ni Supporter, ni Objet, ni Stade**, peut attaquer.
-- Pas d'évolution d'un Pokémon le tour où il est posé, ni au premier tour de chaque joueur.
-- Par tour : 1 attachement d'énergie, 1 Supporter, 1 Stade, 1 retraite ; Objets et Pokémon sans limite ; l'attaque termine le tour.
-- Pokémon-ex : l'adversaire prend 2 Récompenses. Pokémon Star : 1 maximum par deck.
-- Faiblesse et Résistance telles qu'imprimées sur la carte (×2 et −30 pour ce deck). Pas de Faiblesse ni de Résistance sur le Banc.
-- États spéciaux : Endormi, Paralysé, Confus, Brûlé, Empoisonné, avec les vérifications entre les tours.
-- Poké-Power (activable, bloqué par les États spéciaux) et Poké-Body (passif) sont deux mécanismes distincts.
-- Fin de partie : toutes les Récompenses prises, plus de Pokémon en jeu chez l'adversaire, ou l'adversaire ne peut pas piocher en début de tour.
+- Each player has a 60-card deck, an opening hand of 7 cards, 6 Prize cards and space for up to 5 Pokémon on the Bench.
+- At setup, each player puts down an Active Pokémon and up to 5 Basic Pokémon on the Bench. Flip a coin **after** setup. The winner must go first.
+- If the opening hand has no Basic Pokémon, reveal it, shuffle it back in and draw a new hand. The opponent may draw 1 card per mulligan.
+- The first player draws on their first turn and may attack, but **cannot play a Supporter, Item or Stadium**.
+- A Pokémon cannot evolve on the turn it enters play or on its owner’s first turn.
+- Each turn allows 1 Energy attachment, 1 Supporter, 1 Stadium and 1 retreat. There is no per-turn limit on Items or Pokémon. Attacking ends the turn.
+- The opponent takes 2 Prizes for Knocking Out a Pokémon-ex. Each deck may contain at most 1 Pokémon Star.
+- Apply Weakness and Resistance as printed (×2 and −30 for this deck). Neither applies to the Bench.
+- Special Conditions include Asleep, Paralyzed, Confused, Burned and Poisoned. Run the checks between turns.
+- A Poké-Power is activated and can be blocked by Special Conditions. A Poké-Body is passive.
+- Win by taking all your Prizes, leaving the opponent with no Pokémon in play or making them unable to draw at the start of their turn.
 
-**Points de règle** : les décisions prises et leurs sources sont dans [docs/rulings.md](docs/rulings.md). En cas de doute : le [compendium EX](https://compendium.pokegym.net/compendium-ex.html), sinon on tranche ensemble.
+**Rulings.** [docs/rulings.md](docs/rulings.md) records the decisions and their sources. If in doubt, consult the [EX compendium](https://compendium.pokegym.net/compendium-ex.html). We’ll settle any remaining questions together.
 
-## Phase 1 — Moteur de jeu
+## Phase 1 — Game engine
 
-**Choix technique.** Moteur en Python pur dans un premier temps : on itère vite et on débogue facilement, ce qui compte plus que la vitesse tant que les règles ne sont pas justes. On mesure le débit en phase 2. Si on est sous ~200 parties/s par cœur au moment de lancer PPO, on porte le cœur du moteur en Rust (via PyO3) en gardant la même API et les mêmes tests.
+**Implementation choice.** Start in pure Python for quick iteration and easy debugging. Getting the rules right takes priority over speed. Measure throughput in phase 2. If it’s below roughly 200 games/s per core when we start PPO, port the core to Rust via PyO3, keeping the same API and tests.
 
-**Architecture** (telle qu'implémentée, voir [README.md](README.md)) : `game.py` porte le déroulement et les primitives (chercher, piocher, dégâts…), `cards/pokemon.py` et `cards/trainers.py` les effets des cartes, enregistrés par nom. Un seul `random.Random(seed)` par partie est l'unique source d'aléa.
+**Architecture as implemented** (see [README.md](README.md)). `game.py` handles game flow and primitives such as searching, drawing and dealing damage. `cards/pokemon.py` and `cards/trainers.py` implement card effects registered by name. One `random.Random(seed)` per game supplies all randomness.
 
-**Clonage.** Comme la partie tourne dans un générateur Python, on ne copie pas l'état : `Game.clone()` rejoue la seed et l'historique des choix. C'est suffisant pour le PPO. Une recherche arborescente (ISMCTS) demanderait un état copiable directement, ce qui irait avec le portage Rust.
+**Cloning.** The game runs inside a Python generator, so `Game.clone()` reconstructs the state by replaying the seed and choice history. That’s enough for PPO. Tree search (ISMCTS) would need a directly copyable state, which would fit with the Rust port.
 
-**Le principe central : le moteur pose toujours une question.** À tout moment, l'état contient une `Decision` en attente : quel joueur doit choisir, quel type de choix (action principale, cible, carte à chercher, défausse…) et la liste fermée des options légales. Un agent répond par l'indice d'une option. Cela donne :
+**The engine always asks a question.** A pending `Decision` specifies which player must choose, what kind of choice to make (main action, target, card to search for, discard…) and the full list of legal options. The agent replies with an option index. This design gives us three benefits.
 
-- une interface identique pour l'agent aléatoire, l'heuristique, l'humain dans l'interface et PPO ;
-- un masquage d'actions naturel pour le RL (vecteur d'options de taille fixe, options illégales masquées) ;
-- des effets de carte écrits comme des générateurs Python qui `yield` une Decision quand ils ont besoin d'un choix, ce qui garde le code de chaque carte lisible.
+- The random agent, heuristic, human player and PPO all use the same interface.
+- Action masking for RL follows naturally from a fixed-size option vector with illegal options masked out.
+- Card effects are readable Python generators that `yield` a Decision whenever they need a choice.
 
-**Information cachée.** Le moteur connaît tout. Une fonction `observe(state, player)` renvoie uniquement ce que le joueur voit : sa main, les cartes en jeu, les défausses, le nombre de cartes en main, deck et Récompenses de l'adversaire. Les agents ne reçoivent que cette vue.
+**Hidden information.** The engine knows the complete state. The function `observe(state, player)` returns only what the player can see, including their hand, cards in play, discard piles and the counts of cards in the opponent’s hand, deck and Prizes. Agents receive only this view.
 
-**Tests.**
+**Tests**
 
-- Un test par carte, sur des états construits à la main (« Jolteon ex évolue, l'adversaire a 3 Pokémon, chacun prend 1 marqueur »).
-- Des tests de règles (premier tour, mulligan, KO simultanés, deck vide).
-- Un test de fuzzing : 100 000 parties aléatoires avec vérification d'invariants après chaque action (toujours 60 cartes par joueur, PV ≥ 0, au plus 5 sur le Banc, ou 3 avec Giant Stump…).
-- Une partie entièrement journalisée (log lisible) pour relire ce qui s'est passé.
+- One test per card using hand-built positions. For example, when Eevee evolves into Jolteon ex and the opponent has 3 Pokémon, each gets 1 damage counter.
+- Rule tests for the first turn, mulligans, simultaneous Knock Outs and an empty deck.
+- A fuzz test of 100,000 random games with invariant checks after each action (always 60 cards per player, HP ≥ 0, at most 5 on the Bench or 3 with Giant Stump…).
+- A full human-readable game log to review what happened.
 
-## Phase 2 — Agent aléatoire
+## Phase 2 — Random agent
 
-- `RandomAgent` : choisit uniformément parmi les options de la Decision en attente.
-- Script `simulate.py` : N parties, seed fixée, statistiques (taux de victoire du premier joueur, durée moyenne en tours et en décisions, répartition des conditions de victoire).
-- Benchmark du débit (parties/s, décisions/s) qui décidera du portage en Rust.
+- `RandomAgent` chooses uniformly among the pending Decision’s options.
+- `simulate.py` runs N games with a fixed seed and reports the first player’s win rate, mean game length in turns and decisions, and the breakdown of win conditions.
+- A throughput benchmark in games/s and decisions/s determines whether to port the engine to Rust.
 
-## Phase 3 — Interface pour jouer contre l'agent
+## Phase 3 — Interface for playing against the agent
 
-- Backend FastAPI qui héberge une partie et expose l'état observé et la Decision en attente.
-- Front web simple (HTML et JS, sans framework au départ) avec les illustrations de `images.pokemontcg.io` : plateau, main, Banc, Récompenses, défausses, compteur de dégâts et d'énergies.
-- Les options de la Decision s'affichent comme boutons ou cartes cliquables ; l'agent aléatoire joue l'autre côté.
-- Journal de partie visible, et bouton « exporter l'état » pour transformer un bug trouvé en test unitaire.
-- Mode « les deux mains visibles » pour le débogage.
+- A FastAPI backend hosts the game and exposes the observed state and pending Decision.
+- A simple web frontend (HTML and JS, initially without a framework) uses artwork from `images.pokemontcg.io` to show the board, hand, Bench, Prizes, discards and damage and Energy counters.
+- The Decision’s options appear as buttons or clickable cards. The random agent plays the other side.
+- A visible game log and an “export state” button let us turn a bug into a unit test.
+- A debugging mode reveals both hands.
 
-## Phase 4 — Heuristique, conçue ensemble
+## Phase 4 — Designing the heuristic together
 
-Conception complète dans [docs/heuristic.md](docs/heuristic.md). En bref :
+See [docs/heuristic.md](docs/heuristic.md) for the full design.
 
-- Trois couches qui ne lisent que `observe()`, pour être réutilisables par le PPO : des features, une évaluation de position Φ (façonnage de la récompense, pré-entraînement de la tête de valeur) et un score par option (clonage de comportement, puis ancre KL).
-- Φ = somme pondérée de log(moi / adversaire) sur trois composantes : Récompenses avec progression (les dégâts comptent comme une fraction de Récompense), main, et menaces sur le plateau (planning d'attaques sur les prochains tours selon l'énergie disponible). Les poids sont ajustés par régression logistique sur le vainqueur.
-- Planification du tour : attaques candidates (y compris via Prof. Elm et Holon Mentor, avec ou sans Poké-Powers), défense par sacrifice ou par fuite (Giant Stump, Super Scoop Up), évaluées après la réponse attendue de l'adversaire ; on rejoue le plan après chaque événement aléatoire.
+- Three layers use only `observe()` so PPO can reuse them. They provide features, a position evaluation Φ for reward shaping and value head pretraining, and an option score for behavior cloning and later KL anchoring.
+- Φ is a weighted sum of log(self / opponent) over three components. These are Prizes including progress (damage counts as a fraction of a Prize), hand and board threats (an attack schedule for the next few turns given available Energy). Fit the weights by logistic regression on the winner.
+- The turn planner evaluates candidate attacks (including lines through Prof. Elm and Holon Mentor, with or without Poké-Powers) and defensive lines involving sacrifice or escape (Giant Stump, Super Scoop Up) after the opponent’s expected reply. Recompute the plan after each random event.
 
-L'heuristique sert de référence d'évaluation, d'adversaire fixe et de professeur pour le démarrage du PPO.
+The heuristic serves as an evaluation benchmark, a fixed opponent and a teacher for the PPO warm start.
 
-## Phase 5 — PPO en self-play
+## Phase 5 — Self-play PPO
 
-- **Observation** : encodage par entités (chaque carte visible = un vecteur : identité de la carte, zone, dégâts, énergies attachées, états) plus des scalaires globaux (Récompenses, tailles de main et de deck, numéro de tour, flags « Supporter déjà joué » etc.). Encodeur transformer léger de 1 à 5 M de paramètres.
-- **Actions** : indice d'option dans la Decision en attente, avec masque. Chaque option est encodée (type d'action, carte concernée, cible) et scorée par le réseau : ça évite un espace d'actions énorme et fixe.
-- **Récompense** : +1 victoire, −1 défaite. Éventuellement un petit bonus par Récompense prise au début, retiré ensuite.
-- **Self-play** : l'agent joue contre un pool de ses versions passées et contre l'heuristique, pour éviter les cycles.
-- **Évaluation** : taux de victoire contre aléatoire et heuristique, Elo entre checkpoints, et un agent « best response » entraîné contre l'agent figé pour mesurer son exploitabilité.
-- **Matériel** : 1 GPU et 16 à 64 cœurs CPU pour les simulations. Ordre de grandeur : 10⁸ décisions, soit de l'ordre d'un million de parties, en 1 à 3 jours si le moteur est rapide. À affiner avec le benchmark de la phase 2.
+- **Observation.** Encode each visible card as a vector containing its identity, zone, damage, attached Energy and conditions. Add global scalars for Prizes, hand and deck sizes, turn number and flags such as “Supporter already played”. Use a small Transformer encoder with 1 to 5 million parameters.
+- **Actions.** Choose a masked option index in the pending Decision. The network encodes and scores each option by action type, card and target, avoiding a huge fixed action space.
+- **Reward.** Give +1 for a win and −1 for a loss. We may start with a small bonus per Prize taken and remove it later.
+- **Self-play.** Play against a pool of past versions and the heuristic to avoid cycles.
+- **Evaluation.** Measure win rates against the random and heuristic agents, Elo between checkpoints and exploitability using a best-response agent trained against the frozen agent.
+- **Hardware.** Use 1 GPU and 16 to 64 CPU cores for simulation. A rough estimate is 10⁸ decisions, about a million games, in 1 to 3 days if the engine is fast. Refine this with the phase 2 benchmark.
 
-## Avancement
+## Progress
 
-- **Phase 1 — faite (28/11/2026).** Les 26 cartes et les règles 2007 sont implémentées, avec 46 tests. 100 000 parties aléatoires tournent sans erreur ni invariant violé. Débit mesuré (invariants vérifiés à chaque décision) : ~245 parties/s par cœur (~44 000 décisions/s), soit ~2 000 parties/s sur 8 cœurs. `scripts/bench.py` mesure le débit d'un seul processus, en mode fuzz et en mode entraînement (`observe` à chaque décision, sans invariants). Les points de règle sont tous tranchés dans [docs/rulings.md](docs/rulings.md).
-- **Phase 2 — faite (28/11/2026).** Interface `Agent` (elle ne reçoit que `observe`), `RandomAgent`, `ptcg_rl/arena.py` (parties entre deux agents A et B qui alternent les sièges, en parallèle, reproductibles à seed donné) et `scripts/simulate.py`.
-  - Sur 10 000 parties aléatoire contre aléatoire, A gagne 50,2 % ± 1,0 % et la partie dure 56 tours en moyenne (179 décisions).
-  - Le premier joueur ne gagne que 47,7 % des parties, parce que 98,6 % d'entre elles finissent par deck vide et que c'est lui qui pioche en premier.
-  - Seulement 0,3 Récompense prise par joueur en moyenne : l'agent aléatoire n'attaque presque jamais, car « Fin du tour » n'est qu'une option parmi beaucoup d'autres.
-  - Débit avec `observe` à chaque décision : ~540 parties/s sur un cœur, ~2 500 parties/s sur 8. C'est suffisant pour démarrer le PPO en Python ; on reconsidérera Rust si la collecte devient le goulot.
-- **Phase 3 — faite (29/11/2026).** `uv run python scripts/play.py`, puis http://127.0.0.1:8000.
-  - Serveur HTTP de la bibliothèque standard plutôt que FastAPI : un seul joueur local, aucune dépendance à ajouter. `ptcg_rl/web/session.py` tient la partie, fait jouer l'agent jusqu'à la prochaine décision humaine, garde un point de retour à chaque décision humaine (bouton Annuler) et exporte la partie.
-  - Plateau avec les illustrations, dégâts, énergies, états spéciaux (carte tournée), Récompenses, deck et défausse consultables. Les options sont des boutons (raccourcis 1 à 9) ; on peut aussi cliquer une carte de la main puis sa cible.
-  - Journal avec les choix de chaque joueur, nouvelles lignes surlignées. « Show hidden cards » montre les deux mains, les decks et les Récompenses.
-  - Export : la partie en JSON (rechargeable avec Load) et un squelette de test qui rejoue la position.
-- **Phase 4 — en cours.** Conception écrite dans [docs/heuristic.md](docs/heuristic.md) (29/11/2026).
-  - Étape 1 faite : `observe()` donne ce qu'un bon joueur sait. Les drapeaux du dernier tour adverse (énergie, Supporter, Stade, retraite), les cartes vues entrer dans la main adverse (recherches, cartes revenues du jeu), et les cartes non localisées de chaque côté (`unseen_cards`, en `{nom: nombre}`, jamais en liste pour ne pas trahir l'ordre du deck). Elles s'y ajoutent avec mes Récompenses une fois mon deck fouillé (`prize_cards`).
-  - Coût : ~3 µs de plus par `observe`, soit ~410 parties/s au lieu de ~540 en mode entraînement avec l'agent aléatoire. C'est négligeable devant l'encodage par le réseau.
-  - Étape 2 faite : `ptcg_rl/heuristic/` calcule Φ et des features à partir d'une observation, en 0,3 ms.
-    - Les trois composantes sont en place : Récompenses avec progression, main, et planning d'attaques.
-    - Le planning d'attaques fait ce qui était voulu : un deuxième attaquant prêt ne vaut rien quand l'énergie abonde, et compte quand elle manque.
-    - Les parties aléatoires ne valident pas Φ, car elles finissent par deck vide : Φ y prédit même le perdant. Le calage se fera sur des parties de l'heuristique.
-  - Étape 3 faite : `GreedyAgent` (`--agent greedy`) joue l'option qui maximise Φ, grâce à un modèle avant (`ptcg_rl/heuristic/forward.py`). Il bat l'aléatoire 78,0 % ± 4,1 % (400 parties) et prend 4,4 Récompenses par partie.
-    - Toutes ses défaites sont des decks vides.
-    - Deux défauts en sont la cause : il pioche compulsivement (chaque carte en main augmente la valeur de la main), et il recule sans cesse en défaussant ses énergies. Voir docs/heuristic.md.
-  - Corrections (voir docs/heuristic.md) :
-    - les Basiques redondants en main valent 1 ;
-    - l'énergie attachée ce tour doit être du bon type ;
-    - le poids de la main est abaissé ;
-    - l'énergie restante (non défaussée) compte avec le plateau ;
-    - option `attack_value=marginal` : une attaque vaut la progression qu'elle ajoute.
-  - Avec main 0,1, marginal et 8 points par énergie, greedy bat l'aléatoire 98,0 % ± 1,6 % (6 défaites par deck vide sur 300, contre 70 au départ). L'aléatoire ne départage plus les réglages.
-  - Balayage des paramètres en miroir contre une copie figée (`greedy_v1`, `ptcg_rl/heuristic_v1/`) : aucun ne s'écarte du témoin au-delà de la marge. Les gains doivent venir de meilleures décisions.
-  - Améliorations contre `greedy_v1` (400 parties chacune, détail dans docs/heuristic.md) : 52,8 % → 86,5 % ± 3,3 %.
-    - comparer les options en fin de tour (attaquer termine le tour) ;
-    - 8 points par énergie attachée ;
-    - promouvoir un Pokémon sans coût de retraite après un KO ;
-    - risque de perdre le dernier Pokémon en jeu ;
-    - planificateur de tour (`ptcg_rl/heuristic/planner.py`, profondeur 1 par défaut, 4,4 s par partie au lieu de 0,7 s).
-  - Poids calés par régression logistique (`scripts/fit_weights.py`) : rejetés, 77,7 % contre 82,1 %. Une grosse main prédit la victoire, mais la viser fait piocher compulsivement.
-  - Réponse adverse (`reply=1`) : 84,4 % contre 82,1 % à profondeur 0. Option, pas encore par défaut.
-  - Observations du propriétaire après une partie (29/11) :
-    - Darkness Energy est une Énergie spéciale : +10 à l'Actif pour un attaquant Obscurité (corrigé dans les données, le moteur et le modèle) ;
-    - Giant Stump n'est joué que s'il améliore strictement la fin de tour ;
-    - bases d'évolution (4 points par Pokémon en jeu qui peut encore évoluer) : Eevee n'est plus gardé en main, 86,9 % contre 83,2 %.
-  - Avec les bases d'évolution, l'agent par défaut (profondeur 1) gagne 91,7 % contre `greedy_v1` (1000 parties). La réponse adverse aide encore à profondeur 0 (88,5 % contre 86,9 %) mais plus à profondeur 1 (91,2 %) : elle reste une option.
-  - Observations du propriétaire après une deuxième partie (30/11, jouée contre `greedy_v1`) :
-    - coût de bascule : un attaquant du Banc coûte l'énergie qui manque à la retraite de l'Actif tant que celui-ci est devant ; 90,3 % contre 86,9 % à profondeur 0 ;
-    - Absol ex reste en main à la mise en place (règle du propriétaire, sans effet mesurable) ; une valeur de réserve pour Cursed Eyes est rejetée (87,5 %).
-  - `greedy_v2` gelé (l'agent par défaut du 30/11) : à 90 % contre `greedy_v1`, les parties restantes se jouent surtout sur la pioche ; les changements suivants se mesurent contre `greedy_v2`, `greedy_v1` restant un contrôle.
-  - Attacher une énergie à chaque tour (règle du propriétaire, avec son exception : une seule énergie en main qui préparerait deux attaquants peut attendre) : 53,2 % contre 48,8 % face à `greedy_v2` sans plan ; avec le plan des deux côtés, 50,8 % contre 50,0 % (dans la marge) ; 90,5 % contre `greedy_v1` sans plan, inchangé. Gardée comme règle du propriétaire.
-  - Jouer un Supporter à chaque tour (règle du propriétaire, avec Holon Transceiver pour en chercher un) : sans effet mesurable (54,2 % contre 53,2 % sans plan, 49,7 % contre 50,8 % avec), 10 decks vides sur 2000 parties : option `always_supporter=1`, désactivée par défaut.
-  - Progression par attaques économisées (les dégâts ne comptent que s'ils économisent une attaque avant le KO, observation du propriétaire sur Super Scoop Up et Cursed Eyes) : bien pire (40,1 % sans plan, 33,0 % avec) : rejetée, option `progress=attacks` désactivée par défaut.
-  - Garder Absol ex et Jolteon ★ en main tant que leur Poké-Power n'est pas utile (règle du propriétaire, sauf s'ils attaqueront, reçoivent l'énergie du tour ou si l'Actif est seul) : gaspillages divisés par deux, 52,5 % contre 53,2 % sans plan, 52,0 % contre 50,8 % avec (dans la marge) : `hold_powers`, activée par défaut.
-  - Holon Mentor : choisir la défausse après la recherche (`mentor_discard=after_search`) : sans effet mesurable (53,3 % sans plan, 50,5 % avec) ; option désactivée par défaut. Jolteon ex vaut 5 en main même à côté d'Évoli : la vraie correction est dans la valeur de main.
-  - Main adverse : Vaporeon ex attend surtout pour ne pas prendre l'Évoli d'un futur Jolteon ex ; Swirl est joué. Poids de main plus fort (`hand=0.2/0.3` : 46,9 / 45,9 %) ou poids séparé sur la main adverse (`opponent_hand=0.3` : 52,6 % sans plan, 48,2 % avec) : rejetés, le poids reste 0,1.
-  - Test « attaques économisées » sur les seuls Poké-Powers (Cursed Eyes, Yellow Ray ; Super Scoop Up via le plan) : 53,8 % sans plan, 54,8 % avec ; activé par défaut (`power_progress=attacks`).
-  - Évolution en main à côté d'un Évoli (+6, `evolution_pair`) avec la défausse de Mentor après la recherche : le cas « défausser Jolteon ex pour chercher Évoli » passe de 48 à 12 sur 400 parties ; 53,9 % sans plan, 55,0 % avec ; activés par défaut.
-  - Absol ex sur le Banc comme cibles : 0,19 Récompense concédée par partie, rien à corriger.
-  - Swirl : l'hypothèse « pas de Supporter » ne couvre plus les 4 cartes piochées (correctif par défaut) ; la règle 4 (`swirl_rule=1`) n'aide pas (52,1 % / 51,4 %), désactivée.
-  - Tout ensemble (nouveau défaut) : 55,2 % sans plan (contrôle 52,5), 55,5 % avec (contrôle 52,0) ; 91,2 % contre greedy_v1 (était 90,5). Les gains s'additionnent.
-  - Lickitung δ (n'attaque pas sans menace adverse) : mis de côté, faute de position pour le reproduire.
-  - Heuristique jugée suffisante pour l'instant (05/12/2026).
-- **Avant la phase 5 (05/12/2026).**
-  - Performance : les agents greedy (et greedy_v2) sont ~2,5 fois plus rapides à décisions identiques (mémoïsation de fonctions pures, copies par constructeur, table de transpositions des valeurs de fin de tour). Vérifié en rejouant des parties à graine fixe (`PYTHONHASHSEED=0`) : historiques identiques.
-  - Reproductibilité : l'heuristique itère sur des ensembles de noms de cartes ; le hachage des chaînes change d'un processus à l'autre, donc les égalités peuvent se départager différemment. Fixer `PYTHONHASHSEED` pour rejouer une partie à l'identique.
-  - Refactorisation sans changement de comportement : réglages et défauts réunis dans `ptcg_rl/heuristic/settings.py` (un réglage inconnu est refusé), limite du Banc et petites règles répétées factorisées.
-  - Documentation : visite guidée `docs/index.html` (pour GitHub Pages) et mémo pour la phase RL `docs/rl-memo.md`.
-- **Phase 5 — en cours (05/12/2026).** Détail dans [docs/rl-memo.md](docs/rl-memo.md), section 6.
-  - Étape 1 faite : environnement, encodeur et réseau (`ptcg_rl/rl/`).
-    - Chaque question d'un effet de carte porte sa `source`, et au besoin son `subject` (le Pokémon concerné). Les options d'attaque portent le nom de l'attaque. Greedy joue les mêmes parties.
-    - `arena.play_game` accepte un crochet par décision.
-    - Encodage : un jeton par Pokémon en jeu, un par zone (comptes de cartes) ; ~26 µs par observation. Un jeton par carte faisait ~90 jetons et rendait le réseau 7 fois plus lent.
-    - Réseau : transformer de 0,7 M de paramètres qui score chaque option légale, plus une tête de valeur.
-    - `GameBatch` fait jouer des centaines de parties à la fois, contre soi-même, un instantané ou un agent, et enregistre les trajectoires.
-    - Débit en self-play sur un processus : ~6 700 décisions/s sur CPU. MPS est plus lent à cette taille : la collecte se fera sur CPU.
-    - Un réseau entraîné se joue par `policy:checkpoint=…` partout où l'on nomme un agent.
-  - Tutoriel PPO : [docs/ppo.html](docs/ppo.html), avec la comparaison PPO, Deep Monte Carlo et AlphaZero.
-  - Machine d'entraînement : Ubuntu (RTX 3070, Core i7) plutôt que Windows (RTX 3060, Ryzen 7) : sous Linux, PyTorch depuis PyPI inclut déjà CUDA, et la 3070 est plus rapide. Collecte sur CPU, mise à jour sur le GPU.
-  - Étape 2 faite : l'entraîneur PPO (`ptcg_rl/rl/rollout.py`, `ppo.py`, `workers.py`, `train.py`, `scripts/train.py`).
-    - GAE par trajectoire de joueur, perte PPO tronquée sur les options légales, perte de valeur, bonus d'entropie, arrêt anticipé si le KL dépasse 0,05.
-    - Collecte dans des processus (« spawn » partout) ; chaque processus garde ses parties en cours d'une itération à l'autre, et chaque pas garde la log-probabilité de la politique qui l'a joué. Le retard moyen des pas est affiché.
-    - Adversaires tirés par partie : soi-même, un instantané passé, ou un agent. Greedy coûte cher : à 15 % des parties, la collecte est 3,6 fois plus lente ; 5 % par défaut.
-    - Évaluation régulière sur graines fixes, coup le plus probable ; points de contrôle jouables avec `policy:checkpoint=…`, reprise avec `--resume`.
-    - Mesures sur le M5 : collecte ~22 000 décisions/s avec 8 processus en self-play pur ; mise à jour ~8 000 échantillons/s sur MPS (une RTX 3070 devrait en faire plusieurs fois plus). Estimation du temps d'entraînement dans docs/rl-memo.md, section 8.
-    - Premier essai sur le M5 (40 itérations, 690 000 décisions, 8 minutes) : la mécanique fonctionne (variance expliquée 0,07 → 0,80, KL ~0,007), mais l'agent a trouvé un raccourci : gagner la course au deck vide (90 à 99 % des parties). 0 victoire sur 120 contre `greedy:plan_depth=0`. Des parties entre joueurs presque aléatoires ne finissent jamais aux Récompenses : il faut le démarrage par imitation de greedy avant un long entraînement.
-  - Étape 3 faite : le démarrage par imitation de greedy (`ptcg_rl/rl/clone.py`, `scripts/clone.py`, `scripts/train.py --init`).
-    - `record` : greedy joue contre lui-même ; chaque décision est gardée avec la réponse de greedy et le résultat du joueur. Par paquets de 100 parties, reprise possible.
-    - `fit` : entropie croisée sur la réponse de greedy, plus la perte de valeur. Une partie sur 20 est mise de côté pour mesurer l'accord.
-    - PPO part du réseau cloné et paie anchor × KL(clone ‖ courant) ; le poids part de 0,5 et tombe à 0 en 200 itérations.
-    - Essai sur le M5 avec `greedy:plan_depth=0` comme professeur : 4 000 parties (425 000 décisions) en 12,5 min ; accord 69,2 % sur les parties mises de côté ; 39,0 % de victoires contre ce même greedy sur 400 donnes, puis 43,0 % après 30 itérations de PPO. Plus aucune partie ne finit au deck vide (90 à 99 % sans imitation).
-    - Corrigés en route : NaN sur un dernier mini-lot d'un seul pas, `--resume` avec des instantanés sur GPU, mémoire MPS saturée après 21 itérations.
-    - Prochaine étape, sur Ubuntu : enregistrer 10 000 parties du `greedy` complet (~2 h), cloner, puis un long PPO à partir du clone.
-  - Suites, une fois de bons résultats obtenus (détail dans docs/rl-memo.md, section 7) : détecteur d'astuces, l'agent qui juge mes coups dans le navigateur, affichage animé des coups adverses (carte jouée, flèche et dégâts déplacés pour Cursed Eyes), évaluation dupliquée, valeur qui voit les cartes cachées.
+- **Phase 1 complete (28 November 2026).** All 26 cards and the 2007 rules are implemented with 46 tests. We ran 100,000 random games without errors or invariant violations. With invariants checked at every decision, we measured about 245 games/s per core (44,000 decisions/s), or about 2,000 games/s on 8 cores. `scripts/bench.py` measures single-process throughput in fuzz mode and training mode (`observe` at each decision, no invariant checks). [docs/rulings.md](docs/rulings.md) records all rulings.
+- **Phase 2 complete (28 November 2026).** We added the `Agent` interface (receives only the output of `observe`), `RandomAgent`, `ptcg_rl/arena.py` (parallel, seeded games where agents A and B alternate seats) and `scripts/simulate.py`.
+  - Over 10,000 random vs. random games, A won 50.2% ± 1.0%. The average game lasted 56 turns (179 decisions).
+  - The first player won only 47.7% of games. They drew first and 98.6% of games ended by deck-out.
+  - Each player took only 0.3 Prizes on average. The random agent rarely attacks, and “End turn” is one of many options.
+  - With `observe` at every decision, throughput was about 540 games/s on one core and 2,500 games/s on 8. This is enough to start PPO in Python. We’ll reconsider Rust if collection becomes the bottleneck.
+- **Phase 3 complete (29 November 2026).** Run `uv run python scripts/play.py`, then open http://127.0.0.1:8000.
+  - We chose the standard library HTTP server over FastAPI because there’s a single local player and it requires no extra dependencies. `ptcg_rl/web/session.py` manages the game, plays the agent up to the next human decision, saves an undo point at each human decision and exports the game.
+  - The board shows card artwork, damage, Energy, Special Conditions (rotated cards) and Prizes. Players can inspect the deck and discard pile. They can choose a button (shortcuts 1 to 9) or click a card in hand and then its target.
+  - The log shows each player’s choices and highlights new entries. “Show hidden cards” reveals both hands, decks and Prizes.
+  - Export produces a JSON game file (reloadable with Load) and a test skeleton that replays the position.
+- **Phase 4 in progress.** Design recorded in [docs/heuristic.md](docs/heuristic.md) on 29 November 2026.
+  - Step 1 complete. `observe()` exposes what a skilled player knows. It tracks flags from the opponent’s last turn (Energy, Supporter, Stadium, retreat), cards seen entering the opponent’s hand (searches and cards returned from play) and cards of unknown location on each side (`unseen_cards`, stored as `{name: count}` to avoid leaking deck order through a list). After searching my deck, I also know my Prize cards (`prize_cards`).
+  - The extra cost is about 3 µs per `observe` call, reducing throughput from roughly 540 to 410 games/s in training mode with the random agent. That cost is negligible compared with encoding for the network.
+  - Step 2 complete. `ptcg_rl/heuristic/` computes Φ and features from an observation in 0.3 ms.
+    - All three components are in place, covering Prize progress, hand and attack schedule.
+    - The attack schedule behaves as intended. A second ready attacker adds nothing when Energy is plentiful and matters when it’s scarce.
+    - Random games end by deck-out, so they can’t validate Φ. It even predicts the loser in these games. We’ll calibrate it on games played by the heuristic.
+  - Step 3 complete. `GreedyAgent` (`--agent greedy`) uses a forward model (`ptcg_rl/heuristic/forward.py`) to play the option that maximizes Φ. It beats the random agent 78.0% ± 4.1% of the time (400 games) and takes 4.4 Prizes per game.
+    - Every loss was a deck-out.
+    - Two issues explain the losses. It draws compulsively because every card increases the hand value, and it keeps retreating and discarding Energy. See docs/heuristic.md.
+  - Fixes documented in docs/heuristic.md
+    - Redundant Basics in hand are worth 1.
+    - The Energy attached this turn must be of the right type.
+    - The hand weight is lower.
+    - Remaining Energy that wasn’t discarded contributes to the board value.
+    - With `attack_value=marginal`, an attack is worth the extra progress it makes.
+  - With hand weight 0.1, marginal attack value and 8 points per Energy, greedy beats the random agent 98.0% ± 1.6% of the time (6 deck-out losses in 300 games, down from 70 initially). Random play no longer distinguishes the settings.
+  - We swept parameters in mirror matches against a frozen copy (`greedy_v1`, `ptcg_rl/heuristic_v1/`). No setting differed from the control by more than the margin of error. Further gains need better decisions.
+  - Changes against `greedy_v1` took the win rate from 52.8% to 86.5% ± 3.3% (400 games each, details in docs/heuristic.md).
+    - Compare options at the end of the turn, since attacking ends the turn.
+    - Award 8 points per attached Energy.
+    - Promote a Pokémon with free retreat after a Knock Out.
+    - Account for the risk of losing the last Pokémon in play.
+    - Plan the turn with `ptcg_rl/heuristic/planner.py` (default depth 1, 4.4 s per game up from 0.7 s).
+  - We rejected weights fitted by logistic regression (`scripts/fit_weights.py`), which scored 77.7% vs. 82.1%. A large hand predicts wins, but actively seeking one leads to compulsive drawing.
+  - Modeling the opponent’s reply (`reply=1`) scored 84.4% vs. 82.1% at depth 0. It remains optional.
+  - The project owner’s observations after a game on 29 November led to three changes.
+    - Darkness Energy is a Special Energy. For a Darkness attacker it adds 10 damage to the Active. We corrected the data, engine and model.
+    - Play Giant Stump only if it strictly improves the end-of-turn value.
+    - Award 4 points per Pokémon in play that can still evolve. Greedy stopped keeping Eevee in hand and scored 86.9% vs. 83.2%.
+  - With the evolution bonus, the default agent (depth 1) wins 91.7% against `greedy_v1` (1,000 games). Modeling the reply still helps at depth 0 (88.5% vs. 86.9%) but no longer at depth 1 (91.2%), so it remains optional.
+  - The owner’s observations after a second game on 30 November against `greedy_v1` led to two more tests.
+    - Switch cost charges a Benched attacker for the Energy still needed to retreat the Active while it remains in front. This scored 90.3% vs. 86.9% at depth 0.
+    - Keep Absol ex in hand at setup (owner’s rule, no measurable effect). We rejected a reserve value for Cursed Eyes (87.5%).
+  - We froze the 30 November default as `greedy_v2`. At 90% against `greedy_v1`, most remaining games depend on the draw. We’ll measure further changes against `greedy_v2` and keep `greedy_v1` as a control.
+  - The owner’s rule to attach Energy every turn allows one exception. If the only Energy in hand could ready either of two attackers, it can wait. Against `greedy_v2`, the result was 53.2% vs. 48.8% without planning, and 50.8% vs. 50.0% with both sides planning (within the margin). Against `greedy_v1` without planning, the result was unchanged at 90.5%. We kept the owner’s rule.
+  - Playing a Supporter every turn (owner’s rule, using Holon Transceiver to fetch one) had no measurable effect. The results were 54.2% vs. 53.2% without planning and 49.7% vs. 50.8% with planning, with 10 deck-outs in 2,000 games. The option `always_supporter=1` is off by default.
+  - The owner’s observations about Super Scoop Up and Cursed Eyes suggested counting damage only when it saves an attack before a Knock Out. This was much worse (40.1% without planning and 33.0% with it). We rejected the change and left `progress=attacks` off by default.
+  - The owner’s rule to hold Absol ex and Jolteon ★ until their Poké-Power is useful makes exceptions if they will attack, receive this turn’s Energy or the Active is alone. Wasted uses fell by half. Results were 52.5% vs. 53.2% without planning and 52.0% vs. 50.8% with it (within the margin). The default enables `hold_powers`.
+  - For Holon Mentor, evaluating the discard after the search (`mentor_discard=after_search`) had no measurable effect (53.3% without planning and 50.5% with it). We left it off by default. Jolteon ex is worth 5 in hand even alongside Eevee, so the real fix lies in the hand value.
+  - Vaporeon ex usually waits to leave Eevee available for a future Jolteon ex. The agent does use Swirl. We rejected both a higher hand weight (`hand=0.2/0.3` scored 46.9% / 45.9%) and a separate opponent hand weight (`opponent_hand=0.3` scored 52.6% without planning and 48.2% with it). The weight stays at 0.1.
+  - Applying the attacks-saved test only to Poké-Powers (Cursed Eyes, Yellow Ray, and Super Scoop Up through planning) scored 53.8% without planning and 54.8% with it. We enabled `power_progress=attacks` by default.
+  - Combining a bonus for an Evolution in hand alongside Eevee (+6, `evolution_pair`) with evaluating Mentor’s discard after the search reduced cases like discarding Jolteon ex to fetch Eevee from 48 to 12 in 400 games. The combination scored 53.9% without planning and 55.0% with it. Both settings are now on by default.
+  - Benched Absol ex as targets cost 0.19 Prizes per game. No change needed.
+  - The assumption that the opponent has no Supporter no longer applies to the 4 cards drawn from Swirl. This fix is on by default. Rule 4 (`swirl_rule=1`) didn’t help (52.1% / 51.4%) and stays off.
+  - Together, the new defaults scored 55.2% without planning (control 52.5%), 55.5% with it (control 52.0%) and 91.2% against greedy_v1 (previously 90.5%). The gains add up.
+  - We set aside a report that Lickitung δ won’t attack without an opposing threat because we lacked a position to reproduce it.
+  - We deemed the heuristic good enough for now (5 December 2026).
+- **Before phase 5 (5 December 2026).**
+  - The greedy agents (including greedy_v2) are about 2.5 times faster with identical decisions, thanks to memoizing pure functions, copying via constructors and using a transposition table for end-of-turn values. Replaying fixed-seed games with `PYTHONHASHSEED=0` produced identical histories.
+  - The heuristic iterates over sets of card names. Python’s string hashes vary between processes, so ties can break differently. Set `PYTHONHASHSEED` to replay a game exactly.
+  - A refactor preserved behavior while gathering settings and defaults in `ptcg_rl/heuristic/settings.py` (unknown settings are rejected) and factoring out the Bench limit and small repeated rules.
+  - We added a walkthrough in `docs/index.html` for GitHub Pages and an RL phase memo in `docs/rl-memo.md`.
+- **Phase 5 in progress (5 December 2026).** See [docs/rl-memo.md](docs/rl-memo.md), section 6.
+  - Step 1 complete. The environment, encoder and network live in `ptcg_rl/rl/`.
+    - Each question from a card effect carries its `source` and, when needed, its `subject` (the Pokémon concerned). Attack options carry the attack name. Greedy plays the same games.
+    - `arena.play_game` accepts a hook for each decision.
+    - The encoder uses one token per Pokémon in play and one per zone (card counts), taking about 26 µs per observation. Using one token per card produced about 90 tokens and made the network 7 times slower.
+    - A Transformer with 0.7 million parameters scores each legal option and has a value head.
+    - `GameBatch` plays hundreds of games at a time against the current policy, a snapshot or an agent, and records trajectories.
+    - Single-process self-play reaches about 6,700 decisions/s on CPU. MPS is slower at this size, so collection will run on CPU.
+    - A trained network can play anywhere an agent is named via `policy:checkpoint=…`.
+  - The [PPO tutorial](docs/ppo.html) compares PPO, Deep Monte Carlo and AlphaZero.
+  - We chose Ubuntu (RTX 3070, Core i7) over Windows (RTX 3060, Ryzen 7) for training because PyTorch from PyPI on Linux already includes CUDA and the 3070 is faster. Collect on CPU and update on GPU.
+  - Step 2 complete. The PPO trainer spans `ptcg_rl/rl/rollout.py`, `ppo.py`, `workers.py`, `train.py` and `scripts/train.py`.
+    - It computes GAE per player trajectory, a clipped PPO loss over legal options, a value loss and an entropy bonus. It stops early if KL exceeds 0.05.
+    - Collection uses worker processes with “spawn” on every platform. Each worker keeps games in progress across iterations. Each step stores its log probability under the policy that played it. The trainer reports the mean lag across steps.
+    - Opponents are drawn per game from the current policy, a past snapshot or an agent. Greedy is expensive. Using it in 15% of games makes collection 3.6 times slower. The default is 5%.
+    - Regular evaluations use fixed seeds and the most probable move. Play a checkpoint with `policy:checkpoint=…` and resume with `--resume`.
+    - On the M5, collection reached about 22,000 decisions/s in pure self-play with 8 processes. Updates reached about 8,000 samples/s on MPS. An RTX 3070 should be several times faster. Section 8 of docs/rl-memo.md estimates training time.
+    - The first M5 run (40 iterations, 690,000 decisions, 8 minutes) showed the mechanics worked (explained variance 0.07 → 0.80, KL about 0.007). The agent found a shortcut, winning the race to deck-out (90 to 99% of games). It won 0 of 120 games against `greedy:plan_depth=0`. Nearly random players never finish on Prizes. We need to imitate greedy before a long training run.
+  - Step 3 complete. Warm start by imitating greedy (`ptcg_rl/rl/clone.py`, `scripts/clone.py`, `scripts/train.py --init`).
+    - In `record`, greedy plays itself. We save each decision with greedy’s answer and the player’s result, in resumable batches of 100 games.
+    - In `fit`, we train with cross-entropy on greedy’s answer plus the value loss. We hold out 1 game in 20 to measure agreement.
+    - PPO starts from the cloned network and adds anchor × KL(clone ‖ current) to the loss. The weight drops from 0.5 to 0 over 200 iterations.
+    - An M5 trial with `greedy:plan_depth=0` as teacher recorded 4,000 games (425,000 decisions) in 12.5 minutes. Agreement on held-out games reached 69.2%. The clone won 39.0% against that teacher over 400 deals and 43.0% after 30 PPO iterations. No games ended by deck-out, down from 90 to 99% without imitation.
+    - We fixed NaNs in a final minibatch of one step, `--resume` with GPU snapshots and MPS memory exhaustion after 21 iterations.
+    - Next on Ubuntu, record 10,000 games of full `greedy` (about 2 hours), clone it and start a long PPO run from the clone.
+  - Once results are good, follow-ups include a trick detector, an agent that reviews my moves in the browser, animated opponent moves (card played, arrow and damage moved for Cursed Eyes), duplicate evaluation and a value head that sees hidden cards. See docs/rl-memo.md, section 7.

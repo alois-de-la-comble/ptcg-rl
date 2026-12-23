@@ -1,5 +1,7 @@
 # Memo for the reinforcement learning phase
 
+**English** / [Français](rl-memo.fr.md)
+
 This memo is for whoever implements phase 5 of [PLAN.md](../PLAN.md): an agent trained in self-play that should beat the heuristic over 60 % of 10,000 games. It doesn't say how to build that agent. It lists what phases 1 to 4 already provide, what each piece is good for, and the traps found along the way. The walkthrough ([docs/index.html](index.html)) shows the same pieces in action.
 
 ## 1. The environment

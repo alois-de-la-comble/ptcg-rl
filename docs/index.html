@@ -5,92 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ptcg-rl documentation</title>
 <meta name="description" content="Teaching a machine to play the Pokémon TCG: every doc of ptcg-rl, by what you want to do, with a search over all of them.">
-<style>
-  :root {
-    --bg: #f7f6f2; --surface: #ffffff; --surface-2: #f0eee8; --text: #1d1c1a; --muted: #66635c;
-    --border: #dedad1; --accent: #c2410c; --accent-soft: #fde7da; --blue: #1d4ed8; --blue-soft: #dce6fd;
-    --green: #15803d; --green-soft: #d9f2e1; --yellow: #a16207; --yellow-soft: #fbf0cf;
-    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.04);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #161513; --surface: #201f1c; --surface-2: #2a2925; --text: #eeece6; --muted: #a29e94;
-      --border: #3a3832; --accent: #fb923c; --accent-soft: #3d2416; --blue: #93b4fd; --blue-soft: #1c2742;
-      --green: #6ad48f; --green-soft: #15301f; --yellow: #f0c75e; --yellow-soft: #352b12;
-      --shadow: 0 1px 2px rgba(0,0,0,.3);
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #161513; --surface: #201f1c; --surface-2: #2a2925; --text: #eeece6; --muted: #a29e94;
-    --border: #3a3832; --accent: #fb923c; --accent-soft: #3d2416; --blue: #93b4fd; --blue-soft: #1c2742;
-    --green: #6ad48f; --green-soft: #15301f; --yellow: #f0c75e; --yellow-soft: #352b12;
-    --shadow: 0 1px 2px rgba(0,0,0,.3);
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
-  main { max-width: 960px; margin: 0 auto; padding: 48px 16px 96px; }
-  a { color: var(--blue); }
-  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
-  .eyebrow { color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
-  h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.15; margin: 8px 0 12px; letter-spacing: -.02em; }
-  .lede { font-size: 19px; color: var(--muted); margin: 0; max-width: 700px; }
-  h2 { font-size: 22px; letter-spacing: -.01em; margin: 0 0 4px; }
-  h3 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  section { margin-top: 56px; }
-  .sub { color: var(--muted); margin: 0 0 18px; }
-  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); }
-  .card h4 { margin: 0 0 4px; font-size: 16px; display: flex; gap: 8px; align-items: baseline; }
-  .card p { margin: 0; color: var(--muted); font-size: 15px; }
-  .icon { font-size: 22px; line-height: 1; margin-bottom: 10px; display: block; }
-
-  /* search */
-  .search { position: relative; margin-top: 28px; }
-  .search input { width: 100%; font: inherit; font-size: 18px; padding: 14px 16px 14px 46px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
-  .search input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .search .glass { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-  .search kbd { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font: 12px ui-monospace, Menlo, monospace; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; background: var(--surface-2); }
-  .hint { color: var(--muted); font-size: 14px; margin: 8px 2px 0; }
-  .hint button { font: inherit; color: var(--blue); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
-  #results { margin-top: 18px; }
-  .count { color: var(--muted); font-size: 14px; margin: 0 2px 10px; }
-  .result { display: block; text-decoration: none; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 10px; }
-  .result:hover, .result.selected { border-color: var(--accent); }
-  .result .where { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .result .title { font-weight: 600; margin: 2px 0; color: var(--blue); }
-  .result .snippet { font-size: 14.5px; color: var(--muted); }
-  mark { background: var(--yellow-soft); color: var(--text); border-radius: 3px; padding: 0 1px; }
-
-  /* tasks */
-  .task ol { margin: 12px 0 0; padding-left: 20px; font-size: 15px; }
-  .task li { margin: 3px 0; }
-
-  /* contribute */
-  .invite { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; background: var(--accent-soft); border: 1px solid transparent; border-radius: 14px; padding: 20px 22px; }
-  .invite .big { font-size: 34px; }
-  .invite h2 { margin-bottom: 4px; }
-  .invite p { margin: 0; }
-  @media (max-width: 560px) { .invite { grid-template-columns: 1fr; } }
-
-  /* catalogue */
-  .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-  .pill { font-size: 12px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 1px 9px; }
-  .pill.fr { background: var(--blue-soft); color: var(--blue); }
-  .doc h4 a { color: var(--text); text-decoration: none; }
-  .doc h4 a:hover { color: var(--blue); text-decoration: underline; }
-  details { margin-top: 10px; font-size: 14px; }
-  summary { cursor: pointer; color: var(--muted); }
-  details ul { margin: 6px 0 0; padding-left: 18px; }
-  details li { margin: 2px 0; }
-  footer { margin-top: 72px; color: var(--muted); font-size: 14px; }
-  [hidden] { display: none !important; }
-</style>
+<link rel="stylesheet" href="home.css">
 </head>
 <body>
 <main>
 
 <header>
-  <div class="eyebrow">ptcg-rl · documentation</div>
+  <div class="eyebrow">ptcg-rl · documentation · English / <a href="index.fr.html" lang="fr" hreflang="fr" rel="alternate">Français</a></div>
   <h1>Teaching a machine to play the Pokémon TCG</h1>
   <p class="lede">A rules engine, a hand-written agent and a neural network that learns by playing, starting with the Absolutions mirror (Tom Roos, Worlds 2007). Search all the docs, or start from what you want to do.</p>
   <div class="search">
@@ -110,7 +31,7 @@
     <!-- generated:tasks (scripts/build_docs_index.py) -->
     <div class="grid">
       <div class="card task"><span class="icon" aria-hidden="true">🎮</span><h4>Play against the agent</h4><p>Start the browser game and pick an opponent.</p><ol><li><a href="walkthrough.html#play">Start the game in your browser</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#playing-a-shared-model">Play a model someone trained</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#9-playing-against-it">Play a network you trained yourself</a></li></ol></div>
-      <div class="card task"><span class="icon" aria-hidden="true">⚙️</span><h4>Understand the game engine</h4><p>How a game runs, what each player sees, and why the rules can be trusted.</p><ol><li><a href="walkthrough.html#engine">Drive the engine from Python</a></li><li><a href="engine.html">The engine explained (French)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rulings.md">Rulings the engine applies</a></li></ol></div>
+      <div class="card task"><span class="icon" aria-hidden="true">⚙️</span><h4>Understand the game engine</h4><p>How a game runs, what each player sees, and why the rules can be trusted.</p><ol><li><a href="walkthrough.html#engine">Drive the engine from Python</a></li><li><a href="engine.html">The engine explained</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rulings.md">Rulings the engine applies</a></li></ol></div>
       <div class="card task"><span class="icon" aria-hidden="true">♟️</span><h4>See how the heuristic agent decides</h4><p>greedy, the hand-written agent that is also the network&#x27;s teacher.</p><ol><li><a href="walkthrough.html#greedy">How greedy decides</a></li><li><a href="walkthrough.html#phi">The evaluation Φ</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md">Design and measurements</a></li></ol></div>
       <div class="card task"><span class="icon" aria-hidden="true">🧠</span><h4>Learn how the network learns</h4><p>Reinforcement learning from scratch, with examples from the deck.</p><ol><li><a href="ppo.html#why">Why learn by playing</a></li><li><a href="ppo.html#loop">The loop in this repository</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#8-the-ppo-trainer-and-how-long-training-should-take">What was measured</a></li></ol></div>
       <div class="card task"><span class="icon" aria-hidden="true">🏋️</span><h4>Train a network</h4><p>Record, clone, then PPO on a GPU machine.</p><ol><li><a href="ppo.html#details">Why there is a warm start</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md">The step-by-step guide</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#8-watching-it-train">Watching it train</a></li></ol></div>
@@ -131,13 +52,13 @@
 
   <section id="catalogue">
     <h2>All docs</h2>
-    <p class="sub">HTML pages open here; Markdown docs open on GitHub.</p>
+    <p class="sub">HTML pages open here. Markdown docs open on GitHub.</p>
     <!-- generated:catalogue (scripts/build_docs_index.py) -->
     <h3>Learn</h3>
     <p class="sub">Tutorials and explainers: why things work the way they do, with examples from the deck.</p>
     <div class="grid">
         <div class="card doc"><span class="icon" aria-hidden="true">🧭</span><h4><a href="walkthrough.html">Walkthrough</a></h4><p>A guided tour: play a game, drive the engine from Python, write an agent, follow the heuristic agent through one decision, and measure whether a change helps.</p><div class="meta"><span class="pill">28 min read</span></div><details><summary>10 sections</summary><ul><li><a href="walkthrough.html#goal">The goal</a></li><li><a href="walkthrough.html#play">Play a game</a></li><li><a href="walkthrough.html#engine">Drive the engine</a></li><li><a href="walkthrough.html#agent">Write an agent</a></li><li><a href="walkthrough.html#greedy">How greedy decides</a></li><li><a href="walkthrough.html#phi">The evaluation Φ</a></li><li><a href="walkthrough.html#measure">Measure a change</a></li><li><a href="walkthrough.html#story">From an observation to a default</a></li><li><a href="walkthrough.html#speed">Speed and reproducibility</a></li><li><a href="walkthrough.html#next">Next steps</a></li></ul></details></div>
-        <div class="card doc"><span class="icon" aria-hidden="true">⚙️</span><h4><a href="engine.html">Le moteur de jeu</a></h4><p>How the game engine works: it asks questions, hides what a player can&#x27;t see, keeps randomness under control, and how we know its rules are right.</p><div class="meta"><span class="pill">7 min read</span><span class="pill fr">en français</span></div><details><summary>9 sections</summary><ul><li><a href="engine.html#pourquoi">Pourquoi un moteur ?</a></li><li><a href="engine.html#questions">L&#x27;idée centrale : le moteur pose des questions</a></li><li><a href="engine.html#partie">Une partie, du début à la fin</a></li><li><a href="engine.html#voir">Ce que le moteur sait, ce que le joueur voit</a></li><li><a href="engine.html#cartes">Les cartes : des règles communes et des exceptions</a></li><li><a href="engine.html#hasard">Le hasard, sous contrôle</a></li><li><a href="engine.html#juste">Comment on sait que c&#x27;est juste</a></li><li><a href="engine.html#apprendre">Et l&#x27;apprentissage, dans tout ça ?</a></li><li><a href="engine.html#fichiers">Où trouver quoi</a></li></ul></details></div>
+        <div class="card doc"><span class="icon" aria-hidden="true">⚙️</span><h4><a href="engine.html">The game engine</a></h4><p>How the engine asks questions, hides private information and controls randomness, and how we test the rules.</p><div class="meta"><span class="pill">7 min read</span></div><details><summary>9 sections</summary><ul><li><a href="engine.html#pourquoi">Why do we need an engine?</a></li><li><a href="engine.html#questions">The engine asks questions</a></li><li><a href="engine.html#partie">A game from start to finish</a></li><li><a href="engine.html#voir">What the engine knows and what the player sees</a></li><li><a href="engine.html#cartes">How card effects change the rules</a></li><li><a href="engine.html#hasard">Controlling randomness</a></li><li><a href="engine.html#juste">How we check the rules</a></li><li><a href="engine.html#apprendre">How does the agent learn?</a></li><li><a href="engine.html#fichiers">Where to find the code</a></li></ul></details></div>
         <div class="card doc"><span class="icon" aria-hidden="true">🧠</span><h4><a href="ppo.html">Learning by playing: PPO</a></h4><p>How a network learns the game from wins and losses alone, one idea at a time, then how training is built here and how it compares with Deep Monte Carlo and AlphaZero.</p><div class="meta"><span class="pill">39 min read</span></div><details><summary>12 sections</summary><ul><li><a href="ppo.html#why">Why learn by playing</a></li><li><a href="ppo.html#words">The vocabulary, on one decision</a></li><li><a href="ppo.html#reinforce">First idea: reinforce what won</a></li><li><a href="ppo.html#luck">The problem: luck</a></li><li><a href="ppo.html#td">Third idea: don&#x27;t wait for the end of the game</a></li><li><a href="ppo.html#clip">Fourth idea: small steps (the &quot;proximal&quot; in PPO)</a></li><li><a href="ppo.html#loss">The full recipe</a></li><li><a href="ppo.html#loop">The loop in this repository</a></li><li><a href="ppo.html#details">Details that matter here</a></li><li><a href="ppo.html#compare">PPO, Deep Monte Carlo and AlphaZero</a></li><li><a href="ppo.html#glossary">Glossary</a></li><li><a href="ppo.html#references">References</a></li></ul></details></div>
     </div>
     <h3>Do</h3>
@@ -145,7 +66,7 @@
     <div class="grid">
         <div class="card doc"><span class="icon" aria-hidden="true">🖥️</span><h4><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md">Training on Ubuntu</a></h4><p>From a fresh Ubuntu machine with an NVIDIA GPU to a trained network: record greedy&#x27;s games, clone greedy, run PPO, watch it train, play against it.</p><div class="meta"><span class="pill">9 min read</span><span class="pill">on GitHub</span></div><details><summary>10 sections</summary><ul><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#1-check-the-machine">1. Check the machine</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#2-install-the-repository">2. Install the repository</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#3-check-that-everything-works">3. Check that everything works</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#4-record-greedys-games">4. Record greedy&#x27;s games</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#5-clone-greedy">5. Clone greedy</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#6-a-short-ppo-run-to-measure-the-machine">6. A short PPO run to measure the machine</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#7-the-real-training-run">7. The real training run</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#8-watching-it-train">8. Watching it train</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#9-playing-against-it">9. Playing against it</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/training-on-ubuntu.md#troubleshooting">Troubleshooting</a></li></ul></details></div>
         <div class="card doc"><span class="icon" aria-hidden="true">📦</span><h4><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md">Sharing trained models</a></h4><p>Trained a model? Upload it to the Hugging Face Hub, open a pull request, and anyone can pick it in the browser. Also how models are downloaded.</p><div class="meta"><span class="pill">7 min read</span><span class="pill">on GitHub</span></div><details><summary>10 sections</summary><ul><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#why-it-works-this-way">Why it works this way</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#what-a-shared-model-is">What a shared model is</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#sharing-your-model">Sharing your model</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#1-train-it">1. Train it</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#2-measure-it">2. Measure it</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#3-upload-it">3. Upload it</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#4-open-a-pull-request">4. Open a pull request</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#playing-a-shared-model">Playing a shared model</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#where-the-files-go">Where the files go</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#troubleshooting">Troubleshooting</a></li></ul></details></div>
-        <div class="card doc"><span class="icon" aria-hidden="true">🚀</span><h4><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md">Distribuer le jeu avec les modèles entraînés</a></h4><p>Build and test the browser game on Windows, macOS and Linux, then publish the archives with a Git tag.</p><div class="meta"><span class="pill">6 min read</span><span class="pill fr">en français</span><span class="pill">on GitHub</span></div><details><summary>6 sections</summary><ul><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#publier-une-version-avec-github-actions">Publier une version avec GitHub Actions</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#si-github-ne-trouve-pas-de-mac-arm64">Si GitHub ne trouve pas de Mac ARM64</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#1-choisir-les-machines-de-build">1. Choisir les machines de build</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#2-construire-sur-chaque-machine">2. Construire sur chaque machine</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#3-tester-larchive-comme-un-joueur">3. Tester l&#x27;archive comme un joueur</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#vérifier-que-les-poids-sont-bien-embarqués">Vérifier que les poids sont bien embarqués</a></li></ul></details></div>
+        <div class="card doc"><span class="icon" aria-hidden="true">🚀</span><h4><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md">Distributing the game with trained models</a></h4><p>Build and test the browser game on Windows, macOS and Linux, then publish the archives with a Git tag.</p><div class="meta"><span class="pill">6 min read</span><span class="pill">on GitHub</span></div><details><summary>6 sections</summary><ul><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#publish-a-release-with-github-actions">Publish a release with GitHub Actions</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#if-github-cannot-find-an-arm64-mac">If GitHub cannot find an ARM64 Mac</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#1-choose-the-build-machines">1. Choose the build machines</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#2-build-on-each-machine">2. Build on each machine</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#3-test-the-archive-as-a-player">3. Test the archive as a player</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#check-that-the-archive-includes-the-weights">Check that the archive includes the weights</a></li></ul></details></div>
     </div>
     <h3>Look up</h3>
     <p class="sub">Reference.</p>
@@ -155,7 +76,7 @@
     <h3>Design notes and measurements</h3>
     <p class="sub">Written as the work went: decisions, experiments and their numbers.</p>
     <div class="grid">
-        <div class="card doc"><span class="icon" aria-hidden="true">♟️</span><h4><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md">The heuristic agent</a></h4><p>Design of greedy: the position evaluation Φ, the turn planner, the opponent model, then the tuning, the sweeps and the notes from games against it.</p><div class="meta"><span class="pill">38 min read</span><span class="pill">on GitHub</span></div><details><summary>29 sections</summary><ul><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#why-this-shape">Why this shape</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#1-information-available">1. Information available</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#2-position-evaluation-φ">2. Position evaluation Φ</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#21-prizes-with-progress">2.1 Prizes, with progress</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#22-hand">2.2 Hand</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#23-board-threats">2.3 Board: threats</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#3-turn-plan">3. Turn plan</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#31-new-active-after-a-knock-out">3.1 New Active after a Knock Out</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#32-candidate-plans">3.2 Candidate plans</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#33-choice">3.3 Choice</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#34-execution">3.4 Execution</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#35-option-scores-for-behaviour-cloning">3.5 Option scores (for behaviour cloning)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#4-opponent-model">4. Opponent model</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#5-forward-model">5. Forward model</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#6-fitting-and-measuring">6. Fitting and measuring</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#7-build-order">7. Build order</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#implementation-notes-step-2">Implementation notes (step 2)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#greedy-agent-step-3">Greedy agent (step 3)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#why-it-stops-attacking-a-retreat-loop-traced-seed-5-greedy-in-seat-1-turns-20-to-30">Why it stops attacking: a retreat loop traced (seed 5, greedy in seat 1, turns 20 to 30)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#tuning-against-random-300-games-per-line--is-the-95--margin">Tuning against random (300 games per line, ± is the 95 % margin)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#mirror-sweep-against-the-first-heuristic">Mirror sweep against the first heuristic</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#improving-against-the-first-heuristic">Improving against the first heuristic</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#fitted-weights">Fitted weights</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#the-opponents-reply">The opponent&#x27;s reply</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#observations-after-a-game-against-the-agent-29112026">Observations after a game against the agent (29/11/2026)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#observations-after-a-second-game-30112026">Observations after a second game (30/11/2026)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#a-second-reference-opponent-greedy-v2-30112026">A second reference opponent: greedy v2 (30/11/2026)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#observations-after-a-third-game-02122026">Observations after a third game (02/12/2026)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#open-points">Open points</a></li></ul></details></div>
+        <div class="card doc"><span class="icon" aria-hidden="true">♟️</span><h4><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md">The heuristic agent</a></h4><p>Design of greedy: the position evaluation Φ, the turn planner, the opponent model, then the tuning, the sweeps and the notes from games against it.</p><div class="meta"><span class="pill">38 min read</span><span class="pill">on GitHub</span></div><details><summary>29 sections</summary><ul><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#why-this-shape">Why this shape</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#1-information-available">1. Information available</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#2-position-evaluation-φ">2. Position evaluation Φ</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#21-prizes-with-progress">2.1 Prizes, with progress</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#22-hand">2.2 Hand</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#23-board-threats">2.3 Board: threats</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#3-turn-plan">3. Turn plan</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#31-new-active-after-a-knock-out">3.1 New Active after a Knock Out</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#32-candidate-plans">3.2 Candidate plans</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#33-choice">3.3 Choice</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#34-execution">3.4 Execution</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#35-option-scores-for-behaviour-cloning">3.5 Option scores (for behaviour cloning)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#4-opponent-model">4. Opponent model</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#5-forward-model">5. Forward model</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#6-fitting-and-measuring">6. Fitting and measuring</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#7-build-order">7. Build order</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#implementation-notes-step-2">Implementation notes (step 2)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#greedy-agent-step-3">Greedy agent (step 3)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#why-it-stops-attacking-a-retreat-loop-traced-seed-5-greedy-in-seat-1-turns-20-to-30">Why it stops attacking: a retreat loop traced (seed 5, greedy in seat 1, turns 20 to 30)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#tuning-against-random-300-games-per-line--is-the-95--margin">Tuning against random (300 games per line, ± is the 95 % margin)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#mirror-sweep-against-the-first-heuristic">Mirror sweep against the first heuristic</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#improving-against-the-first-heuristic">Improving against the first heuristic</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#fitted-weights">Fitted weights</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#the-opponents-reply">The opponent&#x27;s reply</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#observations-after-a-game-against-the-agent-29112026">Observations after a game against the agent (29/11/2026)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#observations-after-a-second-game-30112026">Observations after a second game (30/11/2026)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#a-second-reference-opponent-greedy_v2-30112026">A second reference opponent: greedy_v2 (30/11/2026)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#observations-after-a-third-game-02122026">Observations after a third game (02/12/2026)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/heuristic.md#open-points">Open points</a></li></ul></details></div>
         <div class="card doc"><span class="icon" aria-hidden="true">📈</span><h4><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md">Reinforcement learning memo</a></h4><p>The environment, the benchmarks, the traps found, the trainer, the warm start and the speedups, with their measurements.</p><div class="meta"><span class="pill">24 min read</span><span class="pill">on GitHub</span></div><details><summary>15 sections</summary><ul><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#1-the-environment">1. The environment</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#2-opponents-and-benchmarks">2. Opponents and benchmarks</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#3-the-heuristic-as-a-teacher-and-a-source-of-features">3. The heuristic as a teacher and a source of features</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#φ">Φ</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#option-scores">Option scores</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#self-play-data">Self-play data</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#4-traps-found-so-far">4. Traps found so far</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#5-friction-points-you-may-hit">5. Friction points you may hit</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#6-phase-5-so-far-the-environment-the-encoder-and-the-network">6. Phase 5 so far: the environment, the encoder and the network</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#7-follow-ups-once-training-gives-good-results">7. Follow-ups, once training gives good results</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#8-the-ppo-trainer-and-how-long-training-should-take">8. The PPO trainer and how long training should take</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#9-the-warm-start-cloning-greedy-then-an-anchored-ppo">9. The warm start: cloning greedy, then an anchored PPO</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#10-speedups-before-the-ubuntu-run-06122026">10. Speedups before the Ubuntu run (06/12/2026)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#11-checkpoints-that-survive-a-bigger-card-pool-06122026">11. Checkpoints that survive a bigger card pool (06/12/2026)</a></li><li><a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#12-shared-models-09122026">12. Shared models (09/12/2026)</a></li></ul></details></div>
     </div>    <!-- /generated:catalogue -->
   </section>
@@ -163,185 +84,11 @@
 
 <footer>
   ptcg-rl · <a href="https://github.com/alois-de-la-comble/ptcg-rl">source on GitHub</a> ·
-  adding a doc: list it in <code>scripts/build_docs_index.py</code>, then run it to refresh the search.
+  To add a guide, list both languages in <code>scripts/build_docs_index.py</code>, then run it to refresh the search.
 </footer>
 </main>
 
 <script src="search-index.js"></script>
-<script>
-(function () {
-  "use strict";
-  const INDEX = window.DOCS_INDEX;
-  if (!INDEX) {  // search-index.js didn't load (a viewer that only shows this file): the lists below still work
-    const input = document.getElementById("query");
-    input.disabled = true;
-    input.placeholder = "Search needs search-index.js next to this page: browse the lists below";
-    document.getElementById("hint").hidden = true;
-    return;
-  }
-  const docsByFile = Object.fromEntries(INDEX.docs.map((doc) => [doc.file, doc]));
-
-  function h(tag, attributes = {}, ...children) {
-    const element = document.createElement(tag);
-    for (const [key, value] of Object.entries(attributes)) {
-      if (value === null || value === undefined || value === false) continue;
-      if (key === "class") element.className = value;
-      else if (key.startsWith("on")) element.addEventListener(key.slice(2), value);
-      else element.setAttribute(key, value === true ? "" : value);
-    }
-    for (const child of children.flat()) {
-      if (child === null || child === undefined || child === false) continue;
-      element.append(child instanceof Node ? child : document.createTextNode(String(child)));
-    }
-    return element;
-  }
-
-  // ------------------------------------------------------------------ search
-
-  // Lower case without accents, one character for one, so that positions match the original text.
-  function fold(text) {
-    let out = "";
-    for (const ch of text) {
-      const folded = ch.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-      out += folded.length === ch.length ? folded : ch.length === 2 ? "  " : (folded[0] || " ");
-    }
-    return out;
-  }
-
-  const entries = INDEX.sections.map((section) => {
-    const doc = docsByFile[section.doc];
-    return {
-      section, doc,
-      heading: fold(section.heading), subheadings: section.subheadings.map(fold),
-      title: fold(doc.title), text: fold(section.text),
-    };
-  });
-
-  function occurrences(haystack, term) {
-    let count = 0;
-    for (let at = haystack.indexOf(term); at !== -1 && count < 6; at = haystack.indexOf(term, at + term.length)) count++;
-    return count;
-  }
-
-  // Every word must appear in the section; headings weigh most, then the doc's title, then the text.
-  function search(query) {
-    const terms = fold(query).split(/\s+/).filter(Boolean);
-    if (!terms.length) return [];
-    const phrase = terms.join(" ");
-    const results = [];
-    for (const entry of entries) {
-      let score = 0;
-      let matched = true;
-      for (const term of terms) {
-        const inHeading = entry.heading.includes(term) ? 8 : 0;
-        const inSub = entry.subheadings.some((sub) => sub.includes(term)) ? 4 : 0;
-        const inTitle = entry.title.includes(term) ? 2 : 0;
-        const inText = occurrences(entry.text, term);
-        if (!inHeading && !inSub && !inTitle && !inText) { matched = false; break; }
-        score += inHeading + inSub + inTitle + inText;
-      }
-      if (!matched) continue;
-      if (terms.length > 1 && (entry.heading.includes(phrase) || entry.text.includes(phrase))) score += 6;
-      results.push({ entry, score, terms });
-    }
-    return results.sort((a, b) => b.score - a.score);
-  }
-
-  // A piece of text around the first match, with the matches marked.
-  function snippet(entry, terms) {
-    const text = entry.section.text;
-    const folded = entry.text;
-    let first = terms.length > 1 ? folded.indexOf(terms.join(" ")) : -1;  // the whole phrase first
-    if (first === -1) for (const term of terms) {
-      const at = folded.indexOf(term);
-      if (at !== -1 && (first === -1 || at < first)) first = at;
-    }
-    const start = first <= 60 ? 0 : text.lastIndexOf(" ", first - 60) + 1;
-    const end = Math.min(text.length, start + 220);
-    const piece = text.slice(start, end);
-    const foldedPiece = folded.slice(start, end);
-    const marks = [];
-    for (const term of terms) {
-      for (let at = foldedPiece.indexOf(term); at !== -1; at = foldedPiece.indexOf(term, at + term.length)) marks.push([at, at + term.length]);
-    }
-    marks.sort((a, b) => a[0] - b[0]);
-    const nodes = [start > 0 ? "…" : ""];
-    let cursor = 0;
-    for (const [from, to] of marks) {
-      if (from < cursor) continue;
-      nodes.push(piece.slice(cursor, from), h("mark", {}, piece.slice(from, to)));
-      cursor = to;
-    }
-    nodes.push(piece.slice(cursor), end < text.length ? "…" : "");
-    return nodes;
-  }
-
-  const LIMIT = 30;
-  let shown = [];
-  let selected = 0;
-
-  function renderResults(query) {
-    const results = document.getElementById("results");
-    const browse = document.getElementById("browse");
-    const found = search(query);
-    const active = query.trim() !== "";
-    results.hidden = !active;
-    browse.hidden = active;
-    shown = found.slice(0, LIMIT);
-    selected = 0;
-    if (!active) return;
-    if (!found.length) {
-      results.replaceChildren(h("p", { class: "count" }, "No match. Try fewer or shorter words, or clear the search to browse every doc."));
-      return;
-    }
-    const count = found.length > LIMIT ? `${found.length} sections match; the best ${LIMIT}:` : `${found.length} section${found.length > 1 ? "s" : ""} match:`;
-    results.replaceChildren(h("p", { class: "count" }, count, " ", h("span", {}, "↑ ↓ to move, Enter to open.")),
-      ...shown.map(({ entry, terms }, index) => {
-        const sub = entry.section.subheadings.find((heading, i) => terms.some((term) => entry.subheadings[i].includes(term)));
-        return h("a", { class: "result" + (index === 0 ? " selected" : ""), href: entry.section.url },
-          h("div", { class: "where" }, h("span", {}, `${entry.doc.icon} ${entry.doc.title}`),
-            entry.doc.language === "fr" ? h("span", { class: "pill fr" }, "fr") : null),
-          h("div", { class: "title" }, entry.section.heading, sub ? ` › ${sub}` : ""),
-          h("div", { class: "snippet" }, snippet(entry, terms)));
-      }));
-  }
-
-  function select(index) {
-    const links = document.querySelectorAll("#results .result");
-    if (!links.length) return;
-    selected = (index + links.length) % links.length;
-    links.forEach((link, i) => link.classList.toggle("selected", i === selected));
-    links[selected].scrollIntoView({ block: "nearest" });
-  }
-
-  function setQuery(query) {
-    const input = document.getElementById("query");
-    input.value = query;
-    renderResults(query);
-    const url = new URL(location.href);
-    if (query.trim()) url.searchParams.set("q", query); else url.searchParams.delete("q");
-    history.replaceState(null, "", url);
-  }
-
-  function setup() {
-    const input = document.getElementById("query");
-    input.addEventListener("input", () => setQuery(input.value));
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "ArrowDown") { event.preventDefault(); select(selected + 1); }
-      else if (event.key === "ArrowUp") { event.preventDefault(); select(selected - 1); }
-      else if (event.key === "Enter" && shown.length) { document.querySelectorAll("#results .result")[selected].click(); }
-      else if (event.key === "Escape") { setQuery(""); }
-    });
-    document.querySelectorAll("#hint button").forEach((button) => button.addEventListener("click", () => { setQuery(button.textContent); input.focus(); }));
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "/" && document.activeElement !== input) { event.preventDefault(); input.focus(); input.select(); }
-    });
-    const initial = new URL(location.href).searchParams.get("q");
-    if (initial) setQuery(initial);
-  }
-
-  setup();
-})();
-</script>
+<script src="search.js"></script>
 </body>
 </html>

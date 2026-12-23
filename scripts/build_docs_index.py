@@ -2,12 +2,12 @@
 
     uv run python scripts/build_docs_index.py
 
-Run it after adding or changing a doc (tests/test_docs.py fails until both are current). A new doc
-also needs an entry in DOCS below, and can be added to the TASKS it helps with.
+Run it after adding or changing a doc (tests/test_docs.py fails until both are current). Keep each English page
+next to its .fr translation. List the pair in DOCS and optionally link it from TASKS.
 
-It writes the paths by task and the list of every doc into docs/index.html itself, so that they show
-in any viewer, even one that runs no script. The search needs docs/search-index.js: a script, not
-JSON, so that the page also searches when opened from the disk.
+It writes the paths by task and the list of every doc into both home pages, so that they show
+in any viewer, even one that runs no script. Each language has its own JavaScript index so that search also
+works when the page is opened from disk.
 HTML docs are split at their <section id=...> elements, Markdown docs at their ## and ### headings.
 Markdown docs open on GitHub, which renders them; their anchors follow GitHub's rule.
 """
@@ -22,8 +22,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
-INDEX = DOCS_DIR / "search-index.js"
-HOME = DOCS_DIR / "index.html"
+LANGUAGES = ("en", "fr")
 GITHUB = "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/"
 
 # kind: learn (tutorials and explainers), do (step-by-step guides), look up (reference),
@@ -31,149 +30,169 @@ GITHUB = "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/"
 DOCS = [
     {
         "file": "walkthrough.html",
-        "title": "Walkthrough",
-        "summary": "A guided tour: play a game, drive the engine from Python, write an agent, follow the heuristic agent through one decision, and measure whether a change helps.",
         "kind": "learn",
         "icon": "🧭",
+        "en": ("Walkthrough", "A guided tour: play a game, drive the engine from Python, write an agent, follow the heuristic agent through one decision, and measure whether a change helps."),
+        "fr": ("Visite guidée", "Jouez une partie, pilotez le moteur en Python, écrivez un agent, suivez une décision de l’heuristique et mesurez les effets d’une modification."),
     },
     {
         "file": "engine.html",
-        "title": "Le moteur de jeu",
-        "summary": "How the game engine works: it asks questions, hides what a player can't see, keeps randomness under control, and how we know its rules are right.",
         "kind": "learn",
         "icon": "⚙️",
-        "language": "fr",
+        "en": ("The game engine", "How the engine asks questions, hides private information and controls randomness, and how we test the rules."),
+        "fr": ("Le moteur de jeu", "Comment le moteur pose des questions, masque les informations privées et contrôle le hasard. Comment vérifier qu’il applique les règles."),
     },
     {
         "file": "ppo.html",
-        "title": "Learning by playing: PPO",
-        "summary": "How a network learns the game from wins and losses alone, one idea at a time, then how training is built here and how it compares with Deep Monte Carlo and AlphaZero.",
         "kind": "learn",
         "icon": "🧠",
+        "en": ("Learning by playing: PPO", "How a network learns the game from wins and losses alone, one idea at a time, then how training is built here and how it compares with Deep Monte Carlo and AlphaZero."),
+        "fr": ("Apprendre en jouant avec PPO", "Comment un réseau apprend à jouer à partir des victoires et des défaites. Suivez l’entraînement pas à pas et comparez PPO, Deep Monte Carlo et AlphaZero."),
     },
     {
         "file": "training-on-ubuntu.md",
-        "title": "Training on Ubuntu",
-        "summary": "From a fresh Ubuntu machine with an NVIDIA GPU to a trained network: record greedy's games, clone greedy, run PPO, watch it train, play against it.",
         "kind": "do",
         "icon": "🖥️",
+        "en": ("Training on Ubuntu", "From a fresh Ubuntu machine with an NVIDIA GPU to a trained network: record greedy's games, clone greedy, run PPO, watch it train, play against it."),
+        "fr": ("Entraîner un agent sur Ubuntu", "Depuis une installation neuve avec un GPU NVIDIA, enregistrez les parties de greedy, clonez-le, lancez PPO, suivez l’entraînement et jouez contre le réseau."),
     },
     {
         "file": "publishing-models.md",
-        "title": "Sharing trained models",
-        "summary": "Trained a model? Upload it to the Hugging Face Hub, open a pull request, and anyone can pick it in the browser. Also how models are downloaded.",
         "kind": "do",
         "icon": "📦",
+        "en": ("Sharing trained models", "Trained a model? Upload it to the Hugging Face Hub, open a pull request, and anyone can pick it in the browser. Also how models are downloaded."),
+        "fr": ("Partager un modèle entraîné", "Publiez votre modèle sur le Hub Hugging Face et ouvrez une pull request pour le proposer dans le navigateur. Découvrez aussi comment le jeu télécharge les modèles."),
     },
     {
         "file": "build-play.md",
-        "title": "Distribuer le jeu avec les modèles entraînés",
-        "summary": "Build and test the browser game on Windows, macOS and Linux, then publish the archives with a Git tag.",
         "kind": "do",
         "icon": "🚀",
-        "language": "fr",
+        "en": ("Distributing the game with trained models", "Build and test the browser game on Windows, macOS and Linux, then publish the archives with a Git tag."),
+        "fr": ("Distribuer le jeu avec les modèles entraînés", "Créez et testez les archives du jeu pour Windows, macOS et Linux, puis publiez-les avec un tag Git."),
     },
     {
         "file": "rulings.md",
-        "title": "Rulings",
-        "summary": "The rulings the engine applies, for the general rules and for each card where the text leaves room.",
         "kind": "look up",
         "icon": "📜",
+        "en": ("Rulings", "The rulings the engine applies, for the general rules and for each card where the text leaves room."),
+        "fr": ("Décisions d’arbitrage", "Les règles générales et les décisions prises carte par carte lorsque le texte laisse place à l’interprétation."),
     },
     {
         "file": "heuristic.md",
-        "title": "The heuristic agent",
-        "summary": "Design of greedy: the position evaluation Φ, the turn planner, the opponent model, then the tuning, the sweeps and the notes from games against it.",
         "kind": "notes",
         "icon": "♟️",
+        "en": ("The heuristic agent", "Design of greedy: the position evaluation Φ, the turn planner, the opponent model, then the tuning, the sweeps and the notes from games against it."),
+        "fr": ("L’agent heuristique", "La conception de greedy, de l’évaluation de position Φ à la planification du tour et au modèle adverse. Réglages, essais et observations après les parties."),
     },
     {
         "file": "rl-memo.md",
-        "title": "Reinforcement learning memo",
-        "summary": "The environment, the benchmarks, the traps found, the trainer, the warm start and the speedups, with their measurements.",
         "kind": "notes",
         "icon": "📈",
+        "en": ("Reinforcement learning memo", "The environment, the benchmarks, the traps found, the trainer, the warm start and the speedups, with their measurements."),
+        "fr": ("Mémo sur l’apprentissage par renforcement", "L’environnement, les mesures de performance, les pièges, l’entraîneur, le démarrage par imitation et les gains de vitesse mesurés."),
     },
 ]
 
-KINDS = [
-    ("learn", "Learn", "Tutorials and explainers: why things work the way they do, with examples from the deck."),
-    ("do", "Do", "Step-by-step guides."),
-    ("look up", "Look up", "Reference."),
-    ("notes", "Design notes and measurements", "Written as the work went: decisions, experiments and their numbers."),
-]
+KINDS = {
+    "learn": {
+        "en": ("Learn", "Tutorials and explainers: why things work the way they do, with examples from the deck."),
+        "fr": ("Apprendre", "Tutoriels et explications illustrés par des exemples tirés du deck."),
+    },
+    "do": {
+        "en": ("Do", "Step-by-step guides."),
+        "fr": ("Passer à la pratique", "Guides pas à pas."),
+    },
+    "look up": {
+        "en": ("Look up", "Reference."),
+        "fr": ("Consulter les règles", "Référence."),
+    },
+    "notes": {
+        "en": ("Design notes and measurements", "Written as the work went: decisions, experiments and their numbers."),
+        "fr": ("Notes de conception et mesures", "Décisions, expériences et résultats consignés au fil du projet."),
+    },
+}
 
-# What a reader may want to do, and where to go, in order. Links are doc files with an optional
-# anchor, checked by tests/test_docs.py.
+
+def localized(file: str, language: str) -> str:
+    path = Path(file)
+    return file if language == "en" else path.with_suffix(f".{language}{path.suffix}").as_posix()
+
+
+def step(link: str, en: str, fr: str, *, fr_anchor: str | None = None) -> dict:
+    """HTML translations share ids. GitHub generates a new slug for each translated heading."""
+    file, _, anchor = link.partition("#")
+    return {"file": file, "en": (en, anchor), "fr": (fr, fr_anchor if fr_anchor is not None else anchor)}
+
+
 TASKS = [
     {
-        "title": "Play against the agent",
-        "summary": "Start the browser game and pick an opponent.",
         "icon": "🎮",
+        "en": ("Play against the agent", "Start the browser game and pick an opponent."),
+        "fr": ("Jouer contre un agent", "Lancez le jeu dans le navigateur et choisissez un adversaire."),
         "steps": [
-            ["Start the game in your browser", "walkthrough.html#play"],
-            ["Play a model someone trained", "publishing-models.md#playing-a-shared-model"],
-            ["Play a network you trained yourself", "training-on-ubuntu.md#9-playing-against-it"],
+            step("walkthrough.html#play", "Start the game in your browser", "Démarrer une partie dans le navigateur"),
+            step("publishing-models.md#playing-a-shared-model", "Play a model someone trained", "Affronter un modèle partagé", fr_anchor="jouer-contre-un-modèle-partagé"),
+            step("training-on-ubuntu.md#9-playing-against-it", "Play a network you trained yourself", "Affronter votre propre réseau", fr_anchor="9-jouer-contre-le-modèle"),
         ],
     },
     {
-        "title": "Understand the game engine",
-        "summary": "How a game runs, what each player sees, and why the rules can be trusted.",
         "icon": "⚙️",
+        "en": ("Understand the game engine", "How a game runs, what each player sees, and why the rules can be trusted."),
+        "fr": ("Comprendre le moteur de jeu", "Comment se déroule une partie, ce que voit chaque joueur et comment vérifier les règles."),
         "steps": [
-            ["Drive the engine from Python", "walkthrough.html#engine"],
-            ["The engine explained (French)", "engine.html"],
-            ["Rulings the engine applies", "rulings.md"],
+            step("walkthrough.html#engine", "Drive the engine from Python", "Piloter le moteur en Python"),
+            step("engine.html", "The engine explained", "Comprendre le moteur pas à pas"),
+            step("rulings.md", "Rulings the engine applies", "Consulter les décisions d’arbitrage"),
         ],
     },
     {
-        "title": "See how the heuristic agent decides",
-        "summary": "greedy, the hand-written agent that is also the network's teacher.",
         "icon": "♟️",
+        "en": ("See how the heuristic agent decides", "greedy, the hand-written agent that is also the network's teacher."),
+        "fr": ("Suivre une décision de l’agent heuristique", "Découvrez greedy, l’agent écrit à la main qui sert aussi de professeur au réseau."),
         "steps": [
-            ["How greedy decides", "walkthrough.html#greedy"],
-            ["The evaluation Φ", "walkthrough.html#phi"],
-            ["Design and measurements", "heuristic.md"],
+            step("walkthrough.html#greedy", "How greedy decides", "Comprendre les choix de greedy"),
+            step("walkthrough.html#phi", "The evaluation Φ", "Étudier la fonction d’évaluation Φ"),
+            step("heuristic.md", "Design and measurements", "Consulter les choix de conception et les mesures"),
         ],
     },
     {
-        "title": "Learn how the network learns",
-        "summary": "Reinforcement learning from scratch, with examples from the deck.",
         "icon": "🧠",
+        "en": ("Learn how the network learns", "Reinforcement learning from scratch, with examples from the deck."),
+        "fr": ("Comprendre comment le réseau apprend", "Découvrez les bases de l’apprentissage par renforcement à partir de situations de jeu."),
         "steps": [
-            ["Why learn by playing", "ppo.html#why"],
-            ["The loop in this repository", "ppo.html#loop"],
-            ["What was measured", "rl-memo.md#8-the-ppo-trainer-and-how-long-training-should-take"],
+            step("ppo.html#why", "Why learn by playing", "Pourquoi apprendre en jouant"),
+            step("ppo.html#loop", "The loop in this repository", "La boucle d’entraînement du projet"),
+            step("rl-memo.md#8-the-ppo-trainer-and-how-long-training-should-take", "What was measured", "Résultats mesurés", fr_anchor="8-lentraîneur-ppo-et-la-durée-estimée-de-lentraînement"),
         ],
     },
     {
-        "title": "Train a network",
-        "summary": "Record, clone, then PPO on a GPU machine.",
         "icon": "🏋️",
+        "en": ("Train a network", "Record, clone, then PPO on a GPU machine."),
+        "fr": ("Entraîner un réseau", "Enregistrez des parties, clonez greedy puis lancez PPO sur une machine équipée d’un GPU."),
         "steps": [
-            ["Why there is a warm start", "ppo.html#details"],
-            ["The step-by-step guide", "training-on-ubuntu.md"],
-            ["Watching it train", "training-on-ubuntu.md#8-watching-it-train"],
+            step("ppo.html#details", "Why there is a warm start", "Pourquoi démarrer par imitation"),
+            step("training-on-ubuntu.md", "The step-by-step guide", "Suivre le guide pas à pas"),
+            step("training-on-ubuntu.md#8-watching-it-train", "Watching it train", "Suivre l’entraînement", fr_anchor="8-suivre-lentraînement"),
         ],
     },
     {
-        "title": "Share your trained model",
-        "summary": "Upload it to the Hugging Face Hub and open a pull request: everyone can play it.",
         "icon": "📦",
+        "en": ("Share your trained model", "Upload it to the Hugging Face Hub and open a pull request: everyone can play it."),
+        "fr": ("Partager votre modèle", "Publiez-le sur le Hub Hugging Face et ouvrez une pull request pour que chacun puisse l’affronter."),
         "steps": [
-            ["Why it works this way", "publishing-models.md#why-it-works-this-way"],
-            ["Share your model, step by step", "publishing-models.md#sharing-your-model"],
-            ["Open the pull request", "publishing-models.md#4-open-a-pull-request"],
+            step("publishing-models.md#why-it-works-this-way", "Why it works this way", "Comprendre le fonctionnement", fr_anchor="pourquoi-ce-fonctionnement"),
+            step("publishing-models.md#sharing-your-model", "Share your model, step by step", "Partager un modèle pas à pas", fr_anchor="partager-votre-modèle"),
+            step("publishing-models.md#4-open-a-pull-request", "Open the pull request", "Ouvrir une pull request", fr_anchor="4-ouvrir-une-pull-request"),
         ],
     },
     {
-        "title": "Write an agent or change the code",
-        "summary": "The agent interface, and how to tell whether a change helps.",
         "icon": "🛠️",
+        "en": ("Write an agent or change the code", "The agent interface, and how to tell whether a change helps."),
+        "fr": ("Écrire un agent ou modifier le code", "Découvrez l’interface des agents et mesurez les effets d’une modification."),
         "steps": [
-            ["Write an agent", "walkthrough.html#agent"],
-            ["Measure a change", "walkthrough.html#measure"],
-            ["Speed and reproducibility", "walkthrough.html#speed"],
+            step("walkthrough.html#agent", "Write an agent", "Écrire un agent"),
+            step("walkthrough.html#measure", "Measure a change", "Mesurer une amélioration"),
+            step("walkthrough.html#speed", "Speed and reproducibility", "Vitesse et reproductibilité"),
         ],
     },
 ]
@@ -267,13 +286,16 @@ def markdown_sections(path: Path) -> list[dict]:
     seen: dict[str, int] = {}
     fenced = False
     for line in path.read_text().splitlines():
+        if line.startswith(("**English** / [Français](", "[English](")) and "Français" in line:
+            continue
         if line.startswith("```"):
             fenced = not fenced
         match = None if fenced else re.match(r"^(#{1,3}) (.+)$", line)
         if match is None:
             sections[-1]["text"].append(line)
             continue
-        heading = markdown_text(match.group(2))
+        # Keep underscores inside code identifiers such as greedy_v2 in GitHub anchors.
+        heading = plain(re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", match.group(2)).replace("`", "").replace("*", ""))
         slug = github_slug(heading)
         count = seen.get(slug, 0)
         seen[slug] = count + 1
@@ -293,25 +315,37 @@ def doc_url(file: str, anchor: str = "") -> str:
     return f"{base}#{anchor}" if anchor else base
 
 
-def build() -> dict:
+def build(language: str = "en") -> dict:
     docs, sections = [], []
     for doc in DOCS:
-        path = DOCS_DIR / doc["file"]
+        file = localized(doc["file"], language)
+        title, summary = doc[language]
+        path = DOCS_DIR / file
         parts = html_sections(path) if path.suffix == ".html" else markdown_sections(path)
         words = sum(len(part["text"].split()) for part in parts)
-        docs.append(doc | {"url": doc_url(doc["file"]), "minutes": max(1, round(words / 220)), "language": doc.get("language", "en")})
+        docs.append({
+            "file": file, "title": title, "summary": summary, "kind": doc["kind"], "icon": doc["icon"],
+            "url": doc_url(file), "minutes": max(1, round(words / 220)), "language": language,
+        })
         for part in parts:
             if not part["text"] and not part["heading"]:
                 continue
             sections.append({
-                "doc": doc["file"],
-                "heading": part["heading"] if part["anchor"] else doc["title"],
+                "doc": file,
+                "heading": part["heading"] if part["anchor"] else title,
                 "subheadings": part["subheadings"],
-                "url": doc_url(doc["file"], part["anchor"]),
+                "url": doc_url(file, part["anchor"]),
                 "text": part["text"],
             })
-    tasks = [task | {"steps": [[label, doc_url(*link.split("#", 1))] for label, link in task["steps"]]} for task in TASKS]
-    return {"docs": docs, "tasks": tasks, "sections": sections}
+    tasks = []
+    for task in TASKS:
+        title, summary = task[language]
+        steps = []
+        for item in task["steps"]:
+            label, anchor = item[language]
+            steps.append([label, doc_url(localized(item["file"], language), anchor)])
+        tasks.append({"title": title, "summary": summary, "icon": task["icon"], "steps": steps})
+    return {"language": language, "docs": docs, "tasks": tasks, "sections": sections}
 
 
 def render(index: dict) -> str:
@@ -337,14 +371,15 @@ def tasks_html(index: dict) -> str:
 
 def catalogue_html(index: dict) -> str:
     groups = []
-    for kind, title, about in KINDS:
+    language = index["language"]
+    minutes, github = ("min de lecture", "sur GitHub") if language == "fr" else ("min read", "on GitHub")
+    for kind, labels in KINDS.items():
+        title, about = labels[language]
         cards = []
         for doc in (doc for doc in index["docs"] if doc["kind"] == kind):
-            pills = [f'<span class="pill">{doc["minutes"]} min read</span>']
-            if doc["language"] == "fr":
-                pills.append('<span class="pill fr">en français</span>')
+            pills = [f'<span class="pill">{doc["minutes"]} {minutes}</span>']
             if doc["file"].endswith(".md"):
-                pills.append('<span class="pill">on GitHub</span>')
+                pills.append(f'<span class="pill">{github}</span>')
             parts = [s for s in index["sections"] if s["doc"] == doc["file"] and s["url"] != doc["url"]]
             items = "".join(f'<li><a href="{escape(s["url"])}">{escape(s["heading"])}</a></li>' for s in parts)
             sections = f'<details><summary>{len(parts)} sections</summary><ul>{items}</ul></details>' if parts else ""
@@ -372,11 +407,13 @@ def render_home(index: dict, page: str) -> str:
 
 
 def main() -> None:
-    index = build()
-    INDEX.write_text(render(index))
-    HOME.write_text(render_home(index, HOME.read_text()))
-    print(f"{INDEX.relative_to(DOCS_DIR.parent)} and {HOME.relative_to(DOCS_DIR.parent)}: "
-          f"{len(index['docs'])} docs, {len(index['sections'])} sections")
+    for language in LANGUAGES:
+        index = build(language)
+        search = DOCS_DIR / localized("search-index.js", language)
+        home = DOCS_DIR / localized("index.html", language)
+        search.write_text(render(index))
+        home.write_text(render_home(index, home.read_text()))
+        print(f"{search.name} and {home.name} — {len(index['docs'])} docs, {len(index['sections'])} sections")
 
 
 if __name__ == "__main__":
