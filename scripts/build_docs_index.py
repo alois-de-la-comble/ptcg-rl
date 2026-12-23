@@ -66,6 +66,14 @@ DOCS = [
         "icon": "📦",
     },
     {
+        "file": "build-play.md",
+        "title": "Distribuer le jeu avec les modèles entraînés",
+        "summary": "Build and test the browser game on Windows, macOS and Linux, then publish the archives with a Git tag.",
+        "kind": "do",
+        "icon": "🚀",
+        "language": "fr",
+    },
+    {
         "file": "rulings.md",
         "title": "Rulings",
         "summary": "The rulings the engine applies, for the general rules and for each card where the text leaves room.",

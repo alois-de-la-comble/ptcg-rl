@@ -25,9 +25,15 @@
 - 🎮 **An immersive interface, quick to play.** The real card images on a full board, the opponent's moves replayed one by one (pause with Space, skip with Esc). You can play a lot of games in very little time.
 - 🧓 **Professor Oak's advice.** When you play against a trained model, it judges each of your moves. If it thinks a move is a mistake, Professor Oak steps in, tells you what the model would have played, and lets you take your move back. You can take back as many moves as you like, so you can replay a turn until you understand it.
 - 🧪 **A playground for machine learning ideas.** A faithful simulator of the 2007 rules, tested card by card, where every player (a random one, a hand-written heuristic, a neural network, you) plays through the same interface and sees only what a player at the table sees. Plug in a new network, a new reward or a new training method, and measure it against the others in a match.
-- 🤖 **Trained models, ready to play.** Pick a model from the [zoo](#model-zoo) in the Opponent menu: it downloads the first time you use it. Trained a better one? [Publishing it](docs/publishing-models.md) takes three commands, and puts your name next to it.
+- 🤖 **Trained models, ready to play.** Pick a model from the [zoo](#model-zoo) in the Opponent menu. Releases include the models. When running from source, the game downloads each one on first use. Trained a better one? [Publishing it](docs/publishing-models.md) takes three commands, and puts your name next to it.
 
-## Play in three commands
+## Play without installing Python
+
+[Download the latest release](https://github.com/alois-de-la-comble/ptcg-rl/releases/latest) for Windows x64, macOS Apple Silicon, or Linux x64 or ARM64. Extract the entire archive and run `ptcg-play.exe` on Windows or `./ptcg-play` from the extracted folder in a terminal on macOS and Linux.
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and keep the terminal open while you play. To play a trained model, select it under **Opponent** and click **New game**. Press Ctrl+C in the terminal to stop the server.
+
+## Play from source in three commands
 
 You need [uv](https://docs.astral.sh/uv/), which installs Python and everything else:
 
@@ -38,6 +44,8 @@ uv run python scripts/play.py
 ```
 
 Then open http://127.0.0.1:8000 in your browser. The card images download during your first game; after that, the page works offline.
+
+To share the game with players who don't have Python, [build a Windows, macOS or Linux archive with the trained models](docs/build-play.md) (guide in French).
 
 ## Model zoo
 

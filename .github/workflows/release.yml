@@ -1,0 +1,85 @@
+name: Release the browser game
+
+on:
+  push:
+    tags: ['**']
+
+# Serialize the whole draft → publish → retire cycle, including bursts of tags.
+concurrency:
+  group: ptcg-play-releases
+  queue: max
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    if: github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    outputs:
+      draft: ${{ steps.prepare.outputs.draft }}
+      targets: ${{ steps.prepare.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_play.py prepare
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.draft != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.targets) }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      ASSET: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.7'
+          enable-cache: false
+      - name: Install inference dependencies
+        run: |
+          uv venv --python 3.13
+          if [[ "$RUNNER_OS" != macOS ]]; then export UV_TORCH_BACKEND=cpu; fi
+          uv pip install pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 \
+            torch==2.15.0 numpy==2.5.5 safetensors==0.8.0 huggingface-hub==2.6.0
+      - name: Build and play a move against each bundled model
+        run: |
+          uv run --no-sync python -X utf8 -m scripts.build_play
+          uv run --no-sync python -X utf8 scripts/check_play.py "dist/$ASSET"
+      - name: Upload directly to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ needs.prepare.outputs.draft }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+            --request POST --upload-file "dist/$ASSET" \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT/assets?name=$ASSET"
+
+  publish:
+    needs: [prepare, build]
+    if: always() && needs.prepare.outputs.draft != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish all targets together or discard the failed draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ needs.prepare.outputs.draft }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: python3 scripts/release_play.py finish

@@ -1,0 +1,71 @@
+"""Exercise the extracted release without the repository or a Hugging Face cache."""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+def check(archive: Path) -> None:
+    if not 0 < archive.stat().st_size < 2**31:
+        raise ValueError("A GitHub release asset must be nonempty and smaller than 2 GiB")
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "data/models.json").read_bytes())
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        shutil.unpack_archive(archive, root)
+        binary = root / "ptcg-play" / ("ptcg-play.exe" if os.name == "nt" else "ptcg-play")
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        env = os.environ | {"HF_HUB_OFFLINE": "1", "HF_HUB_CACHE": str(root / "empty-cache")}
+        with subprocess.Popen([binary, "--port", str(port)], cwd=root, env=env) as server:
+            try:
+                verify(server, port, manifest["models"])
+            finally:
+                server.kill()
+
+
+def verify(server: subprocess.Popen, port: int, models: list[dict]) -> None:
+    def request(path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", data, timeout=90) as response:
+            return response.read()
+
+    deadline = time.monotonic() + 60
+    while True:
+        if server.poll() is not None:
+            raise RuntimeError(f"Game exited with code {server.returncode}")
+        try:
+            request("/")
+            break
+        except urllib.error.HTTPError:
+            raise
+        except urllib.error.URLError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.25)
+    request("/app.js")
+    options = json.loads(request("/api/options"))
+    if not models or [m["id"] for m in options["models"]] != [m["id"] for m in models]:
+        raise RuntimeError("Published models missing from the game")
+    for model in models:
+        matchup = model["plays"][0]
+        agent = "policy:model=" + model["id"]
+        game = {"agent": agent, "seed": 42, "deck": matchup["against"], "agent_deck": matchup["deck"]}
+        state = json.loads(request("/api/new", game))
+        move = {"steps": state["steps"], "index": state["decision"]["options"][0]["index"]}
+        result = json.loads(request("/api/play", move))
+        if result["agent"] != agent or result["steps"] <= state["steps"]:
+            raise RuntimeError(f"Failed to play against {agent}")
+        print(f"Played against {agent} with the Hub offline")
+
+
+if __name__ == "__main__":
+    check(Path(sys.argv[1]))

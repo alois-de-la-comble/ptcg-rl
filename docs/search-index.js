@@ -52,6 +52,16 @@ window.DOCS_INDEX = {
    "language": "en"
   },
   {
+   "file": "build-play.md",
+   "title": "Distribuer le jeu avec les modèles entraînés",
+   "summary": "Build and test the browser game on Windows, macOS and Linux, then publish the archives with a Git tag.",
+   "kind": "do",
+   "icon": "🚀",
+   "language": "fr",
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md",
+   "minutes": 5
+  },
+  {
    "file": "rulings.md",
    "title": "Rulings",
    "summary": "The rulings the engine applies, for the general rules and for each card where the text leaves room.",
@@ -635,6 +645,48 @@ window.DOCS_INDEX = {
    "subheadings": [],
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/publishing-models.md#troubleshooting",
    "text": "- model X is not uploaded yet . Its manifest entry has \"revision\": null and this machine has no models/X/ : it was exported without --upload . Upload it from the machine that has it. - the files of model X don't match their digests . The files on the Hub, or in the cache, are not the ones shared. Delete the model's folder from ~/.cache/huggingface/hub and try again; if it persists, the Hub repo was changed by hand: share a new id. - model X doesn't play A against B . The browser or the server asked for a matchup the manifest doesn't list for that model. - NetConfig. init () got an unexpected keyword argument while exporting. The checkpoint comes from a branch whose network differs from this one: export it from that branch, or retrain on main . - 401 or 403 while uploading. Log in again with a token that can write ( hf auth login )."
+  },
+  {
+   "doc": "build-play.md",
+   "heading": "Distribuer le jeu avec les modèles entraînés",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md",
+   "text": "Une même commande produit une archive pour le système et le processeur de la machine de build . Le joueur décompresse le dossier, lance le serveur local et ouvre le jeu dans son navigateur. Il n'a besoin ni de Python, ni de uv , ni d'un compte Hugging Face."
+  },
+  {
+   "doc": "build-play.md",
+   "heading": "Publier une version avec GitHub Actions",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#publier-une-version-avec-github-actions",
+   "text": "Une fois le workflow et les scripts présents dans le commit à distribuer, pousser un nouveau tag sur ce commit. Tous les noms de tags sont acceptés. Par exemple, pour une première version v0.1.0 si ce tag est libre, sh git tag -a v0.1.0 -m \"PTCG Play v0.1.0\" git push origin refs/tags/v0.1.0 Suivre le build dans Actions. Le lien à communiquer aux joueurs est la dernière release. Pousser les tags séparément. GitHub ne déclenche pas l'événement au-delà de trois tags dans un même push. Déplacer ou supprimer un tag existant ne déclenche aucune publication. 1. Le workflow prépare un brouillon avec le jeton automatique GITHUB TOKEN et le droit contents: write . Aucun secret personnel n'est nécessaire. 2. Quatre machines construisent les archives en parallèle. La CI installe les dépendances d'inférence aux versions indiquées dans le workflow, dont PyTorch CPU sous Windows et Linux. Elle n'installe pas TensorBoard. Chaque machine extrait son archive, démarre le jeu et joue un coup contre chaque modèle avec le Hub hors ligne. 3. Les machines envoient directement les fichiers au brouillon. Aucun artefact intermédiaire ni cache de dépendances Actions n'est conservé. Chaque fichier doit rester strictement sous 2 Gio. 4. Le script de publication vérifie les quatre fichiers et le commit du tag. Il publie la release avant de supprimer les anciennes releases de ce workflow et leurs fichiers. Les tags Git et les releases manuelles restent intacts. Conserver le commentaire invisible au début des notes de release, qui identifie les versions gérées. En cas d'échec , la dernière version fonctionnelle reste en ligne. Un build échoué entraîne la suppression du brouillon. Dans Actions, utiliser Re-run all jobs pour le recréer. Si le nettoyage a échoué après publication, la relance ou le prochain tag reprend le nettoyage. Deux versions peuvent donc coexister temporairement. Les publications sont mises en file. Le numéro d'exécution du workflow détermine la version la plus récente, même pour des tags non numériques. Relancer une ancienne exécution ne remplace jamais une version plus récente."
+  },
+  {
+   "doc": "build-play.md",
+   "heading": "1. Choisir les machines de build",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#1-choisir-les-machines-de-build",
+   "text": "PyInstaller construit pour le système sur lequel il s'exécute. Utiliser une machine, une VM ou un job de CI natif par cible, avec la même révision Git. Voici les cibles pour lesquelles uv.lock référence une roue PyTorch 2.15.0 pour Python 3.13, la version de ce dépôt. Machine de build Archive attendue dans dist/ Validation locale --- --- --- macOS 14+ Apple Silicon ptcg-play-macos-arm64.tar.gz Testée sur Mac ARM64 Windows x64 ptcg-play-windows-x86 64.zip À tester sur Windows Linux x86-64 ptcg-play-linux-x86 64.tar.gz À tester sur Linux Linux ARM64 ptcg-play-linux-arm64.tar.gz À tester sur Linux La disponibilité d'une roue ne garantit pas la compatibilité de l'archive. Le verrou actuel ne propose pas de roue PyTorch pour Mac Intel. Sous Linux, les roues ciblent manylinux 2 28 . Construire sur la plus ancienne distribution glibc visée qui accepte toutes les dépendances (compatibilité Linux). Le verrou Linux inclut des bibliothèques CUDA qui peuvent alourdir le build, même si le jeu fait l'inférence sur CPU."
+  },
+  {
+   "doc": "build-play.md",
+   "heading": "2. Construire sur chaque machine",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#2-construire-sur-chaque-machine",
+   "text": "Installer uv et récupérer la révision qui contient scripts/build play.py. Depuis la racine du dépôt, exécuter la même commande dans PowerShell, Bash ou Zsh. sh uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build play.py Le premier build nécessite Internet pour les dépendances et les modèles absents du cache. Le script affiche le chemin de l'archive à la fin. Un nouveau build de la même cible remplace l'archive précédente. Conserver une copie par version si nécessaire. - --isolated laisse le .venv de développement intact. --locked impose le verrou du projet. Les deux versions indiquées après --with sont celles du test macOS. - Le script valide data/models.json, puis utilise fetch pour vérifier les empreintes SHA-256 et copier model.json et model.safetensors de chaque modèle publié. Pour ajouter un modèle, le publier et mettre à jour le manifeste, puis reconstruire. Les checkpoints privés de runs/ restent hors de l'archive. - Le format dossier évite d'extraire PyTorch à chaque lancement et garde le cache d'images entre les parties. Distribuer l'archive entière , avec internal/ . Les scans de data/images/ sont exclus. Distribuer l'archive issue du build avant de jouer, car le serveur télécharge les scans dans le dossier extrait."
+  },
+  {
+   "doc": "build-play.md",
+   "heading": "3. Tester l'archive comme un joueur",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#3-tester-larchive-comme-un-joueur",
+   "text": "Extraire l'archive en dehors du dépôt dans un emplacement où le joueur peut écrire. Sous macOS et Linux, utiliser par exemple tar -xzf ptcg-play-macos-arm64.tar.gz en adaptant le nom. Ouvrir un terminal dans le dossier ptcg-play extrait. Système Lancement --- --- Windows (PowerShell) .\\ptcg-play.exe macOS et Linux ./ptcg-play 1. Ouvrir http://127.0.0.1:8000 et laisser le terminal ouvert. Si le port est occupé, ajouter --port 8001 et ouvrir le port correspondant. 2. Sélectionner Absolutions des deux côtés, puis alois-destiny-mirror-v1 dans Opponent et cliquer sur New game . Jouer un coup et vérifier que la partie avance. Adapter ce test si le manifeste change. Le lancement par défaut utilise random . 3. Vérifier la présence des illustrations avec Internet. Sans connexion au premier lancement, les cartes restent jouables avec leur nom. Fermer l'onglet laisse le serveur actif. L'arrêter avec Ctrl+C ."
+  },
+  {
+   "doc": "build-play.md",
+   "heading": "Vérifier que les poids sont bien embarqués",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#vérifier-que-les-poids-sont-bien-embarqués",
+   "text": "Faire ce test sur une nouvelle extraction avec un cache Hugging Face vide. La graine 42 sert uniquement à rejouer la même donne. Lancer l'une des commandes suivantes puis jouer un coup dans le navigateur. Un modèle présent dans le menu ne suffit pas à vérifier le chargement. macOS et Linux sh HF HUB OFFLINE=1 HF HUB CACHE=\"$(mktemp -d)\" ./ptcg-play --agent policy:model=alois-destiny-mirror-v1 --seed 42 Windows, dans une nouvelle fenêtre PowerShell à fermer après le test powershell $env:HF HUB OFFLINE = \"1\" $env:HF HUB CACHE = Join-Path $env:TEMP ([guid]::NewGuid().ToString()) .\\ptcg-play.exe --agent policy:model=alois-destiny-mirror-v1 --seed 42 Ce test bloque l'accès au Hub. Les images utilisent un service distinct. En cas d'échec, vérifier que les deux fichiers du modèle sont présents sous internal/models/alois-destiny-mirror-v1/ et que le dossier internal est resté à côté de l'exécutable. Ce build fournit un serveur en console. Il ne crée ni installateur, ni application Finder .app . Il ne configure aucune signature d'éditeur ou notarisation. Tester aussi le parcours de téléchargement sur une machine de chaque cible avant diffusion publique."
   },
   {
    "doc": "rulings.md",
