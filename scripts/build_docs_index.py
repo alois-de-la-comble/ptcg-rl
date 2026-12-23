@@ -59,7 +59,7 @@ DOCS = [
     {
         "file": "bank.html",
         "title": "The bank of hard positions",
-        "summary": "How training finds the decisions the network gets wrong, checks them by playing them out, and practises them without breaking the rest: each step of an iteration, the redeal, and the rules learned from a collapse.",
+        "summary": "How training finds mistakes and tests alternative moves on fresh deals. Compare replaying hard positions with teaching one verified preference after PPO.",
         "kind": "learn",
         "icon": "🎯",
     },

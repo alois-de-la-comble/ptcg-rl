@@ -5,6 +5,7 @@
     uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt   # warm start (scripts/clone.py)
     uv run python scripts/train.py --run runs/smoke --workers 2 --iterations 3 --decisions 4096 --eval-games 40
     uv run python scripts/train.py --run runs/bank --init runs/best.pt --anchor 0 --bank   # with a bank of hard positions
+    uv run python scripts/train.py --run runs/bank-3 --resume --bank-preferences --learning-rate 1e-4 --iterations 6450
 
 Collection runs in --workers CPU processes (one per physical core is a good start); the update runs on
 the GPU if there is one (--device auto). Then play the result:
@@ -57,14 +58,22 @@ def main() -> None:
     parser.add_argument("--eval-games", type=int, default=defaults.eval_games)
     parser.add_argument("--eval-opponent", action="append", help=f"repeatable (default: {', '.join(defaults.eval_opponents)})")
     parser.add_argument("--puzzles", action="append", help="puzzle sets of data/puzzles scored at each evaluation (default: absolutions; none: none)")
-    group = parser.add_argument_group("bank of hard positions (ptcg_rl/rl/bank.py, BankConfig); off unless --bank")
-    group.add_argument("--bank", action="store_true", help="mine, verify and replay hard positions")
-    group.add_argument("--bank-capacity", type=int, default=bank.capacity)
+    group = parser.add_argument_group("hard positions (both modes share mining and rollout settings)")
+    modes = group.add_mutually_exclusive_group()
+    modes.add_argument("--bank", action="store_true", help="replay bank positions and train on extra PPO rows")
+    modes.add_argument("--bank-preferences", action="store_true", help="one supervised step on fresh pairs after PPO")
     group.add_argument("--bank-mine", type=int, default=bank.mine, help="decisions scored by lookahead regret, per worker and iteration")
     group.add_argument("--bank-verify", type=int, default=bank.verify, help="candidates played out to the end, per worker and iteration")
     group.add_argument("--bank-options", type=int, default=bank.options, help="the policy's top options played out (plus the value head's favourite)")
     group.add_argument("--bank-rollouts", type=int, default=bank.rollouts, help="at most, per option")
-    group.add_argument("--bank-threshold", type=float, default=bank.threshold, help="held-out gain to accept a position")
+    group.add_argument("--bank-threshold", type=float, default=bank.threshold, help="held-out gain required for acceptance")
+    group = parser.add_argument_group("supervised preferences (--bank-preferences only)")
+    group.add_argument("--preference-pairs", type=int, default=bank.preference_pairs, help="maximum pairs and fixed loss divisor")
+    group.add_argument("--preference-lr", type=float, default=bank.preference_lr, help="learning rate for the separate SGD step")
+    group.add_argument("--preference-kl", type=float, default=bank.preference_kl, help="undo the supervised step above this KL")
+    group.add_argument("--preference-probe", type=int, default=bank.preference_probe, help="ordinary decisions for the KL check")
+    group = parser.add_argument_group("persistent replay (--bank only)")
+    group.add_argument("--bank-capacity", type=int, default=bank.capacity)
     group.add_argument("--bank-restart", type=float, default=bank.restart, help="share of new games that start from a bank position")
     group.add_argument("--bank-rows", type=int, default=bank.rows, help="bank positions drawn per update")
     group.add_argument("--bank-weight", type=float, default=bank.weight, help="pull of a bank row's policy loss, in self-play rows")
@@ -99,6 +108,11 @@ def main() -> None:
         puzzles=() if args.puzzles == ["none"] else tuple(args.puzzles or ["absolutions"]),
         bank=BankConfig(
             enabled=args.bank,
+            preferences=args.bank_preferences,
+            preference_pairs=args.preference_pairs,
+            preference_lr=args.preference_lr,
+            preference_kl=args.preference_kl,
+            preference_probe=args.preference_probe,
             capacity=args.bank_capacity,
             mine=args.bank_mine,
             verify=args.bank_verify,

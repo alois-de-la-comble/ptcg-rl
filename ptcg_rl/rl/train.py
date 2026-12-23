@@ -26,6 +26,7 @@ from .board import Board
 from .bank import Bank, BankConfig
 from .network import NetConfig, PolicyValueNet, adapt_state, current_vocab, parameter_count
 from .ppo import PPOConfig, make_scaler, update
+from .preferences import update_preferences
 from .rollout import concat
 from .workers import CollectConfig, Collectors, CollectTask, OpponentMix, evaluate_against
 
@@ -138,7 +139,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         gamma=config.ppo.gamma,
         lam=config.ppo.lam,
         draw_reward=config.ppo.draw_reward,
-        bank=config.bank if config.bank.enabled else None,
+        bank=config.bank if config.bank.enabled or config.bank.preferences else None,
     )
     print(
         f"{parameter_count(net) / 1e6:.2f}M parameters, update on {device}, "
@@ -146,6 +147,14 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         + (f", workers' inference on {device}" if config.gpu_inference else "")
     )
     bank = None
+    if config.bank.preferences:
+        b = config.bank
+        print(
+            f"preferences: each worker mines {b.mine} decisions and verifies up to {b.verify}, "
+            f"{b.rollouts // 2} selection + {b.rollouts - b.rollouts // 2} confirmation rollouts, "
+            f"gain over favourite > {b.threshold} by {b.z} SE. After PPO: up to {b.preference_pairs} fresh pairs, "
+            f"SGD lr {b.preference_lr}, KL budget {b.preference_kl} on up to {b.preference_probe} decisions"
+        )
     if config.bank.enabled:
         bank = Bank.load(run / "bank.jsonl", config.bank) if resume else Bank(config.bank)
         b = config.bank
@@ -194,6 +203,8 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
             )
             if bank is not None:
                 bank.save(run / "bank.jsonl")
+            if config.bank.preferences:
+                bank_stats = update_preferences(net, rollout, collectors.reports, config.bank, device, bank_rng)
             updated = time.perf_counter()
             if device.type == "mps":
                 # Minibatches are trimmed to different shapes, and the MPS cache keeps blocks of every
@@ -285,12 +296,24 @@ def _bank_step(bank: Bank, collectors: Collectors, net, iteration: int, device, 
 
 def _line(record: dict) -> str:
     wins = " ".join(f"{name[9:-1]} {value:.0%}" for name, value in record.items() if name.startswith("win_rate["))
+    preferences = ""
+    if "preference_candidates" in record:
+        preferences = (
+            f"  preferences {record['preference_confirmed']}/{record['preference_candidates']} confirmed"
+            f"  stale {record['preference_stale']}  pairs {record['preference_pairs']}"
+        )
+        if record["preference_pairs"]:
+            kl = record["preference_kl"]
+            preferences += f"  loss {record['preference_loss']:.3f}  kl {kl:.3g}" if kl is not None else "  nonfinite KL"
+            if record["preference_rejected"]:
+                preferences += "  rolled back"
     return (
         f"it {record['iteration']:>5}  {record['decisions']:>6} dec  {record['games']:>4} games  "
         f"collect {record['collect_seconds']:>5.1f}s  update {record['update_seconds']:>5.1f}s  "
         f"ent {record['entropy']:.3f}  kl {record['approx_kl']:.4f}  clip {record['clip_fraction']:.2f}  "
         f"ev {record['explained_variance']:.2f}  lag {record['policy_lag']:.1f}  turns {record['turns']:.0f}  deckout {record['deck_out_share']:.0%}  {wins}"
         + (f"  anchor {record['anchor_weight']:.2f} kl {record['anchor_kl']:.3f}" if "anchor_kl" in record else "")
+        + preferences
         + (
             f"  bank {record['bank_size']} +{record['bank_added']} -{record['bank_retired_solved']}s-{record['bank_retired_aged']}a "
             f"ver {record['bank_verified']} acc {record['bank_accepted']} (rej: pi {record['bank_rejected_policy_right']} "

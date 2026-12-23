@@ -81,7 +81,7 @@
 <header>
   <div class="eyebrow"><a href="index.html">ptcg-rl docs</a> · <a href="ppo.html">PPO tutorial</a></div>
   <h1>The bank of hard positions</h1>
-  <p class="lede">How training finds the decisions the network gets wrong, checks that it really gets them wrong, and practises them until it gets them right, without breaking everything else.</p>
+  <p class="lede">How training finds the decisions the network gets wrong, checks that it really gets them wrong, and learns from either replay or a supervised comparison between moves.</p>
   <nav class="toc" aria-label="On this page">
     <a href="#why">Why a bank</a>
     <a href="#words">The words, on one position</a>
@@ -94,6 +94,7 @@
     <a href="#collapse">The first version collapsed</a>
     <a href="#watch">What to watch</a>
     <a href="#settings">Settings</a>
+    <a href="#preferences">Supervised preferences</a>
     <a href="#glossary">Glossary</a>
   </nav>
 </header>
@@ -102,7 +103,7 @@
   <h2><span class="n">01</span>Why a bank</h2>
   <p>Self-play PPO learns from the decisions it happens to meet. Most decisions in a game are routine: attach an Energy, attack. A few decide the game, and each of them comes up rarely: count the prizes left before choosing what to Knock Out, keep the opponent's Bench small so that Cursed Eyes has no target. If the network gets one of these wrong, PPO only sees it once in a while, among 65,536 other decisions of the iteration, and the lesson is slow to come.</p>
   <p>The bank keeps those rare decisions and brings them back. During training, it looks for decisions the network probably gets wrong, plays them out many times to make sure, stores the confirmed ones, and trains on them at every iteration until the network plays them well. Then it lets them go. The idea is called <em>prioritized level replay</em> in the literature: replay what is hard, more often than chance would.</p>
-  <p>The danger is the opposite of the goal. A few hundred positions trained on at every update can pull the shared network away from everything else it knows. <a href="#collapse">Section 09</a> tells how a first version did exactly that, and the rules that now prevent it.</p>
+  <p>The danger is the opposite of the goal. A few hundred positions trained on at every update can pull the shared network away from everything else it knows. <a href="#collapse">Section 09</a> tells how a first version did exactly that, and which safeguards were added. Sections 01–11 describe <code>--bank</code>. <a href="#preferences">Section 12</a> describes the separate <code>--bank-preferences</code> experiment.</p>
 </section>
 
 <section id="words">
@@ -314,11 +315,11 @@
       </tbody>
     </table>
   </div>
-  <p>As π moves towards Eevee, the average Σ π̃·Q rises towards Eevee's Q, Eevee's advantage shrinks to 0, and Jirachi's becomes negative: the rows push less as the lesson is learned. The advantages are divided by their standard deviation over the update's bank rows, as PPO does for its own rows. The value head is never trained on bank rows: the Q are the outcome of an older network's play.</p>
+  <p>As π moves towards Eevee, the average Σ π̃·Q rises towards Eevee's Q, Eevee's advantage shrinks to 0, and Jirachi's becomes negative. Jirachi still gets a full row even when the network almost never plays it. Its negative advantage can keep pushing the policy towards Eevee. The advantages are divided by their standard deviation over the update's bank rows, as PPO does for its own rows. The value head is never trained on bank rows: the Q are the outcome of an older network's play.</p>
   <h3>PPO's rules hold for bank rows too</h3>
-  <p>A bank row goes through the same loss as a self-play row (<a href="ppo.html#clip">the PPO tutorial, section 06</a>), with three rules that keep a few hundred rows from taking over the update:</p>
+  <p>A bank row goes through the same loss as a self-play row (<a href="ppo.html#clip">the PPO tutorial, section 06</a>), with three safeguards against large changes.</p>
   <ol>
-    <li><b>Same weight.</b> A bank row weighs as much as one self-play row of the minibatch. With 512 bank rows against 65,536 decisions, the bank is under 1 % of the update. <code>--bank-weight</code> multiplies it.</li>
+    <li><b>Same weight.</b> A bank row weighs as much as one self-play row of the minibatch. With 512 bank rows against 65,536 decisions, the row count is under 1 % of the decision count. Its share of the gradient can be larger. <code>--bank-weight</code> multiplies it.</li>
     <li><b>Small steps.</b> The <dfn>ratio</dfn> of a row is the probability the network now gives its option, divided by the probability at the start of the update. Once the ratio leaves [0.8, 1.2] in the direction the advantage pushes, the row stops pushing: the <dfn>clip</dfn>. A row with a negative advantage also stops once its ratio passes 3 (the <dfn>dual clip</dfn>): bank rows include options the policy gives 0.0001, whose ratio can grow a thousandfold.</li>
     <li><b>The KL brake.</b> The update makes 4 passes over its data. After each pass, it measures how far the policy moved since the update began, as a <dfn>KL divergence</dfn>: a number that is 0 when no probability changed and grows with the change (0.05 is about a move played 90 % of the time that drops to 78 %). If the policy moved more than 0.05 on the self-play decisions, <b>or on the bank's positions</b>, the remaining passes are skipped. This is the <dfn>early stop</dfn>.</li>
   </ol>
@@ -382,8 +383,24 @@
   </div>
 </section>
 
+<section id="preferences">
+  <h2><span class="n">12</span>Supervised preferences</h2>
+  <p>In the second replay experiment (<code>bank-2</code>), performance again declined before the bank grew rapidly. We want to test whether a single correction per fresh comparison helps the network learn rare moves while preserving ordinary play.</p>
+  <p>With <code>--bank-preferences</code>, each game starts normally. PPO trains only on the collected games. Workers still mine disagreements as in <a href="#mine">section 04</a>, keeping puzzle seeds out. The following steps replace replay.</p>
+  <ol>
+    <li><b>Pick a challenger.</b> Suppose Jirachi ex is the policy favourite in <a href="#words">section 02</a>. By default, play 32 rollouts per measured option. If Jirachi ties for first or wins, stop. Otherwise suppose Eevee wins.</li>
+    <li><b>Confirm on fresh deals.</b> Compare Eevee to Jirachi on 32 new paired rollouts. For each deal, subtract Jirachi's result from Eevee's. Accept the pair only if the mean difference exceeds 0.15 plus two standard errors of that difference. These thresholds are experimental. A second round can reject Eevee but cannot switch to a different challenger.</li>
+    <li><b>Check after PPO.</b> Workers running in separate processes return the comparisons at the next collection. If any other move has become the favourite, discard the pair. Shuffle the remaining pairs and take up to K = 8, at most one per source game.</li>
+    <li><b>Teach the comparison once.</b> A logit is a score before softmax. Write z for that score and p for Eevee's probability relative to the pair. The loss is the cross entropy for choosing Eevee among these two moves.</li>
+  </ol>
+  <div class="formula">p = π(Eevee) / (π(Eevee) + π(Jirachi))<br>loss = −log p = softplus(z<sub>Jirachi</sub> − z<sub>Eevee</sub>)</div>
+  <p>For a pair, the gradient on Eevee's score is p − 1. When p is 1 %, the magnitude is 0.99. When p is 99 %, it is 0.01. The loss has zero direct gradient on Rayquaza's score. Each confirmed pair gets the same coefficient, regardless of its estimated gain. The shared network can still change its other decisions and value predictions.</p>
+  <p>Sum the losses and divide by K even when fewer pairs qualified. Take one SGD step at <code>--preference-lr</code> (0.0001), leaving PPO's Adam state untouched. Compare the policy immediately after PPO with the proposed policy on up to 512 random decisions from this collection. If the mean KL across these decisions exceeds 0.001 or is nonfinite, undo only the SGD step. Either way, discard the pairs. No pairs means no extra step.</p>
+  <p>These are starting values. The KL check limits one step on a sample. Track the full-game evaluations to detect cumulative drift. The <a href="bank/README.md">bank experiments README</a> gives the launch command, settings and metrics.</p>
+</section>
+
 <section id="glossary">
-  <h2><span class="n">12</span>Glossary</h2>
+  <h2><span class="n">13</span>Glossary</h2>
   <dl class="glossary">
     <dt>advantage</dt><dd>How much better an option is than what the policy plays on average: A(a) = Q(a) − Σ π̃(b)·Q(b).</dd>
     <dt>clip</dt><dd>PPO's rule: a row stops pushing once its ratio leaves [0.8, 1.2] in the direction it pushes.</dd>

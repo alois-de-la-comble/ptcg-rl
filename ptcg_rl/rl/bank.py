@@ -23,11 +23,15 @@ favourite in 46 and the value head's in 29. So each candidate is played out to t
    iterations in a row, or when its Q is older than `max_age` iterations.
 
 The bank is saved to <run>/bank.jsonl after every iteration and read back on --resume.
+
+Alternatively, --bank-preferences shares the mining step, then verifies fresh pairs for a single
+supervised step after PPO (preferences.py). This mode has no persistent bank or game restarts.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import random
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
@@ -58,7 +62,7 @@ from .rollout import Rollout, compact
 
 @dataclass
 class BankConfig:
-    enabled: bool = False
+    enabled: bool = False  # persistent replay bank (--bank)
     capacity: int = 2000
     # Mining and verification, per worker and per iteration.
     mine: int = 64  # decisions scored by lookahead regret
@@ -67,7 +71,7 @@ class BankConfig:
     rollouts: int = 64  # at most, per option, to the end of the game
     check_every: int = 16
     z: float = 2.0
-    threshold: float = 0.15  # held-out gain over the policy's expected Q
+    threshold: float = 0.15  # held-out gain over expected Q (replay) or the favourite (preferences)
     min_regret: float = 1e-3  # lookahead regret below this is not a candidate
     # Use.
     restart: float = 0.1  # share of the workers' new games that start from a bank position, with a full bank
@@ -79,6 +83,25 @@ class BankConfig:
     max_age: int = 200  # iterations
     solved_mass: float = 0.8
     solved_streak: int = 10  # 3 retired positions as soon as they were memorized
+    # One-shot preferences instead of replay. Experimental defaults, see README.
+    preferences: bool = False
+    preference_pairs: int = 8
+    preference_lr: float = 1e-4
+    preference_kl: float = 0.001
+    preference_probe: int = 512
+
+    def __post_init__(self) -> None:
+        if self.preferences:
+            if self.enabled:
+                raise ValueError("choose either bank replay or supervised preferences")
+            if self.rollouts < 4 or min(self.options, self.mine, self.verify) < 1:
+                raise ValueError("preferences require at least 4 rollouts and positive option, mining and verification counts")
+            if self.preference_pairs < 1 or self.preference_probe < 1:
+                raise ValueError("preference pair and KL sample counts must be positive")
+            if not (0 < self.preference_lr < math.inf and 0 <= self.preference_kl < math.inf):
+                raise ValueError("preferences require a positive finite learning rate and a nonnegative finite KL budget")
+            if not (0 <= self.threshold < math.inf and 0 <= self.z < math.inf):
+                raise ValueError("preferences require a nonnegative finite gain threshold and SE multiplier")
 
 
 # ------------------------------------------------------------------------------------------ puzzles
@@ -260,6 +283,48 @@ def encode_position(position: Position) -> Encoded:
 
 
 @dataclass
+class Preference:
+    seed: int  # source game, to avoid taking several positions from it in a single step
+    encoded: Encoded
+    favourite: int
+    preferred: int
+    gain: float  # on independent paired rollouts, for logging only
+
+
+def verify_preferences(
+    net: PolicyValueNet, candidates: Sequence[Scored], config: BankConfig, *, seed: int
+) -> list[Preference]:
+    """Choose one challenger per position, then compare only that pair on fresh deals.
+
+    The first option is the policy favourite. It wins ties in the selection round. The second
+    round cannot change the challenger, even if another option would win on pooled outcomes.
+    """
+    if not candidates:
+        return []
+    split = config.rollouts // 2
+    positions = [item.position for item in candidates]
+    options = [branch_options(item, config.options) for item in candidates]
+    seeds = [seed * 1000 + i for i in range(len(candidates))]
+    trials = many_option_outcomes(net, positions, options, split, seeds)
+    pairs, selected, pair_seeds = [], [], []
+    for pos, choices, outcomes, trial_seed in zip(positions, options, trials, seeds):
+        winner = int(outcomes.mean(axis=1).argmax())
+        if winner != 0:
+            pairs.append([choices[0], choices[winner]])
+            selected.append(pos)
+            pair_seeds.append(trial_seed)
+    if not pairs:
+        return []
+    confirmations = many_option_outcomes(net, selected, pairs, config.rollouts - split, pair_seeds, first=split)
+    accepted = []
+    for pos, (favourite, preferred), outcomes in zip(selected, pairs, confirmations):
+        gain, se = _mean_se(outcomes[1] - outcomes[0])
+        if gain - config.z * se > config.threshold:
+            accepted.append(Preference(pos.seed, encode_position(pos), favourite, preferred, gain))
+    return accepted
+
+
+@dataclass
 class BankReport:
     """What a worker's bank work gave in one iteration (sent to the main process)."""
 
@@ -267,6 +332,8 @@ class BankReport:
     seconds: float = 0.0
     games_started: int = 0  # new games in the collection
     restarts: int = 0  # of which started from a bank position
+    candidates: int = 0
+    preferences: list[Preference] = field(default_factory=list)
 
 
 def restart_game(position: Position, rng: random.Random):

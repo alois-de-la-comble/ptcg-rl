@@ -43,7 +43,7 @@ from multiprocessing.connection import wait
 
 import torch
 
-from .bank import BankConfig, BankReport, mine, restart_game, verify
+from .bank import BankConfig, BankReport, mine, restart_game, verify, verify_preferences
 from .branch import Position, episode_history
 from .encode import collate, merge
 from .env import Episode, GameBatch, Learner, Request, _Slot
@@ -256,6 +256,9 @@ class _Worker:
         seed = ((self.config.seed * 1_000_003 + task.iteration) * 1024 + self.index) % 2**62
         candidates = mine(net, list(self.recent_games), self.config.bank, seed=seed, skip=set(self.verified_keys))
         self.verified_keys.extend((item.position.seed, item.position.history) for item in candidates)
+        if self.config.bank.preferences:
+            pairs = verify_preferences(net, candidates, self.config.bank, seed=seed)
+            return BankReport(seconds=time.perf_counter() - began, candidates=len(candidates), preferences=pairs)
         verified = verify(net, candidates, self.config.bank, seed=seed) if candidates else []
         return BankReport(verified, time.perf_counter() - began, started, restarts)
 
