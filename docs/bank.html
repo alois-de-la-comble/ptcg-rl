@@ -356,7 +356,7 @@
   </div>
   <p>The result that counts is outside the bank. Every evaluation plays greedy and earlier models, and also scores the 15 <dfn>puzzles</dfn> of <code>data/puzzles/absolutions.json</code>: positions <code>alois-destiny-mirror-v1</code> gets wrong, each option's Q measured with 128 rollouts, never mined and never in the bank. A puzzle is solved when the policy's favourite is within 0.15 of the best Q. To compare checkpoints:</p>
   <pre><code>uv run python scripts/puzzles.py --checkpoint runs/bank-1/latest.pt --checkpoint runs/control-1/latest.pt --details</code></pre>
-  <p>A bank run is only worth its cost if it beats the same run without the bank, started from the same checkpoint: the README's section <a href="https://github.com/alois-de-la-comble/ptcg-rl#train-with-a-bank-of-hard-positions">Train with a bank of hard positions</a> gives both commands. No such comparison has been run to the end yet.</p>
+  <p>Compare the bank run with a control started from the same checkpoint. The <a href="bank/README.md">bank experiments README</a> gives the launch commands and the settings for each version.</p>
 </section>
 
 <section id="settings">

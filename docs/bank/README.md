@@ -16,7 +16,7 @@ cp -- "$checkpoint" runs/bank-3/latest.pt &&
 uv run python scripts/train.py --run runs/bank-3 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan_depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 --bank-preferences 2>&1 | tee -a runs/bank-3.log
 ```
 
-## Control
+### Control for bank-3
 
 Reuse control-1 if it ran to the same iteration from the same checkpoint with matching settings. Otherwise run this block in the same shell after bank-3. It uses the original checkpoint path from the prompt above.
 
@@ -28,7 +28,7 @@ uv run python scripts/train.py --run runs/control-3 --resume --iterations 6450 -
 
 Compare full games against both opponents, the held-out puzzles and elapsed time. The older replay runs used `--bank`. Bank-2 added a KL early stop and reduced the weight of the extra PPO rows compared with bank-1.
 
-## How to read the run
+### How to read the bank-3 run
 
 Workers mine the same policy/value disagreements as before. With `--bank-rollouts 64`, 32 rollouts per option pick a challenger and 32 fresh paired rollouts compare it to the policy favourite. The challenger must beat the favourite by more than `--bank-threshold` (0.15) plus two paired standard errors. The test is applied once. With an odd budget the extra rollout goes to confirmation.
 
@@ -42,3 +42,65 @@ After ordinary PPO, discard pairs whose favourite has changed. Take at most one 
 | `--preference-kl` | 0.001 | Undo the supervised step if mean KL from the post-PPO policy exceeds this budget or is nonfinite. |
 
 These are uncalibrated starting values. The probe checks a sample and cannot rule out cumulative drift. In `metrics.jsonl`, compare `preference_candidates`, `preference_confirmed`, `preference_stale` and `preference_pairs` (attempted). `preference_applied` and `preference_rejected` count steps. On attempts, `preference_loss` is the mean per pair before the step, `preference_gain` is the mean confirmation gain and `preference_kl` measures the proposed step even if rolled back.
+
+## Bank-1 and bank-2 · Replay experiments
+
+With `--bank`, workers look for decisions where the policy disagrees with the value head. They play out the candidate moves many times, reshuffling hidden cards. Confirmed mistakes go into a bank. Training restarts some games from these positions and adds one PPO row per measured option. The [illustrated guide](../bank.html) walks through an iteration.
+
+Both experiments used the same flag. **The code version determines which replay algorithm runs.** The current branch implements bank-2 replay. Naming a folder `bank-1` on this branch will also run bank-2.
+
+### Check the starting checkpoint
+
+Run these Bash commands from the repository root. Start each run from a separate copy of the same healthy `latest.pt`. It contains the network weights, Adam state, snapshots and iteration. Inspect the saved settings and repeat any non-default training options on the command line, especially `--learning-rate`. The examples assume 5,450 completed iterations and a target of 6,450.
+
+```bash
+set -o pipefail
+read -r -p "Path to the original healthy latest.pt? " checkpoint &&
+test -s "$checkpoint" &&
+uv run python -c "import sys, torch; c = torch.load(sys.argv[1], map_location='cpu', weights_only=False); print(c['iteration']); print(c['train_config'])" "$checkpoint"
+```
+
+The launch blocks below use `$checkpoint` from this prompt. Run one experiment at a time to compare timings.
+
+### Bank-1 · Original replay and control-1
+
+For historical reproduction, use the code before the replay fix (for example, commit `e3dec82`). In the original configuration, each of 32 bank rows in a minibatch of 4,096 ordinary decisions had the weight of 64 ordinary rows. Only the ordinary decisions could trigger the KL early stop. Performance collapsed during the run.
+
+```bash
+mkdir -p runs &&
+mkdir runs/bank-1 &&
+cp -- "$checkpoint" runs/bank-1/latest.pt &&
+uv run python scripts/train.py --run runs/bank-1 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan_depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 --bank 2>&1 | tee -a runs/bank-1.log
+```
+
+Run the control from the same starting weights with replay disabled.
+
+```bash
+mkdir runs/control-1 &&
+cp -- "$checkpoint" runs/control-1/latest.pt &&
+uv run python scripts/train.py --run runs/control-1 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan_depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 2>&1 | tee -a runs/control-1.log
+```
+
+### Bank-2 · Reduced row weight and KL early stop
+
+Use the updated branch with the replay fix (`b7a818b` or later). By default, `--bank-weight 1` gives each bank row the same coefficient as one ordinary row. When the mean KL on bank positions exceeds `target_kl`, PPO skips the remaining epochs and records `stopped_by_branch` as 1.
+
+Start in a fresh directory. Resuming a failed replay run would reload both its degraded network and its `bank.jsonl`. Reuse a completed control-1 if the checkpoint and settings match.
+
+```bash
+git pull --ff-only && uv sync &&
+mkdir -p runs &&
+mkdir runs/bank-2 &&
+cp -- "$checkpoint" runs/bank-2/latest.pt &&
+uv run python scripts/train.py --run runs/bank-2 --resume --iterations 6450 --learning-rate 1e-4 --workers 8 --device cuda --eval-opponent greedy:plan_depth=0 --eval-opponent policy:model=alois-destiny-mirror-v1 --bank 2>&1 | tee -a runs/bank-2.log
+```
+
+### Reading the replay logs
+
+Each iteration reports the bank size, positions added (`+`), retired as solved (`s`) or too old (`a`), and candidates verified and accepted. For rejected candidates, `pi` and `v` count how often the policy or the value head picked the best measured move. Bank-2 also reports the bank rows, their clip fraction and KL, and prints `stopped` when the bank triggered the early stop.
+
+Every evaluation scores the 15 held-out [puzzles](../../data/puzzles). Their seeds are excluded from mining. To compare checkpoints, run the following command and substitute `bank-2` for `bank-1` to check the second experiment.
+
+```bash
+uv run python scripts/puzzles.py --checkpoint runs/bank-1/latest.pt --checkpoint runs/control-1/latest.pt --details
+```
