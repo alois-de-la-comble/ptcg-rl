@@ -1,5 +1,7 @@
 # One experiment file for recording, cloning and PPO
 
+**English** / [Français](README.fr.md)
+
 Use **the same [absolutions-flygon.json](absolutions-flygon.json) file** with all three scripts. From the repository root, run the entire experiment with one command.
 
 ```bash

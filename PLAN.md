@@ -207,18 +207,19 @@ The heuristic serves as an evaluation benchmark, a fixed opponent and a teacher 
     - A trained network can play anywhere an agent is named via `policy:checkpoint=…`.
   - The [PPO tutorial](docs/ppo.html) compares PPO, Deep Monte Carlo and AlphaZero.
   - We chose Ubuntu (RTX 3070, Core i7) over Windows (RTX 3060, Ryzen 7) for training because PyTorch from PyPI on Linux already includes CUDA and the 3070 is faster. Collect on CPU and update on GPU.
-  - Step 2 complete. The PPO trainer spans `ptcg_rl/rl/rollout.py`, `ppo.py`, `workers.py`, `train.py` and `scripts/train.py`.
+  - Step 2 complete. The PPO trainer spans `ptcg_rl/rl/rollout.py`, `ppo.py`, `workers.py`, `train.py` and `scripts/train_ppo.py`.
     - It computes GAE per player trajectory, a clipped PPO loss over legal options, a value loss and an entropy bonus. It stops early if KL exceeds 0.05.
     - Collection uses worker processes with “spawn” on every platform. Each worker keeps games in progress across iterations. Each step stores its log probability under the policy that played it. The trainer reports the mean lag across steps.
     - Opponents are drawn per game from the current policy, a past snapshot or an agent. Greedy is expensive. Using it in 15% of games makes collection 3.6 times slower. The default is 5%.
     - Regular evaluations use fixed seeds and the most probable move. Play a checkpoint with `policy:checkpoint=…` and resume with `--resume`.
     - On the M5, collection reached about 22,000 decisions/s in pure self-play with 8 processes. Updates reached about 8,000 samples/s on MPS. An RTX 3070 should be several times faster. Section 8 of docs/rl-memo.md estimates training time.
     - The first M5 run (40 iterations, 690,000 decisions, 8 minutes) showed the mechanics worked (explained variance 0.07 → 0.80, KL about 0.007). The agent found a shortcut, winning the race to deck-out (90 to 99% of games). It won 0 of 120 games against `greedy:plan_depth=0`. Nearly random players never finish on Prizes. We need to imitate greedy before a long training run.
-  - Step 3 complete. Warm start by imitating greedy (`ptcg_rl/rl/clone.py`, `scripts/clone.py`, `scripts/train.py --init`).
+  - Step 3 complete. Warm start by imitating greedy (`ptcg_rl/rl/clone.py`, `scripts/clone.py`, `scripts/train_ppo.py --init`).
     - In `record`, greedy plays itself. We save each decision with greedy’s answer and the player’s result, in resumable batches of 100 games.
     - In `fit`, we train with cross-entropy on greedy’s answer plus the value loss. We hold out 1 game in 20 to measure agreement.
     - PPO starts from the cloned network and adds anchor × KL(clone ‖ current) to the loss. The weight drops from 0.5 to 0 over 200 iterations.
     - An M5 trial with `greedy:plan_depth=0` as teacher recorded 4,000 games (425,000 decisions) in 12.5 minutes. Agreement on held-out games reached 69.2%. The clone won 39.0% against that teacher over 400 deals and 43.0% after 30 PPO iterations. No games ended by deck-out, down from 90 to 99% without imitation.
     - We fixed NaNs in a final minibatch of one step, `--resume` with GPU snapshots and MPS memory exhaustion after 21 iterations.
-    - Next on Ubuntu, record 10,000 games of full `greedy` (about 2 hours), clone it and start a long PPO run from the clone.
+    - Before the next large cloning run, compare `greedy:plan_depth=1` and `greedy:plan_depth=2` as teachers with depth 0 as the control. Measure collection cost and clone strength on paired seeds. See the [protocol](docs/rl-memo.md#planning-depth-for-the-teacher). The first end-to-end Flygon test confirms that actions reach the clone. The choice of depth remains open.
+    - On Ubuntu, record 10,000 games at the chosen depth, clone the teacher, then start a long PPO run from the clone.
   - Once results are good, follow-ups include a trick detector, an agent that reviews my moves in the browser, animated opponent moves (card played, arrow and damage moved for Cursed Eyes), duplicate evaluation and a value head that sees hidden cards. See docs/rl-memo.md, section 7.

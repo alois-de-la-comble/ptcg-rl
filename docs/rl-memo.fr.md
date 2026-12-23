@@ -172,7 +172,7 @@ Notées le 05/12/2026 et à reprendre une fois qu’un agent joue bien. Aucune n
 
 ## 8. L’entraîneur PPO et la durée estimée de l’entraînement
 
-**Fonctionnement.** `scripts/train.py` exécute la boucle décrite à la section 8 du [tutoriel PPO](ppo.fr.html).
+**Fonctionnement.** `scripts/train_ppo.py` exécute la boucle décrite à la section 8 du [tutoriel PPO](ppo.fr.html).
 
 - `rollout.py` calcule le GAE pour la trajectoire de chaque joueur et stocke les étapes complétées en int16 et float16.
 - `ppo.py` effectue la mise à jour avec la perte PPO écrêtée sur les options légales, la perte de valeur, le bonus d’entropie et un arrêt anticipé lorsque la divergence KL par rapport à la politique de collecte dépasse 0,05.
@@ -219,9 +219,36 @@ Deux accélérations restent à implémenter. Collecter le lot suivant pendant l
 
 - `record` fait jouer l’enseignant contre lui-même et conserve chaque décision, sa réponse et le résultat du joueur, actualisé par γ pour chaque décision ultérieure comme dans les cibles de PPO. Les fichiers de 100 parties sont écrits dans `runs/<data>/shard_XXXXX.npz`. Un enregistrement interrompu reprend en conservant ceux déjà écrits. Les graines de l’enseignant commencent à 2 × 10¹⁵, loin des graines d’entraînement et d’évaluation.
 - `fit` optimise l’entropie croisée sur les réponses de l’enseignant et la perte de valeur, avec Adam et un taux d’apprentissage selon une courbe cosinus. Une partie sur 20 est mise de côté pour mesurer l’accord sur des parties inédites pour le réseau. Des parties d’évaluation contre `greedy:plan_depth=0` terminent l’entraînement.
-- `scripts/train.py --init runs/clone/latest.pt` initialise PPO avec le clone (les dimensions de son réseau remplacent `--width` et `--layers`) et ajoute `anchor_weight × KL(clone ‖ current)` à la perte. Le poids part de 0,5 (`--anchor`) et décroît linéairement jusqu’à 0 sur 200 itérations (`--anchor-iterations`). Après cela, la propagation avant de l’ancre est omise. `--resume` retrouve l’ancre dans le point de contrôle.
+- `scripts/train_ppo.py --init runs/clone/latest.pt` initialise PPO avec le clone (les dimensions de son réseau remplacent `--width` et `--layers`) et ajoute `anchor_weight × KL(clone ‖ current)` à la perte. Le poids part de 0,5 (`--anchor`) et décroît linéairement jusqu’à 0 sur 200 itérations (`--anchor-iterations`). Après cela, la propagation avant de l’ancre est omise. `--resume` retrouve l’ancre dans le point de contrôle.
 
-**Coûts.**
+### Profondeur de planification de l’enseignant
+
+**Expérience à mener avant de passer à l’échelle.** Comparer les enseignants `greedy:plan_depth=1` (par défaut) et `greedy:plan_depth=2`. Inclure la profondeur 0 comme témoin de vitesse. À profondeur 2, l’enseignant peut prévoir de poser un Pokémon de base puis de jouer Rare Candy après une recherche. Mesurer si ces actions supplémentaires améliorent suffisamment le clone pour justifier le coût d’enregistrement.
+
+Le planificateur s’exécute pendant `record`. La cible de la politique est l’indice de l’action choisie. Le clone apprend par entropie croisée et joue directement avec son réseau en inférence. L’adversaire d’évaluation de `fit` se choisit indépendamment de l’enseignant. Un adversaire à profondeur 0 ne fixe donc pas la profondeur de l’enseignant.
+
+Pour un essai reproductible, enregistrer les mêmes graines dans des dossiers distincts. Les 100 parties ci-dessous servent à vérifier le déroulement du processus. Choisir la taille de l’échantillon comparatif selon la précision visée.
+
+```bash
+for depth in 0 1 2
+do
+  uv run python scripts/clone.py record --matchup flygon_ex:flygon_ex \
+    --teacher "greedy:plan_depth=$depth" --games 100 --shard-games 10 \
+    --data "runs/flygon-d$depth-games"
+  uv run python scripts/clone.py fit --data "runs/flygon-d$depth-games" \
+    --run "runs/flygon-d$depth-clone" --eval-opponent greedy:plan_depth=1
+done
+```
+
+- Fixer les decks opposés, l’initialisation du modèle, le budget d’optimisation et les graines d’évaluation. Répéter en miroir Absolutions et sur des matchups entre decks différents. Noter les décisions par seconde, les étapes d’entraînement et le coût de calcul total. À nombre de parties égal, le nombre de décisions peut varier.
+- Comparer les enseignants sur les mêmes observations réservées pour distinguer l’effet sur le choix d’action de l’effet sur la trajectoire. Examiner les défausses, les recherches, les séquences d’évolution et les attaques rendues possibles par un seul attachement. Comparer l’accord des clones sur un ensemble de référence commun et avec leur propre enseignant.
+- Évaluer les clones face aux mêmes adversaires sur des graines appariées, avec les places inversées. Rapporter les écarts de taux de victoire et leur incertitude. Enregistrer la spécification de l’enseignant sélectionné avec l’entraînement. Utiliser de nouveaux dossiers après toute modification de l’heuristique, même à spécification égale.
+
+**Vérification du processus.** Deux parties en miroir Flygon, à partir de la graine 2 × 10¹⁵, ont produit 303 décisions à profondeur 2. Le rejeu de ces positions a retrouvé les 303 actions enregistrées. La profondeur 1 a donné 23 choix différents. Une époque sur CPU avec un réseau de largeur 32 et une couche a vérifié le parcours d’entraînement. La comparaison du niveau de jeu reste à faire.
+
+### Mesures antérieures de clonage
+
+**Coûts historiques.** Ces chiffres précèdent la recherche exhaustive avec Φ de fin de tour planifié. Remesurer le débit avant de prévoir un enregistrement.
 
 - Enseignant sur le M5 → environ 5 s par partie pour les deux camps avec `greedy` complet, et 0,9 s avec `greedy:plan_depth=0`. Une partie fournit environ 110 décisions.
 - Mémoire → environ 2 Ko par décision une fois les dimensions complétées. 10 000 parties (1,1 M de décisions) demandent donc environ 2,5 Go pendant le clonage.

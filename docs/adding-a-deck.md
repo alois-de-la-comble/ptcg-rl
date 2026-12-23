@@ -1,5 +1,7 @@
 # Adding a deck
 
+**English** / [Français](adding-a-deck.fr.md)
+
 This first pass covers the route from an exported list to a playable deck and the handoff to strategy design. The [Flygon EX journal](decks/flygon_ex.md) records the first run, including failed lookups, test results and open work. Use the deck's own tournament format and sources.
 
 ## 1. Identify the list and the missing cards

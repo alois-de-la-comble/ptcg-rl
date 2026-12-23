@@ -10,6 +10,8 @@ L’entraînement se déroule en trois étapes, toutes lancées depuis ce dépô
 2. **Cloner** greedy en entraînant le réseau à choisir la même option que lui à chaque décision (quelques minutes).
 3. **Entraîner avec PPO** en laissant le réseau progresser par le jeu à partir du clone (de quelques heures à quelques jours).
 
+Pour plusieurs matchups, utilisez [un seul fichier d’expérience](../configs/README.fr.md) avec `scripts/train_end_to_end.py` ou passez-le tel quel à chaque étape avec `--config`. L’[exemple Absolutions et Flygon](../configs/absolutions-flygon.json) utilise `cosine` pour le clonage et `plateau` pour PPO. Ce dernier réduit le taux d’apprentissage quand le taux de victoire moyen en évaluation cesse de progresser.
+
 La section 9 du [tutoriel PPO](ppo.fr.html) explique le rôle des deux premières étapes et le fonctionnement de PPO. En bref, un réseau qui démarre en jouant au hasard n’apprend jamais à prendre des Récompenses. Les sections 8 et 9 du [mémo RL](rl-memo.fr.md) donnent les résultats mesurés.
 
 | Étape | Matériel utilisé | Durée indicative sur i7 + RTX 3070 |
@@ -118,13 +120,13 @@ Le programme affiche une ligne par époque, puis joue 400 parties d’évaluatio
 Trois itérations permettent de mesurer les durées réelles avant de lancer un entraînement de plusieurs heures.
 
 ```bash
-uv run python scripts/train.py --run runs/smoke --init runs/clone/latest.pt --workers 8 --iterations 3 --eval-every 3 --eval-games 64
+uv run python scripts/train_ppo.py --run runs/smoke --init runs/clone/latest.pt --workers 8 --iterations 3 --eval-every 3 --eval-games 64
 ```
 
 Chaque itération affiche une ligne de ce type.
 
 ```
-it     2   66012 dec   690 games  collect   5.1s  update   4.2s  ent 0.752  kl 0.0140  clip 0.14  ev 0.66  lag 0.8  turns 19  deckout 0%  ...
+it     2   66012 dec   690 games  collect   5.1s  update   4.2s  ent 0.752  kl 0.0140  clip 0.14  ev 0.66  lag 0.8  turns 19  ...
 ```
 
 - La somme de `collect` et `update` donne la durée d’une itération. Multipliez-la par 1 000 pour estimer la durée de 1 000 itérations.
@@ -138,7 +140,7 @@ Une fois l’essai terminé, supprimez-le avec `rm -r runs/smoke`.
 Dans tmux, lancez la commande suivante.
 
 ```bash
-uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt --workers 8 --iterations 1000 2>&1 | tee -a runs/warm.log
+uv run python scripts/train_ppo.py --run runs/warm --init runs/clone/latest.pt --workers 8 --iterations 1000 2>&1 | tee -a runs/warm.log
 ```
 
 - **Déroulement.** À chaque itération, les agents jouent environ 65 000 décisions (environ 600 parties), puis le réseau est mis à jour une fois. Il joue 75 % des parties contre lui-même, 20 % contre ses versions passées et 5 % contre `greedy:plan_depth=0`. Le programme enregistre un checkpoint toutes les 20 itérations et joue 400 parties d’évaluation contre `greedy:plan_depth=0` toutes les 50 itérations.
@@ -171,7 +173,7 @@ Les graphiques sont répartis en groupes.
 |---|---|
 | `eval` | Taux de victoire contre chaque adversaire d’évaluation toutes les 50 itérations. C’est la courbe à suivre en priorité. |
 | `ppo` | Mise à jour du réseau, avec `approx_kl`, `clip_fraction`, `explained_variance`, `entropy`, les pertes, `anchor_kl` et `anchor_weight` pendant l’ancrage, `skipped_steps` (voir « Dépannage ») et `learning_rate` (valeur constante de `--learning-rate`, y compris après une reprise) |
-| `games` | Parties d’entraînement, taux de victoire par adversaire, durée en tours, proportions de decks vides et de parties nulles, retard de la politique |
+| `games` | Parties d’entraînement, taux de victoire par adversaire, durée en tours, proportions de parties nulles et de parties ayant atteint la limite de tours, retard de la politique |
 | `speed` | Durées de collecte et de mise à jour en secondes, décisions par seconde |
 | `clone` | Perte et accord à chaque époque sur les parties d’entraînement et de validation, ainsi que `learning_rate` en début d’époque (décroissance en cosinus jusqu’à 0) |
 
@@ -185,7 +187,6 @@ Dans « Filter tags », saisissez un motif comme `eval|kl|explained` pour regrou
 | `clip` | 0,1 à 0,3 | Proche de 1 |
 | `ev` (variance expliquée par la valeur) | 0,5 à 0,8, en hausse | Redescend vers 0 |
 | `ent` (entropie) | Baisse lente | Chute vers 0 dès le début |
-| `deckout` | 0 à 2 % | Remonte, signe que l’agent cherche de nouveau à gagner en épuisant le deck adverse |
 | `lag` | Moins de 1 | Au-dessus de 2, réduisez `--games-in-flight` |
 
 **Évaluations.** Pour retrouver le taux de victoire, qui reste la mesure décisive, utilisez cette commande.

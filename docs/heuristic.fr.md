@@ -171,14 +171,19 @@ Risque de manquer de Pokémon → −20 lorsqu’il ne reste qu’un Pokémon en
 
 **Énergie restante.** 8 points par carte Énergie encore disponible (attachée, en main ou non localisée). L’attachement la conserve. La défausser pour battre en retraite ou pour Thunder Blast la consomme. Cette mesure a corrigé la boucle de retraites et apporté le plus gros gain contre random.
 
+**Emerge Charge (Flygon EX uniquement).** La valeur des cartes défaussées compte au plus une Boost Energy, trois React Energy et deux Rainbow Energy ou Lightning Energy au total. Holon's Castform et Holon's Magnemite ne peuvent pas être récupérés. Le responsable du projet a choisi des valeurs provisoires de 4 points de plateau par carte admissible pour compenser `energy_left`, auxquels s’ajoutent 4 points (`emerge_charge_bonus`) si le joueur a déjà attaché une Énergie ou dispose encore d’une Énergie connue avec une cible légale. En l’absence de cette possibilité, seule la compensation s’applique. Si elle est présente, six cartes admissibles donnent 48 points de plateau bruts, dont 24 points de compensation. Récupérer une carte retire sa contribution au fur et à mesure que la défausse change.
+
+Les plafonds estiment les ressources disponibles sur plusieurs évolutions à venir. Emerge Charge attache au plus deux cartes par évolution. La prime est un potentiel calculé sur l’ensemble de la réserve actuelle. Perdre la dernière option d’attachement légale peut donc changer cette prime pour plusieurs cartes à la fois. Le plan compare les attaques possibles aux autres attachements selon Φ. Une prime positive ne garantit pas une défausse particulière et ne force pas l’attaque.
+
 ## 3. Plan du tour
 
 L’heuristique fixe un objectif pour le tour et joue les cartes qui permettent de l’atteindre.
 
 ### 3.1 Nouvel Actif après un K.O.
 
-1. Si un Pokémon a une retraite gratuite (Jolteon ex, Espeon ex), le choisir comme nouvel Actif. Il peut céder la place gratuitement à l’attaquant prévu.
-2. Sinon, choisir le meilleur Pokémon pour l’objectif du tour.
+Lorsqu’une attaque adverse ou un effet de fin de tour impose de choisir un nouvel Actif, avancer le modèle jusqu’à notre tour pour chaque Actif possible. Réinitialiser les indicateurs du tour, dont celui de l’attachement, puis piocher une carte inconnue, sauf si celle du dessus du deck est déjà connue. Le réglage par défaut `plan_depth=1` peut alors anticiper un attachement suivi d’une attaque. Un K.O. provoqué par un pouvoir en cours de tour conserve le joueur actif et le tour en cours. L’indicateur public `turn_ending` dans la décision de choix d’un nouvel Actif distingue ces cas.
+
+Le plan gagnant est prioritaire sur le bonus de retraite gratuite. En son absence, la préférence existante pour une retraite gratuite s’applique. Ces règles couvrent aussi bien un Flygon ex qui peut gagner avec Boost Energy et Dragon Claw qu’une Nidoqueen δ qui peut gagner avec Boost Energy et Vengeance.
 
 ### 3.2 Plans candidats
 
@@ -209,7 +214,15 @@ La suite consiste à chercher plus loin, jusqu’à la fin de notre prochain tou
 
 ### 3.5 Scores des options pour le clonage comportemental
 
-À chaque décision, une option légale reçoit la valeur du meilleur plan qui commence par elle. Les décisions hors plan (carte à défausser, mise en place, pioches après un mulligan) utilisent Φ après l’option. Le clonage utilise le softmax de ces scores pour préserver l’entropie dont PPO a besoin pour explorer.
+Les actions principales prennent la valeur du meilleur plan qui commence par chaque option. La mise en place, les choix de quantité et certains choix consécutifs suivent leurs propres règles. L’échelle des scores dépend du type de décision.
+
+**Faire évoluer avant la fin du tour.** Tous les profils greedy utilisent `evolve_before_ending=1` par défaut. Si attaquer ou passer arrive en tête, privilégier l’évolution admissible la mieux classée. Une attaque immédiatement gagnante reste prioritaire. Pour l’évolution de l’Actif, comparer les dégâts maximaux immédiatement infligeables à l’Actif adverse, plafonnés à ses PV restants. Si ces dégâts baissent, l’évolution suit la planification habituelle. Les évolutions ordinaires sont admissibles. Un raccourci consommable l’est si son meilleur résultat projeté atteint le Niveau 2. Un raccourci vers le Niveau 1 reste disponible dans la planification ordinaire. La priorité utilise la valeur représentable qui suit immédiatement le score de fin retenu. Elle change donc l’argmax sans introduire de poids calibré, avec un effet négligeable sur le softmax. `evolve_before_ending=0` désactive cette priorité.
+
+**Défausse avant une recherche.** Pour choisir de jouer Holon Mentor ou Holon Researcher, décider quelle carte défausser et choisir les cartes à prendre, maximiser le Φ de fin de tour planifié après la recherche. Pour chaque défausse, énumérer les combinaisons légales en autorisant les exemplaires multiples et l’arrêt anticipé. Mentor prend jusqu’à trois Pokémon de base à 100 PV maximum chacun. Researcher prend au plus une carte admissible. Le poids habituel de 0,1 pour la main s’applique avec les composantes de plateau et de Récompenses.
+
+Le planificateur suit un seul chemin glouton sur au plus `plan_depth` actions supplémentaires et conserve la meilleure fin rencontrée. À profondeur 2, il peut poser Nidoran ♀ δ sur le Banc et jouer Rare Candy pour obtenir Nidoqueen δ avant d’attaquer. Lorsqu’une recherche survient dans une action future simulée, ses résultats sont classés par Φ immédiat pour éviter de relancer le planificateur récursivement. L’agent recalcule le plan complet à la prochaine décision réelle. Voir [l’expérience de clonage](rl-memo.fr.md#profondeur-de-planification-de-lenseignant).
+
+Avant la première recherche, l’estimation considère les exemplaires non localisés comme disponibles, dans la limite de la taille du deck. Une fois les Récompenses connues, elles sont exclues. Chaque choix réel tient compte des cartes déjà prises, qui se trouvent temporairement hors de la main et du deck. Les égalités suivent l’ordre des options. L’ancien réglage `mentor_discard=before_search` reste disponible. Les mesures précédentes avec `after_search` utilisaient des estimations séquentielles de Φ global et précèdent cette modification.
 
 ## 4. Modèle de l’adversaire
 

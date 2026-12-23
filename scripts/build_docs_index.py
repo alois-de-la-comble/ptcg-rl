@@ -72,10 +72,17 @@ DOCS = [
     },
     {
         "file": "adding-a-deck.md",
-        "title": "Adding a deck",
-        "summary": "Import a tournament list, document rulings, test new effects and prepare the deck for human play and heuristic evaluation.",
         "kind": "do",
         "icon": "🃏",
+        "en": ("Adding a deck", "Import a tournament list, document rulings, test new effects and prepare the deck for human play and heuristic evaluation."),
+        "fr": ("Ajouter un deck", "Importez une liste de tournoi, documentez les règles, testez les effets et préparez le deck pour le jeu et l’évaluation de l’heuristique."),
+    },
+    {
+        "file": "decks/flygon_ex.md",
+        "kind": "notes",
+        "icon": "📒",
+        "en": ("Flygon EX implementation notes", "Follow the import, rules and strategy decisions for Steffen From’s 2007 deck."),
+        "fr": ("Journal d’intégration de Flygon EX", "Suivez l’import, les décisions d’arbitrage et les choix de stratégie pour le deck de Steffen From en 2007."),
     },
     {
         "file": "training-on-ubuntu.md",
@@ -178,6 +185,7 @@ TASKS = [
         "steps": [
             step("walkthrough.html#engine", "Drive the engine from Python", "Piloter le moteur en Python"),
             step("engine.html", "The engine explained", "Comprendre le moteur pas à pas"),
+            step("adding-a-deck.md", "Add a tournament deck", "Ajouter un deck de tournoi"),
             step("rulings.md", "Rulings the engine applies", "Consulter les décisions d’arbitrage"),
         ],
     },

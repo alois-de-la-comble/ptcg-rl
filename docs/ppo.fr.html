@@ -618,8 +618,8 @@ optimizer.step()                                              # the training ste
       <text x="282" y="222" text-anchor="middle" class="s" style="fill: var(--accent)">Écarter le lot et jouer de nouvelles parties avec le réseau mis à jour</text>
     </svg>
   </figure>
-  <p>Le dépôt fournit déjà les composants suivants (voir <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.fr.md">rl-memo.fr.md</a>, section 6). <code>encode</code> transforme une observation en tableaux. <code>PolicyValueNet</code> donne les scores et la valeur. <code>GameBatch</code> joue de nombreuses parties et renvoie des objets <code>Episode</code> terminés contenant les objets <code>Step</code> de chaque joueur. <code>act_on_requests</code> tire les options et enregistre log p et la valeur pour chaque pas. Les étapes 2 à 4 se trouvent dans <code>rollout.py</code> (GAE), <code>ppo.py</code> (mise à jour), <code>workers.py</code> (collecte dans des processus dédiés) et <code>train.py</code> (la boucle). Le script <code>scripts/train.py</code> lance le tout.</p>
-<pre><code>uv run python scripts/train.py --run runs/first --workers 8
+  <p>Le dépôt fournit déjà les composants suivants (voir <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.fr.md">rl-memo.fr.md</a>, section 6). <code>encode</code> transforme une observation en tableaux. <code>PolicyValueNet</code> donne les scores et la valeur. <code>GameBatch</code> joue de nombreuses parties et renvoie des objets <code>Episode</code> terminés contenant les objets <code>Step</code> de chaque joueur. <code>act_on_requests</code> tire les options et enregistre log p et la valeur pour chaque pas. Les étapes 2 à 4 se trouvent dans <code>rollout.py</code> (GAE), <code>ppo.py</code> (mise à jour), <code>workers.py</code> (collecte dans des processus dédiés) et <code>train.py</code> (la boucle). Le script <code>scripts/train_ppo.py</code> lance le tout.</p>
+<pre><code>uv run python scripts/train_ppo.py --run runs/first --workers 8
 uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</code></pre>
   <p>Chaque processus garde ses parties en cours d’une mise à jour à l’autre, ce qui évite de les interrompre. Une partie peut donc chevaucher deux mises à jour et certains pas peuvent avoir été joués par une politique légèrement antérieure à celle qui a joué les autres. Chaque pas conserve le log p de la politique qui l’a effectivement joué, ce qui donne le bon ratio pour la section 6. Le bornage absorbe l’écart. Le journal d’entraînement affiche l’âge moyen des pas en nombre de mises à jour (« lag »).</p>
 
@@ -754,7 +754,7 @@ uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</co
   <p><b>Résultats sur le Mac</b> avec la version rapide de greedy (sans planification du tour) comme professeur. L’enregistrement de 4 000 parties a pris 12 minutes et produit environ 425 000 décisions. Après 7 minutes de clonage, le réseau choisit la même option que greedy dans 69 % des décisions de parties réservées à la validation. Il remporte 39 % des parties contre le même greedy sur les mêmes 400 distributions initiales. Le réseau entraîné à partir d’un jeu aléatoire n’en avait gagné aucune. Après 30 mises à jour PPO à partir du clone, il en gagne 43 % et plus aucune ne se termine par épuisement du deck.</p>
 <pre><code>uv run python scripts/clone.py record --data runs/greedy-games --games 10000 --workers 8
 uv run python scripts/clone.py fit --data runs/greedy-games --run runs/clone
-uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt</code></pre>
+uv run python scripts/train_ppo.py --run runs/warm --init runs/clone/latest.pt</code></pre>
 
   <details class="deep">
     <summary><span class="kind">Théorie</span>Pourquoi orienter KL du clone vers la politique courante ?</summary>

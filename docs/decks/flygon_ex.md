@@ -1,5 +1,7 @@
 # Flygon EX
 
+**English** / [Français](flygon_ex.fr.md)
+
 Steffen From, 2007 World Championships, Masters runner-up. The [decklist](flygon_ex.txt) follows the project's DX–DP plan and matches [Pokumon's tournament record](https://pokumon.com/2007-pokemon-world-championships/). The source link in the deck JSON is the original PTCG Legends reference. See [the rulings](../rulings.md) for the simulator decisions.
 
 **Pokémon (22)**
