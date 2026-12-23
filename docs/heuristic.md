@@ -2,7 +2,7 @@
 
 **English** / [Français](heuristic.fr.md)
 
-Designed on 29/11/2026. Status: implemented as `greedy` (`ptcg_rl/agents/greedy.py`, `ptcg_rl/heuristic/`). Sections 1 to 6 are the design; the sections after them record how it was built and measured. Its settings and their defaults are listed in `ptcg_rl/heuristic/settings.py`. For a guided tour, see the walkthrough ([index.html](index.html)).
+Designed on 29/11/2026. Status: implemented as `greedy` (`ptcg_rl/agents/greedy.py`, `ptcg_rl/heuristic/`). Sections 1 to 6 are the design; the sections after them record how it was built and measured. Shared settings live in `ptcg_rl/heuristic/settings.py` and deck-specific settings live in `ptcg_rl/decks/absolutions.py`. For a guided tour, see the walkthrough ([index.html](index.html)).
 
 Values marked *(proposal)* are suggestions still to confirm. Everything else is settled.
 

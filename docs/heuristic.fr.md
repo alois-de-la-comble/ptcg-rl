@@ -2,7 +2,7 @@
 
 [English](heuristic.md) / **Français**
 
-Conçu le 29/11/2026 et implémenté sous le nom `greedy` (`ptcg_rl/agents/greedy.py`, `ptcg_rl/heuristic/`). Les sections 1 à 6 décrivent la conception. Les suivantes retracent l’implémentation et les mesures. Les réglages et leurs valeurs par défaut figurent dans `ptcg_rl/heuristic/settings.py`. Voir la [présentation du projet](index.fr.html) pour une visite guidée.
+Conçu le 29/11/2026 et implémenté sous le nom `greedy` (`ptcg_rl/agents/greedy.py`, `ptcg_rl/heuristic/`). Les sections 1 à 6 décrivent la conception. Les suivantes retracent l’implémentation et les mesures. Les réglages communs figurent dans `ptcg_rl/heuristic/settings.py` et les réglages propres au deck dans `ptcg_rl/decks/absolutions.py`. Voir la [présentation du projet](index.fr.html) pour une visite guidée.
 
 Les valeurs signalées comme *(proposition)* restent à confirmer. Les autres sont arrêtées.
 
@@ -20,6 +20,14 @@ Deux règles en découlent.
 
 - **Même accès à l’information.** L’élève ne peut imiter un enseignant qui voit des informations cachées.
 - **Scores souples.** Une action à éviter reçoit un score fortement négatif. PPO peut passer outre.
+
+### Modèles de cartes et profils de deck
+
+Le planificateur et greedy utilisent les mêmes modèles de cartes. Chaque extension dans `ptcg_rl/heuristic/cards/` enregistre ses modèles via `registry.py`. Un modèle de Dresseur décrit les résultats possibles après que la carte a quitté la main. Un modèle de pouvoir renvoie les positions obtenues en l’utilisant. Le moteur indique à l’heuristique à quel moment le pouvoir se déclenche. Les dégâts des attaques sont traités séparément des effets comme la pioche, ce qui permet au calendrier d’attaques de les estimer sans simuler le tour jusqu’au bout. Les choix consécutifs utilisent le type et la source de la décision. Pour Agility et Thundershock, seuls les dégâts imprimés comptent encore dans l’heuristique.
+
+Un profil dans `ptcg_rl/decks/` définit la valeur de chaque carte du deck, les décisions de mise en place et la stratégie. Chaque camp d’une position possède son propre profil, choisi à partir des noms publics des decks. Le profil de l’observateur fixe les poids de Φ. Un profil peut renvoyer une sous-classe via `against(opponent_deck)` pour appliquer un ajustement mesuré sur le matchup. Les paramètres explicites, par exemple `greedy:hand=0.5,stump_rule=0`, priment sur les réglages par défaut du profil.
+
+`tests/test_card_coverage.py` vérifie les modèles et les valeurs pour chaque deck. `tests/test_profiles.py` applique deux stratégies aux mêmes cartes pour vérifier que chaque main et chaque plateau sont évalués du point de vue du bon camp.
 
 ## 1. Informations disponibles
 
