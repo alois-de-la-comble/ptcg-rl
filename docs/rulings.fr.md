@@ -12,6 +12,7 @@ Les règles viennent de [PTCG Legends, Rules by Era (2007-2010)](https://www.ptc
 | Évolution | Un joueur ne peut faire évoluer aucun Pokémon lors de son premier tour, ni faire évoluer un Pokémon qu’il vient de mettre en jeu ce tour-ci. | Règle standard |
 | Mulligan | L’adversaire peut piocher jusqu’à 1 carte par mulligan (au choix, de 0 à n) avant de placer ses Pokémon. | Rules by Era |
 | Mise en place | Les Pokémon sont posés face cachée. Pendant la mise en place, `observe()` masque ceux de l’adversaire. | Règle standard |
+| Listes de decks | Les listes sont publiques. Chaque joueur connaît le deck adverse et ses 60 cartes. La fonction `observe()` fournit son nom et la liste complète parmi les cartes non localisées. Les listes de tournoi de l’époque sont publiques. | Choix du projet |
 | Faiblesse et Résistance | On applique les valeurs imprimées (×2, −30), sauf sur le Banc. | Rules by Era |
 | Victoire simultanée | Le joueur qui remplit le plus de conditions de victoire l’emporte. À égalité, la partie est **nulle**. Le moteur ne simule pas la mort subite. | Compendium, *Win States* (mars 2005) |
 | Limite de tours | Au bout de 200 tours, la partie est nulle. Cette précaution pour le RL n’intervient jamais en pratique, car un deck se vide avant. | Choix du moteur |

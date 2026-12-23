@@ -48,7 +48,7 @@ Voici l’entrée correspondante dans le manifeste.
 - `repo` désigne le dépôt du Hub qui contient le dossier du modèle.
 - `revision` désigne le commit de ce dépôt qui contient les fichiers du modèle. Le code télécharge précisément ce commit, donc un envoi ultérieur ne modifie pas le modèle partagé.
 - `sha256` donne l’empreinte de chaque fichier. Le code refuse tout fichier téléchargé dont l’empreinte diffère, qu’il ait été modifié sur le Hub ou corrompu.
-- `plays` liste les côtés jouables. Le modèle joue `deck` face à `against`. Les noms des decks correspondent aux fichiers `data/deck_<name>.json`.
+- `plays` liste les côtés jouables. Le modèle joue `deck` face à `against`. Les noms des decks correspondent aux fichiers `data/decks/<name>.json`.
 - `notes` décrit l’entraînement et les performances du modèle. Dans le navigateur, les joueurs voient ces notes en survolant le modèle.
 
 ## Partager votre modèle

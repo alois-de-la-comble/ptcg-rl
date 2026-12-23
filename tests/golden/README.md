@@ -1,5 +1,7 @@
 # Golden replays
 
+**English** / [Français](README.fr.md)
+
 Recorded games that must replay identically. They are the safety net of the refactor that makes room for more decks (`MORE_DECKS_IMPLEMENTATION_PLAN.md`, Phase 0): moving card rules out of the engine's core and card knowledge out of the heuristic must not change a single decision.
 
 ## Why

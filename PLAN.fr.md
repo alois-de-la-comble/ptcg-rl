@@ -20,7 +20,7 @@ On avance en cinq phases. Chacune se termine par un critère de validation véri
 
 Source : <https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI>
 
-Les données complètes (textes, attaques, PV, faiblesses, illustrations) sont dans [data/cards.json](data/cards.json), la liste dans [data/deck_absolutions.json](data/deck_absolutions.json). Elles viennent de l'API pokemontcg.io.
+Les données complètes (textes, attaques, PV, faiblesses, illustrations) sont dans [data/cards.json](data/cards.json), la liste dans [data/decks/absolutions.json](data/decks/absolutions.json). Elles viennent de l'API pokemontcg.io.
 
 **Pokémon (22)**
 

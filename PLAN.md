@@ -20,7 +20,7 @@ The project has five phases. Each ends with a check we must pass before moving o
 
 [Tom Roos’s list on PTCG Legends](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI)
 
-[data/cards.json](data/cards.json) contains the full card data (text, attacks, HP, Weakness and illustrations). [data/deck_absolutions.json](data/deck_absolutions.json) contains the deck list. The card data comes from the pokemontcg.io API.
+[data/cards.json](data/cards.json) contains the full card data (text, attacks, HP, Weakness and illustrations). [data/decks/absolutions.json](data/decks/absolutions.json) contains the deck list. The card data comes from the pokemontcg.io API.
 
 **Pokémon (22)**
 

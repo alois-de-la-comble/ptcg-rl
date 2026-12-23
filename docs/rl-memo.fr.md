@@ -32,7 +32,7 @@ game.winner, game.end_reason               # winner None on a draw
 - Pour chaque Pokémon, l’observation donne les dégâts, les Énergies, la pile d’évolution, l’état spécial, `protected`, `turn_played` et `turn_evolved`.
 - `observation["decision"]` contient la question en attente, sans les données internes des options du moteur.
 
-**Cartes.** `data/deck_absolutions.json` contient la liste de 60 cartes, dont 26 distinctes, commune aux deux joueurs. `data/cards.json` contient le texte des cartes. `card_db()` fournit leurs définitions avec les PV, le type, la Faiblesse, les attaques et leurs coûts, ainsi que les Poké-Powers et Poké-Bodies. Les noms identifient les cartes.
+**Cartes.** `data/decks/absolutions.json` contient la liste de 60 cartes, dont 26 distinctes, commune aux deux joueurs. `data/cards.json` contient le texte des cartes. `card_db()` fournit leurs définitions avec les PV, le type, la Faiblesse, les attaques et leurs coûts, ainsi que les Poké-Powers et Poké-Bodies. Les noms identifient les cartes.
 
 **Reproductibilité.**
 
