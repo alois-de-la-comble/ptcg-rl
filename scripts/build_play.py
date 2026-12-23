@@ -26,8 +26,16 @@ def main() -> None:
     archive_format = "zip" if sys.platform == "win32" else "gztar"
     with TemporaryDirectory() as temporary:
         build = Path(temporary)
+        # Stage verified files before packaging so they are inside the macOS app signature.
+        for entry in manifest.models:
+            source = fetch(entry)
+            target = build / "models" / entry.id
+            target.mkdir(parents=True)
+            for name in FILES:
+                shutil.copyfile(source / name, target / name)
+
         run([
-            "--name", "ptcg-play", "--onedir", "--console", "--noupx",
+            "--name", "ptcg-play", "--onedir", "--windowed", "--noupx",
             "--python-option", "X utf8",
             "--specpath", temporary, "--workpath", str(build / "work"),
             "--distpath", str(build / "dist"), "--paths", str(ROOT),
@@ -35,22 +43,15 @@ def main() -> None:
             "--add-data", f"{ROOT}/data/deck_*.json:data",
             "--add-data", f"{ROOT}/data/vocab.json:data",
             "--add-data", f"{ROOT}/data/models.json:data",
+            "--add-data", f"{build}/models:models",
             "--add-data", f"{ROOT}/ptcg_rl/web/static:ptcg_rl/web/static",
             "--hidden-import", "huggingface_hub.file_download",
             "--copy-metadata", "huggingface_hub",
             str(ROOT / "scripts" / "play.py"),
         ])
 
-        # Match hub.LOCAL_DIR inside the onedir bundle. Copy only the verified files,
-        # dereferencing the symlinks in the Hugging Face cache.
-        for entry in manifest.models:
-            source = fetch(entry)
-            target = build / "dist" / "ptcg-play" / "_internal" / "models" / entry.id
-            target.mkdir(parents=True)
-            for name in FILES:
-                shutil.copyfile(source / name, target / name)
-
-        archive = shutil.make_archive(str(output), archive_format, build / "dist", "ptcg-play")
+        bundle = "ptcg-play.app" if sys.platform == "darwin" else "ptcg-play"
+        archive = shutil.make_archive(str(output), archive_format, build / "dist", bundle)
         print(f"Built {archive}")
 
 

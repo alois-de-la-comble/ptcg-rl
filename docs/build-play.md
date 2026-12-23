@@ -3,7 +3,7 @@
 **English** / [Français](build-play.fr.md)
 
 The same command builds **one archive for the operating system and processor of the build machine**.
-Players extract the folder, start the local server and open the game in a browser.
+Players extract the archive and open the app. The game opens in their default browser.
 They don’t need Python, `uv` or a Hugging Face account.
 
 ## Publish a release with GitHub Actions
@@ -116,30 +116,30 @@ the previous archive. Keep a copy of each version if you need it.
   [publish it and update the manifest](publishing-models.md), then rebuild.
   Private checkpoints in `runs/` stay out of the archive.
 - [One-folder mode](https://pyinstaller.org/en/stable/operating-mode.html) avoids extracting
-  PyTorch on every launch and keeps the image cache between games. Distribute
-  **the entire archive**, including `_internal/`. The build excludes scans from `data/images/`.
-  Share the original build archive before playing, as the server downloads scans into the
-  extracted folder.
+  PyTorch on every launch. Distribute **the entire archive**. It excludes card scans.
+  The Mac app downloads scans into `~/Library/Caches/ptcg-play/images/`. On Windows and
+  Linux, keep `_internal/` next to the executable and use a writable folder for the game.
 
 ## 3. Test the archive as a player
 
-Extract the archive outside the repository to a location where the player can write files.
-On macOS and Linux, try `tar -xzf ptcg-play-macos-arm64.tar.gz`, adjusting the filename.
-Open a terminal in the extracted `ptcg-play` folder.
+Extract the archive outside the repository. Open the following file from your file manager.
 
-| Platform | Launch command |
+| Platform | File |
 |---|---|
-| Windows (PowerShell) | `.\ptcg-play.exe` |
-| macOS and Linux | `./ptcg-play` |
+| macOS | `ptcg-play.app` |
+| Windows | `ptcg-play/ptcg-play.exe` |
+| Linux | `ptcg-play/ptcg-play` (choose **Run** if prompted) |
 
-1. Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and keep the terminal open.
-   If the port is busy, add `--port 8001` and open the corresponding address.
+1. Check that the game opens in your browser without a console window. The app uses
+   port 8000 if available. Otherwise the OS assigns a free port.
 2. Pick **Absolutions** on both sides, choose **alois-destiny-mirror-v1** under **Opponent**
    and click **New game**. Play a move and check that the game advances.
    Adjust this test if the manifest changes. The default opponent is `random`.
 3. With internet access, check that the card images appear. If the first launch is offline,
-   you can still play using the card names. Closing the tab leaves the server running.
-   Press **Ctrl+C** to stop it.
+   you can still play using the card names.
+4. Reload the page and check that your game continues. Click **Quit** and confirm to stop
+   the app for all tabs. If no tab connects within 30 seconds of launch or the last
+   disconnection, the app exits. The Python CLI stays running until you press **Ctrl+C**.
 
 ### Check that the archive includes the weights
 
@@ -148,6 +148,8 @@ Run the command for your platform, then play a move in the browser. Seeing a mod
 alone doesn’t tell you whether it loads.
 
 **macOS and Linux**
+
+Run inside the extracted folder. On macOS, use `./ptcg-play.app/Contents/MacOS/ptcg-play` in place of `./ptcg-play`.
 
 ```sh
 HF_HUB_OFFLINE=1 HF_HUB_CACHE="$(mktemp -d)" ./ptcg-play --agent policy:model=alois-destiny-mirror-v1 --seed 42
@@ -162,9 +164,8 @@ $env:HF_HUB_CACHE = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 ```
 
 This test blocks access to the Hub. Images come from a separate service.
-If the test fails, check that both model files are present under
-`_internal/models/alois-destiny-mirror-v1/` and that the `_internal` folder is next to the executable.
+If the test fails, look for both model files under `_internal/models/alois-destiny-mirror-v1/`
+or `ptcg-play.app/Contents/Resources/models/alois-destiny-mirror-v1/` on macOS.
 
-This build provides a console server. It creates neither an installer nor a Finder `.app`
-and doesn’t configure code signing or notarization. Before public distribution, test the
-download process on a machine for each target as well.
+The build does not provide an installer, publisher signing or notarization. Before public
+distribution, test the download and launch on a machine for each target.

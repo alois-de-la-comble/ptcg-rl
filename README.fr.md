@@ -31,9 +31,9 @@
 
 ## Jouer sans installer Python
 
-[Téléchargez la dernière version](https://github.com/alois-de-la-comble/ptcg-rl/releases/latest) pour Windows x64, macOS Apple Silicon, ou Linux x64 ou ARM64. Décompressez l’archive entière. Sous Windows, lancez `ptcg-play.exe`. Sous macOS et Linux, lancez `./ptcg-play` dans un terminal ouvert dans le dossier décompressé.
+[Téléchargez la dernière version](https://github.com/alois-de-la-comble/ptcg-rl/releases/latest) pour Windows x64, macOS Apple Silicon, ou Linux x64 ou ARM64. Décompressez toute l’archive, puis ouvrez `ptcg-play.app` sous macOS, `ptcg-play.exe` sous Windows ou `ptcg-play` sous Linux.
 
-Ouvrez [http://127.0.0.1:8000](http://127.0.0.1:8000) et gardez le terminal ouvert pendant que vous jouez. Pour affronter un modèle entraîné, sélectionnez-le dans **Opponent**, puis cliquez sur **New game**. Pour arrêter le serveur, appuyez sur Ctrl+C dans le terminal.
+Le jeu s’ouvre dans votre navigateur par défaut. Pour affronter un modèle entraîné, sélectionnez-le dans **Opponent**, puis cliquez sur **New game**. Cliquez sur **Quitter** pour arrêter l’application. Si vous fermez le dernier onglet, vous avez 30 secondes pour le rouvrir avant de perdre la partie.
 
 ## Jouer depuis le code source en trois commandes
 
@@ -45,7 +45,7 @@ uv sync
 uv run python scripts/play.py
 ```
 
-Ouvrez ensuite http://127.0.0.1:8000 dans votre navigateur. Les images des cartes se téléchargent pendant votre première partie. Ensuite, le jeu fonctionne hors ligne.
+Le jeu s’ouvre automatiquement à l’adresse http://127.0.0.1:8000 par défaut. Ajoutez `--port 0` pour utiliser un port libre ou `--no-browser` pour désactiver l’ouverture du navigateur. Pour arrêter le serveur, appuyez sur Ctrl+C dans le terminal. Les images des cartes se téléchargent pendant votre première partie. Ensuite, le jeu fonctionne hors ligne.
 
 Pour partager le jeu avec des personnes qui n’ont pas Python, [créez une archive Windows, macOS ou Linux avec les modèles entraînés](docs/build-play.fr.md).
 

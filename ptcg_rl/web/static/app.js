@@ -905,6 +905,32 @@ function setupPreview() {
 
 // ------------------------------------------------------------------ start
 
+function setupDesktop(token) {
+  const fr = navigator.language.startsWith("fr");
+  const connect = () => new EventSource("/api/tab?token=" + encodeURIComponent(token));
+  let tab = connect();
+  window.addEventListener("pagehide", () => tab.close());
+  window.addEventListener("pageshow", (event) => { if (event.persisted) tab = connect(); });
+
+  const quit = h("button", { id: "quit" }, fr ? "Quitter" : "Quit");
+  document.querySelector(".controls").append(quit);
+  quit.addEventListener("click", async () => {
+    if (!confirm(fr
+      ? "Quitter le jeu dans tous les onglets ? La partie en cours sera perdue."
+      : "Quit the game in all tabs? Your current game will be lost.")) return;
+    quit.disabled = true;
+    try {
+      await api("/api/quit", { token });
+      tab.close();
+      const message = fr ? "Jeu arrêté. Vous pouvez fermer cet onglet." : "Game stopped. You can close this tab.";
+      document.body.replaceChildren(h("main", { class: "stopped" }, h("p", { role: "status" }, message)));
+    } catch (error) {
+      quit.disabled = false;
+      toast(error.message);
+    }
+  });
+}
+
 function setup() {
   document.getElementById("new-game").addEventListener("click", newGame);
   for (const id of ["deck-input", "agent-deck-input"]) {
@@ -970,6 +996,7 @@ function setup() {
     page.cards = await api("/api/cards");
     await refresh();
     await loadOptions();
+    if (page.options.desktopToken) setupDesktop(page.options.desktopToken);
     syncControls();
   } catch (error) {
     toast("Cannot reach the server: " + error.message);

@@ -31,9 +31,9 @@
 
 ## Play without installing Python
 
-[Download the latest release](https://github.com/alois-de-la-comble/ptcg-rl/releases/latest) for Windows x64, macOS Apple Silicon, or Linux x64 or ARM64. Extract the entire archive and run `ptcg-play.exe` on Windows or `./ptcg-play` from the extracted folder in a terminal on macOS and Linux.
+[Download the latest release](https://github.com/alois-de-la-comble/ptcg-rl/releases/latest) for Windows x64, macOS Apple Silicon, or Linux x64 or ARM64. Extract the entire archive, then open `ptcg-play.app` on macOS, `ptcg-play.exe` on Windows or `ptcg-play` on Linux.
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and keep the terminal open while you play. To play a trained model, select it under **Opponent** and click **New game**. Press Ctrl+C in the terminal to stop the server.
+The game opens in your default browser. To play a trained model, select it under **Opponent** and click **New game**. Click **Quit** to stop the app. If you close the last tab, you have 30 seconds to reopen it before the game ends.
 
 ## Play from source in three commands
 
@@ -45,7 +45,7 @@ uv sync
 uv run python scripts/play.py
 ```
 
-Then open http://127.0.0.1:8000 in your browser. The card images download during your first game; after that, the page works offline.
+The game opens automatically at http://127.0.0.1:8000 by default. Add `--port 0` to use a free port or `--no-browser` to skip opening the browser. Press Ctrl+C in the terminal to stop the server. The card images download during your first game; after that, the page works offline.
 
 To share the game with players who don't have Python, [build a Windows, macOS or Linux archive with the trained models](docs/build-play.md).
 

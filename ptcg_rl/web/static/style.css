@@ -62,6 +62,8 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .status { color: var(--muted); }
 .status b { color: var(--text); }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#quit:hover { color: var(--damage); border-color: currentColor; }
+.stopped { min-height: 100vh; display: grid; place-items: center; padding: 16px; font-size: 18px; text-align: center; }
 .field { display: flex; gap: 6px; align-items: center; color: var(--muted); }
 .field input { width: 90px; }
 .field input, .field select { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }

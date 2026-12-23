@@ -59,9 +59,9 @@ def prepare(tag, run):
             raise RuntimeError(f"A release already exists for {tag}")
     body = (
         f"<!-- ptcg-play run={run} -->\n"
-        "Download the archive for your OS and CPU. Extract the entire folder, run "
-        "`ptcg-play` (Windows: `ptcg-play.exe`) and open http://127.0.0.1:8000. "
-        "Keep the terminal open. Trained models are included. Card images download on first use."
+        "Extract the archive for your platform and open `ptcg-play.app` on macOS, "
+        "`ptcg-play.exe` on Windows or `ptcg-play` on Linux. The game opens in your browser. "
+        "Click **Quit** to stop the app. Trained models are included. Card images download on first use."
     )
     return api("POST", "releases", tag_name=tag, name=f"PTCG Play {tag}", body=body, draft=True)["id"]
 

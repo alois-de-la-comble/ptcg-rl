@@ -3,7 +3,7 @@
 [English](build-play.md) / **Français**
 
 Une même commande produit **une archive pour le système et le processeur de la machine de build**.
-Le joueur décompresse le dossier, lance le serveur local et ouvre le jeu dans son navigateur.
+Le joueur décompresse l’archive et lance l’application. Le jeu s’ouvre dans son navigateur par défaut.
 Il n'a besoin ni de Python, ni de `uv`, ni d'un compte Hugging Face.
 
 ## Publier une version avec GitHub Actions
@@ -119,30 +119,32 @@ l'archive précédente. Conserver une copie par version si nécessaire.
   [le publier et mettre à jour le manifeste](publishing-models.fr.md), puis reconstruire.
   Les checkpoints privés de `runs/` restent hors de l'archive.
 - Le [format dossier](https://pyinstaller.org/en/stable/operating-mode.html) évite d'extraire
-  PyTorch à chaque lancement et garde le cache d'images entre les parties. Distribuer
-  **l'archive entière**, avec `_internal/`. Les scans de `data/images/` sont exclus.
-  Distribuer l'archive issue du build avant de jouer, car le serveur télécharge les scans dans
-  le dossier extrait.
+  PyTorch à chaque lancement. Distribuer **l’archive entière**. Elle ne contient aucune
+  illustration de carte. L’application Mac télécharge les images dans
+  `~/Library/Caches/ptcg-play/images/`. Sous Windows et Linux, garder `_internal/` à côté
+  de l’exécutable et placer le jeu dans un dossier accessible en écriture.
 
 ## 3. Tester l'archive comme un joueur
 
-Extraire l'archive en dehors du dépôt dans un emplacement où le joueur peut écrire.
-Sous macOS et Linux, utiliser par exemple `tar -xzf ptcg-play-macos-arm64.tar.gz` en adaptant
-le nom. Ouvrir un terminal dans le dossier `ptcg-play` extrait.
+Extraire l’archive en dehors du dépôt. Ouvrir le fichier depuis le gestionnaire de fichiers.
 
-| Système | Lancement |
+| Système | Fichier |
 |---|---|
-| Windows (PowerShell) | `.\ptcg-play.exe` |
-| macOS et Linux | `./ptcg-play` |
+| macOS | `ptcg-play.app` |
+| Windows | `ptcg-play/ptcg-play.exe` |
+| Linux | `ptcg-play/ptcg-play` (choisir **Exécuter** si nécessaire) |
 
-1. Ouvrir [http://127.0.0.1:8000](http://127.0.0.1:8000) et laisser le terminal ouvert.
-   Si le port est occupé, ajouter `--port 8001` et ouvrir le port correspondant.
+1. Vérifier que le jeu s’ouvre dans le navigateur sans fenêtre de terminal.
+   L’application utilise le port 8000 s’il est disponible. Sinon, le système attribue un port libre.
 2. Sélectionner **Absolutions** des deux côtés, puis **alois-destiny-mirror-v1** dans
    **Opponent** et cliquer sur **New game**. Jouer un coup et vérifier que la partie avance.
    Adapter ce test si le manifeste change. Le lancement par défaut utilise `random`.
 3. Vérifier la présence des illustrations avec Internet. Sans connexion au premier lancement,
-   les cartes restent jouables avec leur nom. Fermer l'onglet laisse le serveur actif.
-   L'arrêter avec **Ctrl+C**.
+   les cartes restent jouables avec leur nom.
+4. Recharger la page et vérifier que la partie continue. Cliquer sur **Quitter** et confirmer
+   pour arrêter l’application dans tous les onglets. Si aucun onglet ne se connecte dans
+   les 30 secondes suivant le lancement ou la dernière déconnexion, l’application s’arrête.
+   Avec la commande Python, le serveur reste actif jusqu’à **Ctrl+C**.
 
 ### Vérifier que les poids sont bien embarqués
 
@@ -151,6 +153,8 @@ sert uniquement à rejouer la même donne. Lancer l'une des commandes suivantes 
 un coup dans le navigateur. Un modèle présent dans le menu ne suffit pas à vérifier le chargement.
 
 **macOS et Linux**
+
+Depuis le dossier extrait, sous macOS, remplacer `./ptcg-play` par `./ptcg-play.app/Contents/MacOS/ptcg-play`.
 
 ```sh
 HF_HUB_OFFLINE=1 HF_HUB_CACHE="$(mktemp -d)" ./ptcg-play --agent policy:model=alois-destiny-mirror-v1 --seed 42
@@ -165,9 +169,8 @@ $env:HF_HUB_CACHE = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 ```
 
 Ce test bloque l'accès au Hub. Les images utilisent un service distinct.
-En cas d'échec, vérifier que les deux fichiers du modèle sont présents sous
-`_internal/models/alois-destiny-mirror-v1/` et que le dossier `_internal` est resté à côté de l'exécutable.
+En cas d’échec, vérifier les deux fichiers du modèle dans `_internal/models/alois-destiny-mirror-v1/`
+ou, sous macOS, dans `ptcg-play.app/Contents/Resources/models/alois-destiny-mirror-v1/`.
 
-Ce build fournit un serveur en console. Il ne crée ni installateur, ni application Finder
-`.app`. Il ne configure aucune signature d'éditeur ou notarisation. Tester aussi le parcours
-de téléchargement sur une machine de chaque cible avant diffusion publique.
+Le build ne fournit ni installateur, ni signature d’éditeur, ni notarisation. Tester le téléchargement
+et le lancement sur une machine de chaque cible avant diffusion publique.
