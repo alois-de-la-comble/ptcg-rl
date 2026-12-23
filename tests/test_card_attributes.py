@@ -29,10 +29,11 @@ def flygon_position():
     return encode(observe(game, 0))
 
 
-def test_printed_attributes_distinguish_card_type_from_energy_provided():
-    def attributes(name):
-        return dict(zip(ATTRIBUTES, card_attributes(card_db()[name]), strict=True))
+def attributes(name):
+    return dict(zip(ATTRIBUTES, card_attributes(card_db()[name]), strict=True))
 
+
+def test_printed_attributes_distinguish_card_type_from_energy_provided():
     flygon = attributes("Flygon ex")
     assert flygon["stage_2"] and flygon["ex"] and flygon["type_C"] and flygon["power"]
     assert flygon["hp"] == 1.5 and flygon["prizes"] == 1
@@ -98,3 +99,48 @@ def test_launcher_can_ablate_each_input_separately():
     assert experiment.clone.data_dir == experiment.record.data_dir == "runs/shared"
     control, _ = parse_cli("train_end_to_end", "", args + ["--no-clone-card-attributes"])
     assert not control.clone.net.card_attributes and control.clone.net.computed_features
+
+
+def test_printed_defenses_retreat_and_each_attack_keep_their_types():
+    flygon = attributes("Flygon ex")
+    assert flygon["weakness_C"] and flygon["resistance_L"] == 0.3 and flygon["retreat"] == 2
+    assert flygon["attack_1_present"] and flygon["attack_1_damage"] == 0.4 and flygon["attack_1_plus"]
+    assert flygon["attack_1_cost_L"] == flygon["attack_1_cost_C"] == 1
+    assert flygon["attack_2_damage"] == 1 and not flygon["attack_2_plus"]
+    assert flygon["attack_2_cost_G"] == flygon["attack_2_cost_L"] == 1
+    assert flygon["attack_2_cost_C"] == 3
+    vibrava = attributes("Vibrava δ")
+    assert vibrava["resistance_L"] == vibrava["resistance_F"] == 0.3
+    assert card_db()["Vibrava δ"].resistance == "L"  # existing simulator rule
+    assert attributes("Eevee")["attack_1_present"] and not attributes("Eevee")["attack_1_damage"]
+    assert not any(v for k, v in attributes("Nidoqueen δ").items() if k.startswith("attack_2_"))
+
+
+def test_printed_subtypes_use_the_card_in_the_discard():
+    assert attributes("Holon Farmer")["supporter"]
+    assert attributes("Giant Stump")["stadium"]
+    assert attributes("PlusPower")["item"]
+    assert attributes("Lightning Energy")["basic_energy"]
+    assert attributes("Boost Energy")["special_energy"]
+    for name in card_db():
+        row = attributes(name)
+        assert row["supporter"] + row["stadium"] + row["item"] == row["trainer"]
+        assert row["basic_energy"] + row["special_energy"] == row["energy"]
+
+
+def test_legacy_attribute_projection_preserves_outputs_and_can_learn_new_rows():
+    batch = to_tensors(collate([flygon_position()]))
+    net = PolicyValueNet(SMALL).eval()
+    old_size = 31
+    assert ATTRIBUTES[old_size] == "weakness_C"
+    with torch.no_grad():
+        net.attributes.weight[:old_size].normal_()
+    checkpoint = net.checkpoint()
+    checkpoint["state"]["attributes.weight"] = net.attributes.weight[:old_size].detach().clone()
+    restored = PolicyValueNet.from_checkpoint(checkpoint).eval()
+    assert torch.equal(restored.attributes.weight, net.attributes.weight)
+    before, after = net(batch), restored(batch)
+    assert torch.equal(before.logits, after.logits)
+    assert torch.equal(before.value, after.value)
+    after.value.sum().backward()
+    assert restored.attributes.weight.grad[old_size:].abs().sum() > 0

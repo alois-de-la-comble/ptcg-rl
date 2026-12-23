@@ -207,6 +207,12 @@ def adapt_state(state: dict, vocab: dict[str, list[str]] | None, fresh: dict) ->
     computes what it did and learns to use them in training.
     """
     state = _upgrade_layers(dict(state))
+    # The attribute projection stores one row per input, unlike the linear layers below.
+    if "attributes.weight" in state and "attributes.weight" in fresh:
+        weights = state["attributes.weight"]
+        missing = fresh["attributes.weight"].shape[0] - weights.shape[0]
+        if missing > 0:
+            state["attributes.weight"] = nn.functional.pad(weights, (0, 0, 0, missing))
     # On the original computed-features branch there were no turn flags between
     # the base fields and the damage/Energy columns. Keep the latter aligned.
     floats = state["token_floats.weight"]

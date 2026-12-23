@@ -31,6 +31,7 @@ class AttackDef:
     cost: tuple[str, ...]  # type codes, e.g. ("L", "C")
     damage: int  # printed base damage ("60+" -> 60, "" -> 0)
     text: str
+    damage_plus: bool = False  # distinguish a printed "40+" from a fixed "40"
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,8 @@ class CardDef:
     resistance_value: int = 0
     retreat: int = 0
     provides: str | None = None  # basic energy type code
+    # The simulator uses the first resistance. Retain the others for printed card attributes.
+    extra_resistances: tuple[tuple[str, int], ...] = ()
 
     # --- Pokémon ---
     @cached_property
@@ -129,7 +132,8 @@ def _parse_damage(raw: str) -> int:
 
 def _parse_attack(raw: dict) -> AttackDef:
     cost = tuple(TYPE_CODES[energy_type] for energy_type in raw["cost"])
-    return AttackDef(raw["name"], cost, _parse_damage(raw.get("damage", "")), raw.get("text", ""))
+    damage = raw.get("damage") or ""
+    return AttackDef(raw["name"], cost, _parse_damage(damage), raw.get("text", ""), damage_plus=damage.endswith("+"))
 
 
 def _parse_card(raw: dict) -> CardDef:
@@ -157,9 +161,9 @@ def _parse_card(raw: dict) -> CardDef:
         if raw.get("weaknesses"):
             fields["weakness"] = TYPE_CODES[raw["weaknesses"][0]["type"]]
         if raw.get("resistances"):
-            resistance = raw["resistances"][0]
-            fields["resistance"] = TYPE_CODES[resistance["type"]]
-            fields["resistance_value"] = abs(int(resistance["value"]))
+            resistances = tuple((TYPE_CODES[r["type"]], abs(int(r["value"]))) for r in raw["resistances"])
+            fields["resistance"], fields["resistance_value"] = resistances[0]
+            fields["extra_resistances"] = resistances[1:]
     elif supertype == "Energy" and raw.get("provides"):
         fields["provides"] = TYPE_CODES[raw["provides"][0]]
     return CardDef(**fields)
