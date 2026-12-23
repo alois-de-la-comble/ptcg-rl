@@ -4,8 +4,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -99,6 +101,17 @@ def finish(tag, run, draft, success):
     retire_older(api("GET", "releases?per_page=100", paginate=True), run)
 
 
+def stamp_macos(archive, tag, run):
+    """The local build did not know the draft's run number. Stamp it before testing and hashing."""
+    with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
+        root = Path(temp)
+        shutil.unpack_archive(archive, root, filter="data")
+        metadata = {"run": run, "tag": tag, "asset": archive.name}
+        (root / "ptcg-play/release.json").write_text(json.dumps(metadata), encoding="utf-8")
+        stamped = shutil.make_archive(str(root / "stamped"), "gztar", root, "ptcg-play")
+        Path(stamped).replace(archive)
+
+
 def upload_macos(tag):
     """Complete an active tag build when only the hosted Mac is missing."""
     check_tag(tag)
@@ -116,7 +129,10 @@ def upload_macos(tag):
         a["state"] == "uploaded" and a["uploader"]["login"] == "github-actions[bot]" for a in assets
     ):
         raise RuntimeError("Wait for the three Linux and Windows uploads and check that macOS is missing")
+    if os.environ["GITHUB_REPOSITORY"] == "alois-de-la-comble/ptcg-rl":
+        stamp_macos(archive, tag, run)
     test_env = {k: v for k, v in os.environ.items() if k not in {"GH_TOKEN", "GITHUB_TOKEN"}}
+    test_env.update(GITHUB_REF_TYPE="tag", GITHUB_RUN_NUMBER=str(run), GITHUB_REF_NAME=tag)
     subprocess.run([sys.executable, "-X", "utf8", "scripts/check_play.py", str(archive)], check=True, env=test_env)
     with archive.open("rb") as file:
         digest = "sha256:" + hashlib.file_digest(file, "sha256").hexdigest()

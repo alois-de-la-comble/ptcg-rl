@@ -20,6 +20,12 @@ def check(archive: Path) -> None:
     with TemporaryDirectory() as directory:
         root = Path(directory)
         shutil.unpack_archive(archive, root)
+        if os.getenv("GITHUB_REPOSITORY") == "alois-de-la-comble/ptcg-rl" and os.getenv("GITHUB_REF_TYPE") == "tag":
+            metadata = json.loads((root / "ptcg-play/release.json").read_bytes())
+            expected = {"run": int(os.environ["GITHUB_RUN_NUMBER"]), "tag": os.environ["GITHUB_REF_NAME"],
+                        "asset": archive.name}
+            if metadata != expected:
+                raise ValueError("Wrong update metadata in game archive")
         binary = root / "ptcg-play" / ("ptcg-play.exe" if os.name == "nt" else "ptcg-play")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))

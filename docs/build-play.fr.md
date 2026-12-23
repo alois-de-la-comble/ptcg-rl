@@ -76,6 +76,32 @@ publie les quatre archives ensemble. Attendre la confirmation de publication ava
 d'annuler le job restant. Si GitHub a déjà supprimé le brouillon après un échec,
 relancer **Re-run all jobs** et réutiliser l'archive du même tag.
 
+## Mettre à jour le jeu
+
+Avec une archive officielle équipée du [système de mise à jour](../ptcg_rl/play_updates.py),
+ouvrir la page du serveur local. La version `v0.1.0` en est dépourvue. Il faut donc
+installer une première archive compatible à la main.
+
+1. La page vérifie les releases GitHub à l’ouverture, puis toutes les six heures si elle
+   reste ouverte. En cas d’échec, elle réessaie après cinq minutes. Le jeu reste disponible.
+2. **Download** affiche la taille du téléchargement. **Later** permet de continuer à jouer.
+   Pour retrouver la proposition, ouvrir ⚙ puis **Version**.
+3. Après avoir cliqué sur **Download**, attendre le message de fin. Terminer ou exporter
+   la partie, arrêter le serveur avec **Ctrl+C**, relancer la même commande et actualiser la page.
+   Le redémarrage ne restaure pas automatiquement la partie.
+
+L’application vérifie la taille, le SHA-256 communiqué par GitHub et la version de l’archive
+pour la même plateforme. Elle prépare le jeu et les modèles dans `.ptcg-updates/`.
+Prévoir de la place pour l’archive et sa décompression. Le cache des images reste partagé.
+Une fois le nouveau serveur démarré, il retire les anciennes mises à jour inutilisées
+et conserve toujours la version d’origine. Pour la lancer sans mise à jour,
+ajouter `--original` à la commande habituelle.
+
+La vérification est désactivée depuis les sources, avec un build local sans métadonnées
+ou si le serveur écoute sur le réseau. La commande `upload-macos` ajoute les métadonnées
+du brouillon avant le test et la publication. Pour que le jeu accepte cette archive Mac,
+utiliser le compte GitHub propriétaire du dépôt.
+
 ## 1. Choisir les machines de build
 
 [PyInstaller](https://pyinstaller.org/en/stable/) construit pour le système sur lequel il s'exécute.

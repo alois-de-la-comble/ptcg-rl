@@ -59,7 +59,7 @@ window.DOCS_INDEX = {
    "kind": "do",
    "icon": "🚀",
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.fr.md",
-   "minutes": 6,
+   "minutes": 7,
    "language": "fr"
   },
   {
@@ -667,6 +667,13 @@ window.DOCS_INDEX = {
    "subheadings": [],
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.fr.md#si-github-ne-trouve-pas-de-mac-arm64",
    "text": "La version précédente reste disponible tant que la nouvelle n'est pas publiée. Pour terminer la publication depuis un Mac Apple Silicon, utiliser la procédure ci-dessous avec un tag qui contient la commande upload-macos . Elle nécessite GitHub CLI ( gh ) avec un compte autorisé à publier. Remplacer v0.1.1 par le tag visé. Depuis la racine du dépôt, construire dans une copie propre du tag pendant que le job macOS attend une machine. sh tag=v0.1.1 git fetch origin \"refs/tags/$tag:refs/tags/$tag\" git worktree add --detach \"../ptcg-play-$tag\" \"refs/tags/$tag\" cd \"../ptcg-play-$tag\" uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build play.py Une fois les trois jobs Windows et Linux réussis, pendant que le brouillon existe encore et si macOS est toujours en attente, lancer la publication depuis cette même copie. sh GITHUB REPOSITORY=alois-de-la-comble/ptcg-rl uv run --no-project --python 3.13 python scripts/release play.py upload-macos \"$tag\" Le script contrôle le commit, les trois fichiers envoyés par Actions et le fonctionnement du jeu local. Il envoie l'archive Mac sans écraser un fichier existant, vérifie son SHA-256 puis publie les quatre archives ensemble. Attendre la confirmation de publication avant d'annuler le job restant. Si GitHub a déjà supprimé le brouillon après un échec, relancer Re-run all jobs et réutiliser l'archive du même tag."
+  },
+  {
+   "doc": "build-play.fr.md",
+   "heading": "Mettre à jour le jeu",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.fr.md#mettre-à-jour-le-jeu",
+   "text": "Avec une archive officielle équipée du système de mise à jour, ouvrir la page du serveur local. La version v0.1.0 en est dépourvue. Il faut donc installer une première archive compatible à la main. 1. La page vérifie les releases GitHub à l’ouverture, puis toutes les six heures si elle reste ouverte. En cas d’échec, elle réessaie après cinq minutes. Le jeu reste disponible. 2. Download affiche la taille du téléchargement. Later permet de continuer à jouer. Pour retrouver la proposition, ouvrir ⚙ puis Version . 3. Après avoir cliqué sur Download , attendre le message de fin. Terminer ou exporter la partie, arrêter le serveur avec Ctrl+C , relancer la même commande et actualiser la page. Le redémarrage ne restaure pas automatiquement la partie. L’application vérifie la taille, le SHA-256 communiqué par GitHub et la version de l’archive pour la même plateforme. Elle prépare le jeu et les modèles dans .ptcg-updates/ . Prévoir de la place pour l’archive et sa décompression. Le cache des images reste partagé. Une fois le nouveau serveur démarré, il retire les anciennes mises à jour inutilisées et conserve toujours la version d’origine. Pour la lancer sans mise à jour, ajouter --original à la commande habituelle. La vérification est désactivée depuis les sources, avec un build local sans métadonnées ou si le serveur écoute sur le réseau. La commande upload-macos ajoute les métadonnées du brouillon avant le test et la publication. Pour que le jeu accepte cette archive Mac, utiliser le compte GitHub propriétaire du dépôt."
   },
   {
    "doc": "build-play.fr.md",

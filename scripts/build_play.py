@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ptcg_rl.play_updates import stamp_release
 from ptcg_rl.rl.hub import FILES, Manifest, fetch, problems
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +51,8 @@ def main() -> None:
             for name in FILES:
                 shutil.copyfile(source / name, target / name)
 
+        suffix = ".zip" if archive_format == "zip" else ".tar.gz"
+        stamp_release(build / "dist" / "ptcg-play", output.name + suffix)
         archive = shutil.make_archive(str(output), archive_format, build / "dist", "ptcg-play")
         print(f"Built {archive}")
 

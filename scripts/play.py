@@ -7,14 +7,20 @@
 from __future__ import annotations
 
 import argparse
+import sys
+from contextlib import nullcontext
+from pathlib import Path
 
+from ptcg_rl import play_updates
 from ptcg_rl.agents import AGENTS, make_agent
 from ptcg_rl.web import Session, serve
-from ptcg_rl.web.images import prefetch
+from ptcg_rl.web import images
 
 
 def main() -> None:
+    updater = play_updates.start()
     parser = argparse.ArgumentParser()
+    parser.add_argument("--original", action="store_true", help="use the original bundle and disable updates")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--seed", type=int, help="seed of the first game (random by default)")
@@ -26,10 +32,17 @@ def main() -> None:
     make_agent(args.agent)  # fail now on an unknown agent or setting
 
     server = serve(Session.new(args.seed, args.seat, args.agent), args.host, args.port)
-    prefetch()  # the card images missing from data/images/, in the background
+    if updater:
+        images.IMAGE_DIR = updater.root / "_internal" / "data" / "images"
+        if server.server_address[0] == "127.0.0.1":
+            server.updater = updater
+    images.prefetch()  # the card images missing from data/images/, in the background
     print(f"Playing against {args.agent} on http://{args.host}:{args.port}  (Ctrl+C to stop)")
     try:
-        server.serve_forever()
+        with play_updates.keep_in_use(Path(sys.executable).resolve().parent) if updater else nullcontext():
+            if updater:
+                updater.prune()
+            server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:

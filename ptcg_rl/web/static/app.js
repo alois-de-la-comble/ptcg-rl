@@ -867,7 +867,62 @@ function setupAdvancedMenu() {
   button.addEventListener("click", () => open(menu.hidden));
   document.addEventListener("click", (event) => { if (!event.target.closest(".menu")) open(false); });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") open(false); });
-  for (const id of ["export", "load"]) document.getElementById(id).addEventListener("click", () => open(false));
+  for (const id of ["export", "load", "version"]) document.getElementById(id).addEventListener("click", () => open(false));
+}
+
+// A release check should never delay loading the board or interrupt a game.
+function setupUpdates() {
+  const banner = document.getElementById("update");
+  const version = document.getElementById("version");
+  let timer, dismissed, pending = false;
+  version.onclick = () => { dismissed = null; check(undefined, true); };
+
+  async function check(download, manual = false) {
+    if (pending) return;
+    pending = true;
+    clearTimeout(timer);
+    try {
+      const info = await api("/api/update", download);
+      const { state, current, tag, run, size, received } = info;
+      if (state === "disabled") return;
+      version.hidden = false;
+      version.textContent = `Version ${current}`;
+      version.title = "Show update status";
+      if (state !== "ready") timer = setTimeout(() => check(undefined, manual && state === "checking"), info.poll * 1000);
+
+      banner.hidden = true;
+      if (state === "checking") return;
+      if (state === "offline" || state === "current") {
+        if (manual) toast(state === "offline" ? "Could not reach GitHub. Will retry automatically." : "Up to date");
+        return;
+      }
+      if (dismissed === run) return;
+      const hide = () => { dismissed = run; banner.hidden = true; };
+      if (state === "downloading") {
+        banner.replaceChildren(
+          received === size ? `Preparing ${tag}…` : `Downloading ${tag} · ${Math.floor(100 * received / size)}%`,
+          h("progress", { value: received, max: size, "aria-label": "Download progress" }));
+      } else if (state === "ready") {
+        banner.replaceChildren(`${tag} is ready. After your game, restart the server and refresh this page.`,
+          h("button", { onclick: hide }, "Got it"));
+      } else {
+        const failed = state === "failed";
+        const label = failed ? "Retry" : "Download";
+        const message = failed ? `Could not install ${tag}. Still using ${current}.`
+          : `Update available · ${current} → ${tag}. Applies on next launch.`;
+        const button = h("button", { class: "primary", onclick: () => check({ run }) },
+          `${label} (${(size / 1048576).toFixed(1)} MiB)`);
+        banner.replaceChildren(message, button, h("button", { onclick: hide }, "Later"));
+      }
+      banner.hidden = false;
+    } catch (error) {
+      if (manual || download) toast(error.message);
+      timer = setTimeout(() => check(), 5000);
+    } finally {
+      pending = false;
+    }
+  }
+  check();
 }
 
 // The controls of the next game, set to the current one.
@@ -915,6 +970,7 @@ function setup() {
   document.getElementById("load").addEventListener("click", showLoad);
   document.getElementById("seat-input").addEventListener("change", showSeat);
   setupAdvancedMenu();
+  setupUpdates();
   const opponent = document.getElementById("agent-input");
   // Full names before the list opens (pointer or keyboard), short again once it is closed.
   opponent.addEventListener("mousedown", () => shortenOpponent(false));

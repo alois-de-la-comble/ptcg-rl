@@ -31,12 +31,15 @@
           <label class="field" title="Your seat in the next game">Seat
             <select id="seat-input"><option value="0">P0</option><option value="1">P1</option></select>
           </label>
+          <button id="version" hidden></button>
           <button id="export" title="Copy this game: its seed and every decision">Export</button>
           <button id="load" title="Replay a game from Export">Load</button>
         </div>
       </div>
     </div>
   </header>
+
+  <div id="update" class="update" role="status" hidden></div>
 
   <main class="layout">
     <section class="board" id="board" aria-label="Board"></section>

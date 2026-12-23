@@ -5,12 +5,14 @@
     GET  /images/<card id>.jpg   a card's image, downloaded the first time it is asked for (images.py)
     GET  /api/export             seed, history and a unit-test skeleton
     GET  /api/options            the decks, the built-in agents and the published models (with their matchups)
+    GET  /api/update             packaged game only: version and update status
+    POST /api/update  {run}      download the offered release for the next launch
     POST /api/new     {seed?, human?, agent?, deck?, agent_deck?}
     POST /api/play    {index, steps}   steps: the history length the page saw, to ignore double clicks
     POST /api/undo
     POST /api/load    {seed, history, human?, agent?, deck?, agent_deck?}
 
-Every POST answers with the new view. After /api/play and /api/new it also carries "replay": the
+Every game POST answers with the new view. After /api/play and /api/new it also carries "replay": the
 board after each of the agent's moves since then, for the page to show them one by one, and
 after /api/play "warning": the agent's verdict when it thinks the move was a blunder (or null).
 Only the standard library is used: one local player needs nothing more. A published model
@@ -28,6 +30,7 @@ from urllib.parse import parse_qs, urlparse
 
 from ..agents import AGENTS, TrainedPolicy
 from ..engine import IllegalAction
+from ..play_updates import Updater
 from ..rl.hub import Manifest
 from . import images
 from .session import Session, card_catalogue, deck_names
@@ -50,6 +53,7 @@ class GameServer(ThreadingHTTPServer):
         self.session = session
         self.lock = threading.Lock()
         self.cards = card_catalogue()
+        self.updater: Updater | None = None
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -60,6 +64,10 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         url = urlparse(self.path)
+        if url.path == "/api/update":
+            updater = self.server.updater
+            self._send_json(updater.status() if updater else {"state": "disabled"})
+            return
         query = parse_qs(url.query)
         if url.path.startswith("/images/"):  # outside the lock: a download must not hold up the game
             self._send_image(url.path.removeprefix("/images/"))
@@ -79,6 +87,9 @@ class RequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         url = urlparse(self.path)
         try:
+            if url.path == "/api/update":
+                self._update()
+                return
             body = self._read_json()
             with self.server.lock:
                 moved = self._apply(url.path, body)
@@ -90,6 +101,21 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json(view)
         except (ValueError, KeyError, TypeError, IllegalAction) as error:
             self._send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+
+    def _update(self) -> None:
+        # A foreign website must not be able to trigger a local software install.
+        port = self.server.server_port
+        host = self.headers.get("Host")
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        updater = self.server.updater
+        if (not updater or host not in allowed or self.headers.get("Origin") != f"http://{host}"
+                or self.headers.get_content_type() != "application/json"):
+            self._send_json({"error": "Updates require the local game page."}, HTTPStatus.FORBIDDEN)
+            return
+        run = self._read_json()["run"]
+        if type(run) is not int:
+            raise ValueError("Invalid release number")
+        self._send_json(updater.status(run))
 
     def _apply(self, path: str, body: dict) -> bool:
         """Change the session; True when the agent may have moved since (a new game or a move)."""
@@ -143,6 +169,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         data = file.read_bytes()
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", CONTENT_TYPES[file.suffix])
+        if file.suffix == ".html":
+            self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
         self.end_headers()

@@ -59,7 +59,7 @@ window.DOCS_INDEX = {
    "kind": "do",
    "icon": "🚀",
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md",
-   "minutes": 6,
+   "minutes": 7,
    "language": "en"
   },
   {
@@ -667,6 +667,13 @@ window.DOCS_INDEX = {
    "subheadings": [],
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#if-github-cannot-find-an-arm64-mac",
    "text": "The previous release stays available until the new one is published. To finish publishing from an Apple Silicon Mac, use a tag that includes the upload-macos command. You need the GitHub CLI ( gh ) and an account with permission to publish releases. Replace v0.1.1 with the target tag. From the repository root, build in a clean checkout of the tag while the macOS job waits for a runner. sh tag=v0.1.1 git fetch origin \"refs/tags/$tag:refs/tags/$tag\" git worktree add --detach \"../ptcg-play-$tag\" \"refs/tags/$tag\" cd \"../ptcg-play-$tag\" uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build play.py Once all three Windows and Linux jobs succeed, while the draft still exists and if the macOS job is still waiting, publish from the same checkout. sh GITHUB REPOSITORY=alois-de-la-comble/ptcg-rl uv run --no-project --python 3.13 python scripts/release play.py upload-macos \"$tag\" The script checks the commit, the three files uploaded by Actions and the local game. It uploads the Mac archive without overwriting an existing file, verifies its SHA-256 checksum and publishes all four archives together. Wait for confirmation that the release is live before cancelling the remaining job. If GitHub already deleted the draft after a failure, select Re-run all jobs and reuse the archive for the same tag."
+  },
+  {
+   "doc": "build-play.md",
+   "heading": "Update the game",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#update-the-game",
+   "text": "Open the local game page from an official archive with update support. Players on v0.1.0 need to install a compatible archive manually once. 1. The page checks GitHub Releases when it opens and every six hours while it stays open. If a check fails, the page retries after five minutes. You can keep playing offline. 2. Download shows the size of the archive. Choose Later to dismiss the offer. Open ⚙ and choose Version to see it again. 3. After choosing Download , wait for the ready message. Finish or export your game, stop the server with Ctrl+C , run the same command again and refresh the page. Restarting does not automatically restore the game. The app checks the size, SHA-256 reported by GitHub and build metadata for the matching platform. It stages the game and models in .ptcg-updates/ . Allow space for both the download and the extracted folder. Versions share the image cache. After the new server starts, it retires unused older updates and keeps the original bundle. Add --original to your usual command to launch that bundle with updates disabled. Checks are disabled in source checkouts, local builds without release metadata and servers listening on the network. The upload-macos command adds the draft’s metadata before testing and publishing. Use the repository owner’s GitHub account for the game to accept this Mac archive."
   },
   {
    "doc": "build-play.md",
