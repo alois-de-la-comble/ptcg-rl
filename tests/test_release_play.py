@@ -1,5 +1,6 @@
 """Exercise the release lifecycle without GitHub credentials or a real tag."""
 
+import hashlib
 import importlib.util
 from pathlib import Path
 from unittest.mock import Mock, call
@@ -50,7 +51,7 @@ def test_publish_before_retiring_only_our_previous_release(api):
     release.finish("v4", 4, 4, True)
     assert api.call_args_list == [
         call("GET", "releases/4"),
-        call("GET", "commits/tags%2Fv4"),
+        call("GET", "commits/refs%2Ftags%2Fv4"),
         call("PATCH", "releases/4", draft=False, make_latest="true"),
         call("GET", "releases?per_page=100", paginate=True),
         call("DELETE", "releases/3"),
@@ -83,3 +84,40 @@ def test_retry_of_an_older_tag_can_only_finish_cleanup(api):
     api.side_effect = [[version(1), version(3)], None]
     assert release.prepare("v2", 2) is None
     assert api.call_args_list == [call("GET", "releases?per_page=100", paginate=True), call("DELETE", "releases/1")]
+
+
+def test_cancel_after_mac_upload_leaves_the_live_release_alone(api):
+    api.return_value = version(2)
+    release.finish("v2", 2, 2, False)
+    api.assert_called_once_with("GET", "releases/2")
+
+
+def test_changed_tag_prevents_publication(api):
+    api.side_effect = [version(2, draft=True), {"sha": "another commit"}]
+    with pytest.raises(RuntimeError, match="commit differ"):
+        release.finish("v2", 2, 2, True)
+    assert [c.args[0] for c in api.call_args_list] == ["GET", "GET"]
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_mac_upload_verifies_the_digest_before_publishing(api, monkeypatch, tmp_path, valid):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/project")
+    archive = Path("dist/ptcg-play-macos-arm64.tar.gz")
+    archive.parent.mkdir()
+    archive.write_bytes(b"test archive")
+    draft = version(2, draft=True)
+    draft["assets"] = [a | {"uploader": draft["author"]} for a in draft["assets"] if a["name"] != archive.name]
+    complete = version(2, draft=True)
+    mac = next(a for a in complete["assets"] if a["name"] == archive.name)
+    mac["digest"] = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest() if valid else "wrong"
+    api.side_effect = [
+        {"sha": "commit"}, [draft], complete, complete, {"sha": "commit"}, version(2), [version(2)]
+    ]
+    if valid:
+        release.upload_macos("v2")
+        assert call("PATCH", "releases/2", draft=False, make_latest="true") in api.call_args_list
+    else:
+        with pytest.raises(RuntimeError, match="digest"):
+            release.upload_macos("v2")
+        assert all(c.args[0] == "GET" for c in api.call_args_list)

@@ -59,7 +59,7 @@ window.DOCS_INDEX = {
    "icon": "🚀",
    "language": "fr",
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md",
-   "minutes": 5
+   "minutes": 6
   },
   {
    "file": "rulings.md",
@@ -659,6 +659,13 @@ window.DOCS_INDEX = {
    "subheadings": [],
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#publier-une-version-avec-github-actions",
    "text": "Une fois le workflow et les scripts présents dans le commit à distribuer, pousser un nouveau tag sur ce commit. Tous les noms de tags sont acceptés. Par exemple, pour une première version v0.1.0 si ce tag est libre, sh git tag -a v0.1.0 -m \"PTCG Play v0.1.0\" git push origin refs/tags/v0.1.0 Suivre le build dans Actions. Le lien à communiquer aux joueurs est la dernière release. Pousser les tags séparément. GitHub ne déclenche pas l'événement au-delà de trois tags dans un même push. Déplacer ou supprimer un tag existant ne déclenche aucune publication. 1. Le workflow prépare un brouillon avec le jeton automatique GITHUB TOKEN et le droit contents: write . Aucun secret personnel n'est nécessaire. 2. Quatre machines construisent les archives en parallèle. La CI installe les dépendances d'inférence aux versions indiquées dans le workflow, dont PyTorch CPU sous Windows et Linux. Elle n'installe pas TensorBoard. Chaque machine extrait son archive, démarre le jeu et joue un coup contre chaque modèle avec le Hub hors ligne. 3. Les machines envoient directement les fichiers au brouillon. Aucun artefact intermédiaire ni cache de dépendances Actions n'est conservé. Chaque fichier doit rester strictement sous 2 Gio. 4. Le script de publication vérifie les quatre fichiers et le commit du tag. Il publie la release avant de supprimer les anciennes releases de ce workflow et leurs fichiers. Les tags Git et les releases manuelles restent intacts. Conserver le commentaire invisible au début des notes de release, qui identifie les versions gérées. En cas d'échec , la dernière version fonctionnelle reste en ligne. Un build échoué entraîne la suppression du brouillon. Dans Actions, utiliser Re-run all jobs pour le recréer. Si le nettoyage a échoué après publication, la relance ou le prochain tag reprend le nettoyage. Deux versions peuvent donc coexister temporairement. Les publications sont mises en file. Le numéro d'exécution du workflow détermine la version la plus récente, même pour des tags non numériques. Relancer une ancienne exécution ne remplace jamais une version plus récente."
+  },
+  {
+   "doc": "build-play.md",
+   "heading": "Si GitHub ne trouve pas de Mac ARM64",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/build-play.md#si-github-ne-trouve-pas-de-mac-arm64",
+   "text": "La version précédente reste disponible tant que la nouvelle n'est pas publiée. Pour terminer la publication depuis un Mac Apple Silicon, utiliser la procédure ci-dessous avec un tag qui contient la commande upload-macos . Elle nécessite GitHub CLI ( gh ) avec un compte autorisé à publier. Remplacer v0.1.1 par le tag visé. Depuis la racine du dépôt, construire dans une copie propre du tag pendant que le job macOS attend une machine. sh tag=v0.1.1 git fetch origin \"refs/tags/$tag:refs/tags/$tag\" git worktree add --detach \"../ptcg-play-$tag\" \"refs/tags/$tag\" cd \"../ptcg-play-$tag\" uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build play.py Une fois les trois jobs Windows et Linux réussis, pendant que le brouillon existe encore et si macOS est toujours en attente, lancer la publication depuis cette même copie. sh GITHUB REPOSITORY=alois-de-la-comble/ptcg-rl uv run --no-project --python 3.13 python scripts/release play.py upload-macos \"$tag\" Le script contrôle le commit, les trois fichiers envoyés par Actions et le fonctionnement du jeu local. Il envoie l'archive Mac sans écraser un fichier existant, vérifie son SHA-256 puis publie les quatre archives ensemble. Attendre la confirmation de publication avant d'annuler le job restant. Si GitHub a déjà supprimé le brouillon après un échec, relancer Re-run all jobs et réutiliser l'archive du même tag."
   },
   {
    "doc": "build-play.md",

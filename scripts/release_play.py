@@ -1,10 +1,12 @@
 """Coordinate the tag workflow. Only retire releases created by this workflow."""
 
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 from urllib.parse import quote
 
 TARGETS = {
@@ -64,11 +66,22 @@ def prepare(tag, run):
     return api("POST", "releases", tag_name=tag, name=f"PTCG Play {tag}", body=body, draft=True)["id"]
 
 
+def check_tag(tag):
+    # Publishing must not recreate or move a tag while builds are running.
+    commit = api("GET", "commits/" + quote("refs/tags/" + tag, safe=""))
+    if commit["sha"] != subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip():
+        raise RuntimeError("The tag and the checked-out commit differ")
+
+
 def finish(tag, run, draft, success):
     path = f"releases/{draft}"
     release = api("GET", path)
-    if managed_run(release) != run or release["tag_name"] != tag or not release["draft"]:
+    if managed_run(release) != run or release["tag_name"] != tag:
         raise RuntimeError("The workflow no longer owns this draft")
+    if not release["draft"]:
+        # A local Mac may have completed the release while the runner was queued.
+        print(release["html_url"])
+        return
     if not success:
         api("DELETE", path)
         return
@@ -78,10 +91,7 @@ def finish(tag, run, draft, success):
     ):
         api("DELETE", path)
         raise RuntimeError("Incomplete or unexpected release assets")
-    # Publishing must not recreate a tag that was deleted while the jobs ran.
-    commit = api("GET", "commits/" + quote("tags/" + tag, safe=""))
-    if commit["sha"] != subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip():
-        raise RuntimeError("The tag moved during the build")
+    check_tag(tag)
     live = api("PATCH", path, draft=False, make_latest="true")
     if live["draft"]:
         raise RuntimeError("The new release was not published")
@@ -89,7 +99,40 @@ def finish(tag, run, draft, success):
     retire_older(api("GET", "releases?per_page=100", paginate=True), run)
 
 
-if __name__ == "__main__":
+def upload_macos(tag):
+    """Complete an active tag build when only the hosted Mac is missing."""
+    check_tag(tag)
+    releases = api("GET", "releases?per_page=100", paginate=True)
+    drafts = [r for r in releases if r["draft"] and r["tag_name"] == tag and managed_run(r)]
+    if len(drafts) != 1:
+        raise RuntimeError("Expected one active workflow draft for this tag")
+    draft = drafts[0]
+    run = managed_run(draft)
+    if any((managed_run(r) or 0) >= run for r in releases if not r["draft"]):
+        raise RuntimeError("A newer build is already live")
+    archive = Path("dist/ptcg-play-macos-arm64.tar.gz")
+    assets = draft["assets"]
+    if {a["name"] for a in assets} != set(TARGETS.values()) - {archive.name} or not all(
+        a["state"] == "uploaded" and a["uploader"]["login"] == "github-actions[bot]" for a in assets
+    ):
+        raise RuntimeError("Wait for the three Linux and Windows uploads and check that macOS is missing")
+    test_env = {k: v for k, v in os.environ.items() if k not in {"GH_TOKEN", "GITHUB_TOKEN"}}
+    subprocess.run([sys.executable, "-X", "utf8", "scripts/check_play.py", str(archive)], check=True, env=test_env)
+    with archive.open("rb") as file:
+        digest = "sha256:" + hashlib.file_digest(file, "sha256").hexdigest()
+    subprocess.run(["gh", "release", "upload", "-R", os.environ["GITHUB_REPOSITORY"], "--", tag, str(archive)], check=True)
+    uploaded = api("GET", f"releases/{draft['id']}")
+    if not any(a["name"] == archive.name and a["digest"] == digest for a in uploaded["assets"]):
+        raise RuntimeError("GitHub did not confirm the local archive digest")
+    finish(tag, run, draft["id"], True)
+
+
+def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "upload-macos":
+        upload_macos(sys.argv[2])
+        return
+    if sys.argv[1:] not in (["prepare"], ["finish"]):
+        raise SystemExit("Usage: release_play.py prepare | finish | upload-macos TAG")
     tag = os.environ["GITHUB_REF_NAME"]
     run = int(os.environ["GITHUB_RUN_NUMBER"])
     if sys.argv[1] == "prepare":
@@ -101,3 +144,7 @@ if __name__ == "__main__":
                 print(f"targets={json.dumps(targets)}", file=output)
     elif sys.argv[1] == "finish":
         finish(tag, run, int(os.environ["DRAFT"]), os.environ["BUILD_RESULT"] == "success")
+
+
+if __name__ == "__main__":
+    main()

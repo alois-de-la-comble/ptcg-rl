@@ -43,6 +43,37 @@ sont [mises en file](https://docs.github.com/en/actions/how-tos/write-workflows/
 Le numéro d'exécution du workflow détermine la version la plus récente, même pour des tags
 non numériques. Relancer une ancienne exécution ne remplace jamais une version plus récente.
 
+### Si GitHub ne trouve pas de Mac ARM64
+
+La version précédente reste disponible tant que la nouvelle n'est pas publiée.
+Pour terminer la publication depuis un Mac Apple Silicon, utiliser la procédure ci-dessous
+avec un tag qui contient la commande `upload-macos`. Elle nécessite GitHub CLI (`gh`) avec
+un compte autorisé à publier. Remplacer `v0.1.1` par le tag visé.
+
+Depuis la racine du dépôt, construire dans une copie propre du tag pendant que le job
+macOS attend une machine.
+
+```sh
+tag=v0.1.1
+git fetch origin "refs/tags/$tag:refs/tags/$tag"
+git worktree add --detach "../ptcg-play-$tag" "refs/tags/$tag"
+cd "../ptcg-play-$tag"
+uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build_play.py
+```
+
+Une fois les trois jobs Windows et Linux réussis, **pendant que le brouillon existe encore**
+et si macOS est toujours en attente, lancer la publication depuis cette même copie.
+
+```sh
+GITHUB_REPOSITORY=alois-de-la-comble/ptcg-rl uv run --no-project --python 3.13 python scripts/release_play.py upload-macos "$tag"
+```
+
+Le script contrôle le commit, les trois fichiers envoyés par Actions et le fonctionnement du
+jeu local. Il envoie l'archive Mac sans écraser un fichier existant, vérifie son SHA-256 puis
+publie les quatre archives ensemble. Attendre la confirmation de publication avant
+d'annuler le job restant. Si GitHub a déjà supprimé le brouillon après un échec,
+relancer **Re-run all jobs** et réutiliser l'archive du même tag.
+
 ## 1. Choisir les machines de build
 
 [PyInstaller](https://pyinstaller.org/en/stable/) construit pour le système sur lequel il s'exécute.
