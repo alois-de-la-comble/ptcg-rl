@@ -64,12 +64,7 @@ def active_damage(attacker: Pokemon, target: Pokemon, amount: int, *, ignore_res
     amount += attack_damage_bonus(attacker.definition, attacker.energies)
     if attacker.attached:
         amount += attack_damage_bonus(attacker.definition, attacker.attached)
-    attacker_type = attacker.definition.type
-    if target.definition.weakness == attacker_type:
-        amount *= 2
-    if not ignore_resistance and target.definition.resistance == attacker_type:
-        amount -= target.definition.resistance_value
-    return max(0, amount)
+    return rules.apply_weakness_resistance(attacker.definition, target.definition, amount, ignore_resistance=ignore_resistance)
 
 
 def damage_to(attacker: Pokemon, target: Pokemon, amount: int) -> int:

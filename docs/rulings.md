@@ -13,7 +13,7 @@ Sources: [PTCG Legends, Rules by Era (2007-2010)](https://www.ptcglegends.com/ru
 | Mulligan | The opponent may draw up to 1 card per mulligan (choice 0..n), before placing Pokémon. | Rules by Era |
 | Setup | Pokémon are placed face down: `observe()` hides the opponent's during setup. | Standard rule |
 | Deck lists | Open: each player knows the other's deck and its 60 cards (`observe()` gives the deck name and, as unseen cards, the full list). Tournament lists of the era are public. | Project choice |
-| Weakness / Resistance | As printed (×2, −30); not applied to the Bench. | Rules by Era |
+| Weakness / Resistance | Check every printed type against the attacker. A matching weakness doubles the damage once. A matching resistance subtracts its printed amount (−30 in this pool). Neither applies to the Bench. | Rules by Era |
 | Simultaneous win | The player meeting more win conditions wins; on a tie the game is a **draw** (Sudden Death is not simulated). | Compendium, *Win States* (Mar 2005) |
 | Turn limit | 200 turns → draw. Safety net for RL; never reached in practice (deck out comes first). | Engine choice |
 | Effects of attacks | Cleared when the Pokémon evolves, retreats or is switched to the Bench. | Standard rule |

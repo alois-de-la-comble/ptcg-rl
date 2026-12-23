@@ -382,7 +382,7 @@ The current pool adds 48 inputs. All costs use raw Energy counts. Damage and res
 | Printed field | Inputs | Encoding |
 |---|---:|---|
 | Weakness | 9 | One flag per type. Every printed weakness in the current pool is ×2. |
-| Resistance | 9 | Damage prevented per type divided by 100. Vibrava δ has 0.3 for both Lightning and Fighting. The simulator still applies only the first resistance. |
+| Resistance | 9 | Damage prevented per type divided by 100. Vibrava δ has 0.3 for both Lightning and Fighting. The simulator applies the reduction matching the attacker’s type. |
 | Retreat | 1 | Number of Energy units |
 | Trainer subtype | 3 | Supporter, Stadium, Item |
 | Energy subtype | 2 | Basic or Special Energy. A Pokémon attachable as Energy has neither flag. |

@@ -31,9 +31,6 @@ ATTRIBUTES = (
 def card_attributes(card: CardDef) -> list[float]:
     """Energy when attached alone. A Rainbow unit pays several types but only counts once in units."""
     units = energy_units_from_names([card.name]) if can_attach_as_energy(card) else []
-    resistances = dict(card.extra_resistances)
-    if card.resistance is not None:
-        resistances[card.resistance] = card.resistance_value
     row = [
         card.is_pokemon, card.is_trainer, card.is_energy,
         card.is_basic_pokemon, card.stage == 1, card.stage == 2,
@@ -41,8 +38,8 @@ def card_attributes(card: CardDef) -> list[float]:
         card.prize_value / 2 if card.is_pokemon else 0,
         *(card.type == code for code in _TYPES),
         len(units), *(sum(code in unit for unit in units) for code in _TYPES),
-        *(card.weakness == code for code in _TYPES),
-        *(resistances.get(code, 0) / 100 for code in _TYPES),
+        *(code in card.weaknesses for code in _TYPES),
+        *(card.resistance_by_type.get(code, 0) / 100 for code in _TYPES),
         card.retreat, card.is_supporter, card.is_stadium, card.is_item,
         card.is_basic_energy, card.is_energy and not card.is_basic_energy,
     ]

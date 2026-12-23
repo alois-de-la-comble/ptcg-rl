@@ -24,6 +24,15 @@ def bench_limit(stadium: str | None) -> int:
     return BENCH_LIMITS.get(stadium, BENCH_SIZE) if stadium is not None else BENCH_SIZE
 
 
+def apply_weakness_resistance(attacker: CardDef, defender: CardDef, amount: int, *, ignore_resistance: bool = False) -> int:
+    """Adjust damage to the Active after bonuses. Use the attacker's type even for copied attacks."""
+    if attacker.type in defender.weaknesses:
+        amount *= 2
+    if not ignore_resistance and defender.resistances:
+        amount -= defender.resistance_by_type.get(attacker.type, 0)
+    return max(0, amount)
+
+
 def attack_sources(own: CardDef, in_play: Iterable[CardDef]) -> list[CardDef]:
     """The cards whose attacks a Pokémon may use (its own first). `in_play`: every Pokémon in play, both
     sides; only read when a Poké-Body adds attacks (Mew ex's Versatile)."""

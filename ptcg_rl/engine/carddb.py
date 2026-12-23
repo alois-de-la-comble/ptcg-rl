@@ -50,13 +50,27 @@ class CardDef:
     attacks: tuple[AttackDef, ...] = ()
     power: str | None = None  # Poké-Power name
     body: str | None = None  # Poké-Body name
-    weakness: str | None = None
-    resistance: str | None = None
-    resistance_value: int = 0
+    weaknesses: tuple[str, ...] = ()
+    resistances: tuple[tuple[str, int], ...] = ()  # (type, damage prevented), in printed order
     retreat: int = 0
     provides: str | None = None  # basic energy type code
-    # The simulator uses the first resistance. Retain the others for printed card attributes.
-    extra_resistances: tuple[tuple[str, int], ...] = ()
+
+    @cached_property
+    def resistance_by_type(self) -> dict[str, int]:
+        return dict(self.resistances)
+
+    # Compatibility with the frozen Absolutions agents greedy_v1 and greedy_v2.
+    @cached_property
+    def weakness(self) -> str | None:
+        return self.weaknesses[0] if self.weaknesses else None
+
+    @cached_property
+    def resistance(self) -> str | None:
+        return self.resistances[0][0] if self.resistances else None
+
+    @cached_property
+    def resistance_value(self) -> int:
+        return self.resistances[0][1] if self.resistances else 0
 
     # --- Pokémon ---
     @cached_property
@@ -152,18 +166,14 @@ def _parse_card(raw: dict) -> CardDef:
             evolves_from=raw.get("evolvesFrom"),
             attacks=tuple(_parse_attack(attack) for attack in raw.get("attacks", [])),
             retreat=len(raw.get("retreatCost", [])),
+            weaknesses=tuple(TYPE_CODES[w["type"]] for w in raw.get("weaknesses", [])),
+            resistances=tuple((TYPE_CODES[r["type"]], abs(int(r["value"]))) for r in raw.get("resistances", [])),
         )
         for ability in raw.get("abilities", []):
             if ability["type"] == "Poké-Power":
                 fields["power"] = ability["name"]
             elif ability["type"] == "Poké-Body":
                 fields["body"] = ability["name"]
-        if raw.get("weaknesses"):
-            fields["weakness"] = TYPE_CODES[raw["weaknesses"][0]["type"]]
-        if raw.get("resistances"):
-            resistances = tuple((TYPE_CODES[r["type"]], abs(int(r["value"]))) for r in raw["resistances"])
-            fields["resistance"], fields["resistance_value"] = resistances[0]
-            fields["extra_resistances"] = resistances[1:]
     elif supertype == "Energy" and raw.get("provides"):
         fields["provides"] = TYPE_CODES[raw["provides"][0]]
     return CardDef(**fields)

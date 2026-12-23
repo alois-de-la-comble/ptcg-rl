@@ -426,12 +426,7 @@ class Game:
         owner = self.players[target.owner]
         if target is owner.active:
             amount += attack_damage_bonus(attacker.definition, [card.name for card in (*attacker.energies, *attacker.attached)])
-            attacker_type = attacker.definition.type
-            if target.definition.weakness == attacker_type:
-                amount *= 2
-            if not ignore_resistance and target.definition.resistance == attacker_type:
-                amount -= target.definition.resistance_value
-        amount = max(0, amount)
+            amount = rules.apply_weakness_resistance(attacker.definition, target.definition, amount, ignore_resistance=ignore_resistance)
         target.damage += amount
         self.log_message(f"  {amount} damage to {target.name} ({target.hp_left}/{target.definition.hp} HP left)")
         return amount

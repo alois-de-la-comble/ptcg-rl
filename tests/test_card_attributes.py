@@ -111,7 +111,9 @@ def test_printed_defenses_retreat_and_each_attack_keep_their_types():
     assert flygon["attack_2_cost_C"] == 3
     vibrava = attributes("Vibrava δ")
     assert vibrava["resistance_L"] == vibrava["resistance_F"] == 0.3
-    assert card_db()["Vibrava δ"].resistance == "L"  # existing simulator rule
+    dual = replace(card_db()["Vibrava δ"], weaknesses=("C", "P"))
+    row = dict(zip(ATTRIBUTES, card_attributes(dual), strict=True))
+    assert row["weakness_C"] and row["weakness_P"] and not row["weakness_F"]
     assert attributes("Eevee")["attack_1_present"] and not attributes("Eevee")["attack_1_damage"]
     assert not any(v for k, v in attributes("Nidoqueen δ").items() if k.startswith("attack_2_"))
 
