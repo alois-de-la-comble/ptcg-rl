@@ -141,3 +141,23 @@ Les poids égaux de l’exemple illustrent le format. Ils n’ont pas été ajus
 - L’enregistrement écrit `record.json` et `matchups.json` à côté des fichiers de parties. La graine d’une partie fixe son matchup même si les processus changent. Pour poursuivre un enregistrement, gardez la même liste dans le même ordre. Les anciennes options `--matchup` et `--teacher` fonctionnent encore pour une seule entrée.
 - Le clonage lit `record.json` automatiquement. Si vous fournissez un `--config`, il doit contenir la même liste de matchups que l’enregistrement. Le clonage et PPO sauvegardent tous deux la liste dans `matchups.json`, `config.json` et `latest.pt`. La liste PPO contient les poids effectifs des adversaires et les adversaires d’évaluation. Vous pouvez la repasser à `--config`.
 - PPO prend la première liste disponible, dans l’ordre suivant. D’abord le `--config` explicite, puis le point de contrôle repris, puis le point de contrôle de `--init`. Les réglages de chaque ligne priment sur les valeurs globales. Pour remplacer la liste elle-même, passez le fichier modifié avec `--config`. Gardez le point de contrôle original du clone à disposition pour l’ancrage de PPO.
+
+## Comparer les attributs imprimés des cartes sur Flygon ex
+
+Utilisez deux dossiers de sortie distincts et un nouveau dossier d’enregistrement. Lancez les commandes dans cet ordre pour que la seconde réutilise les fichiers de parties de la première. Les anciens enregistrements sans les six caractéristiques par Pokémon et les cinq par option ne contiennent pas ces colonnes. Il faut donc les refaire.
+
+```bash
+uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json \
+  --record-data runs/af-shared-games --run runs/af-without --no-clone-card-attributes
+uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json \
+  --record-data runs/af-shared-games --run runs/af-with --clone-card-attributes
+```
+
+| Paramètre JSON | Par défaut | Ce que reçoit le réseau quand l’option est active |
+|---|---|---|
+| `clone.net.computed_features` | `true` | Les estimations de l’heuristique sur les dégâts, les K.O. et les besoins en Énergie |
+| `clone.net.card_attributes` | `false` | Une projection apprise des attributs imprimés, ajoutée à chaque représentation de carte |
+
+Les deux commandes conservent les entrées de l’heuristique. Pour isoler les attributs imprimés en désactivant ces entrées, ajoutez `--no-clone-computed-features` aux **deux** commandes. Pour comparer l’ajout des deux types d’entrées à l’absence des deux, ajoutez cette option uniquement à la première commande. L’encodeur enregistre les mêmes colonnes dans tous les cas. Le modèle met à zéro les entrées de l’heuristique lorsqu’elles sont désactivées. Un entraînement PPO initialisé à partir du clone hérite des deux options de son point de contrôle. Pour lancer PPO à partir d’un réseau neuf, réglez ces options dans `train.net`.
+
+Comparez le taux d’accord du clone et son entropie croisée sur les mêmes décisions de validation, puis les taux de victoire d’évaluation séparément pour chaque matchup. Cette procédure utilise une seule graine d’entraînement et une collecte PPO asynchrone. Répétez-la avec des graines appariées pour estimer la variabilité. Ajoutez `--train-reproducible` aux deux commandes pour fixer les quotas des processus de collecte. Les trajectoires PPO peuvent tout de même diverger lorsque les politiques diffèrent.

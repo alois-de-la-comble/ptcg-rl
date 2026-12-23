@@ -220,14 +220,14 @@
       <p>Le réseau lit des <b>tokens</b> (un vecteur par élément du plateau), auxquels s’ajoutent quelques nombres globaux. <code>rl/encode.py</code> transforme le dictionnaire d’observation en cette structure.</p>
       <div class="uml-grid">
         <div class="uml"><h5>Encoded <small>une observation</small></h5><ul>
-          <li>zones: (11, C) float <span class="cm"># quantités de cartes par zone</span></li>
+          <li>zones: (12, C) float <span class="cm"># quantités de cartes par zone</span></li>
           <li>token_ints: (T, 5) int <span class="cm"># carte, base, zone, propriétaire, position</span></li>
-          <li>token_floats: (T, 14) float <span class="cm"># PV, dégâts, nombre d’Énergies, États Spéciaux, indicateurs</span></li>
-          <li>token_energy: (T, E) float <span class="cm"># quantité attachée de chaque carte Énergie</span></li>
+          <li>token_floats: (T, 23) float <span class="cm"># PV, dégâts, nombre d’Énergies, États Spéciaux, indicateurs, caractéristiques calculées</span></li>
+          <li>token_energy: (T, E) float <span class="cm"># quantité de chaque carte attachée</span></li>
           <li>globals: (29,) float <span class="cm"># tour, Récompenses, tailles des mains…</span></li>
           <li>decision: (3,) int <span class="cm"># type, source, pointeur vers le sujet</span></li>
           <li>option_ints: (O, 5) int <span class="cm"># type, carte, attaque, zone, pointeur vers la cible</span></li>
-          <li>option_floats: (O, 4) float</li></ul></div>
+          <li>option_floats: (O, 9) float <span class="cm"># quantité, côté de la cible, caractéristiques calculées</span></li></ul></div>
         <div class="uml"><h5>Batch <small>collate(list[Encoded])</small></h5><ul>
           <li>mêmes champs, empilés sur la dimension (B, …)</li>
           <li>complétés jusqu’aux plus grands T et O</li>
@@ -235,9 +235,10 @@
           <li>option_mask: (B, O) bool</li></ul></div>
       </div>
       <ul>
-        <li><b>11 tokens de zone</b> toujours présents, dans un ordre fixe. Côté joueur, la main, la défausse, les cartes non vues, les Récompenses connues, la zone Supporter et les limbes. Côté adversaire, la main connue, la défausse, les cartes non vues, la zone Supporter et les limbes. Chaque token contient le nombre d’exemplaires de chaque nom de carte, divisé par 4. C est le nombre de noms dans le vocabulaire et E le nombre de cartes qu’on peut attacher en tant qu’Énergie.</li>
+        <li><b>12 tokens de zone</b> dans un ordre fixe. Côté joueur, la main, la défausse, les cartes non vues, les Récompenses connues, la zone Supporter et les limbes. Viennent ensuite les zones adverses, soit la main connue, la défausse, les cartes non vues, la zone Supporter et les limbes. Le dernier token représente la carte du dessus du deck du joueur et est masqué lorsque celle-ci est inconnue. Chaque token contient le nombre d’exemplaires de chaque nom de carte, divisé par 4. C est le nombre de noms dans le vocabulaire et E le nombre de cartes qu’on peut attacher en tant qu’Énergie.</li>
         <li><b>Un token par Pokémon en jeu</b> (T ≤ 12), avec des champs entiers représentés par des vecteurs d’embedding et des valeurs numériques à projeter.</li>
-        <li><b>Pointeurs.</b> La séquence lue par le réseau est <code>[summary, 11 zone tokens, Pokémon tokens]</code>. La cible d’une option ou le sujet de la décision est un indice dans cette séquence. L’indice 0 pointe vers le résumé et représente l’absence de cible.</li>
+        <li><b>Caractéristiques calculées</b> (<code>rl/features.py</code>). On fournit au réseau les calculs que ferait l’heuristique, ce qui lui évite de les reconstruire à partir des identifiants des cartes. Pour chaque Pokémon, on indique l’Énergie qui lui manque pour attaquer, les dégâts qu’il peut infliger au Pokémon Actif adverse avec ses Énergies actuelles ou une fois prêt à attaquer, si ces dégâts suffisent pour un K.O. et la même menace dans l’autre sens. Pour chaque option d’attaque, on indique les dégâts au Pokémon Défenseur, les K.O. et les Récompenses. Pour chaque option d’attachement d’Énergie, on indique de combien elle réduit l’Énergie manquante au Pokémon et s’il peut ensuite attaquer.</li>
+        <li><b>Pointeurs.</b> La séquence lue par le réseau est <code>[summary, 12 zone tokens, Pokémon tokens]</code>. La cible d’une option ou le sujet de la décision est un indice dans cette séquence. L’indice 0 pointe vers le résumé et représente l’absence de cible.</li>
         <li><b>Propriétaire relatif au joueur.</b> 1 désigne le joueur qui décide et 2 son adversaire. Le même réseau joue des deux côtés et sa valeur est toujours exprimée du point de vue du joueur qui décide.</li>
         <li><b>Vocabulaires fixes</b> (<code>rl/vocab.py</code>). Les noms des cartes, des attaques et des sources d’effet sont listés dans <code>data/vocab.json</code> dans un ordre immuable. Les nouvelles cartes s’ajoutent à la fin. L’indice 0 représente l’absence de valeur et sert au remplissage des lots. Un nom inconnu déclenche une erreur, car le convertir silencieusement en 0 masquerait au réseau une évolution du moteur.</li>
       </ul>

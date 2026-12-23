@@ -160,15 +160,15 @@ Le [tutoriel PPO](ppo.fr.html) présente PPO depuis les bases, avec le plan d’
 
 ## 7. Pistes à reprendre quand l’entraînement donne de bons résultats
 
-Notées le 05/12/2026 et à reprendre une fois qu’un agent joue bien. Aucune n’a encore été entamée.
+Idées relevées initialement le 05/12/2026.
 
 - **Détection de tactiques.** Jouer quelques milliers de parties en autojeu et enregistrer les décisions où l’option préférée de l’agent diffère de celle de greedy et où la valeur de l’agent est ensuite nettement plus élevée. Les regrouper par carte et type de décision, avec des parties rejouables dans le navigateur.
 - **Évaluation de vos coups par l’agent dans le navigateur.** Après chaque décision, afficher la probabilité que l’agent attribuait à votre option et celle qu’il préférait. Signaler les désaccords marqués, quand votre option est sous quelques pourcents et que son option préférée se situe bien au-dessus. Afficher sa valeur avant et après.
 - **Affichage des coups adverses dans le navigateur.** Quand l’adversaire agit, afficher pendant environ 2 secondes la carte utilisée et son effet. Pour un effet entre deux Pokémon, les afficher avec une flèche. Pour Cursed Eyes, indiquer l’origine et la destination des marqueurs et la quantité de dégâts déplacée. Appliquer le même principe aux dégâts infligés par une attaque à chaque cible, aux attachements d’Énergie, aux évolutions et aux retraites. Le moteur doit fournir des événements structurés avec l’auteur, l’action, l’origine, la destination et la quantité.
 - **Évaluation en parties appariées.** Jouer deux fois chaque graine en inversant les places pour que les deux agents reçoivent les mêmes mains et Récompenses de départ. Aujourd’hui, `play_match` inverse les places sur des graines successives, ce qui donne des distributions différentes et élargit les marges par l’effet du hasard.
 - **Valeur qui voit les cartes cachées (critique asymétrique).** La valeur sert uniquement pendant l’entraînement et peut donc lire les deux decks, les Récompenses et la main adverse. Elle évalue alors les décisions avec moins de bruit lié au hasard. À essayer si ce bruit ralentit l’apprentissage.
-- **Caractéristiques calculées pour les options et les Pokémon** (noté le 06/12/2026). À partir des seuls identifiants, le réseau doit déduire ce qui décide souvent d’un tour, comme les dégâts immédiats d’une attaque après Faiblesse et Résistance, la possibilité de mettre K.O. et le nombre d’Énergies qui manquent encore à chaque attaque. L’heuristique calcule ces valeurs (`damage_to_active`, `missing_energy` dans `heuristic/attacks.py`). Les ajouter à `option_floats` et aux jetons Pokémon devrait accélérer l’apprentissage. Elles restent valides pour de nouvelles cartes. Il faut entraîner un nouveau clone et le comparer à l’actuel sur les mêmes graines d’évaluation. Les attaques à effets spéciaux doivent reprendre les cas particuliers de l’heuristique pour éviter de produire des caractéristiques trompeuses.
-- **Caractéristiques imprimées sur les cartes** (PV, type, Faiblesse, stade, coût et dégâts des attaques) ajoutées au plongement de l’identifiant. Le gain sera faible avec 26 cartes qui figurent toutes dans chaque partie. Cela devient intéressant à l’ajout de cartes, pour initialiser une nouvelle carte avec un vecteur porteur d’information.
+- **Caractéristiques calculées pour les options et les Pokémon.** Implémentées (section 13).
+- **Caractéristiques imprimées sur les cartes.** Facultatives. La section 14 détaille les entrées et la comparaison.
 
 ## 8. L’entraîneur PPO et la durée estimée de l’entraînement
 
@@ -315,7 +315,7 @@ Les mesures ont conduit à écarter `torch.compile` pour l’inférence dans les
 - `data/vocab.json` énumère dans un ordre fixe les noms des cartes, des attaques, des sources d’effet et des cartes attachables comme Énergie. Les nouveaux noms s’ajoutent uniquement en fin de liste. `uv run python -m ptcg_rl.rl.vocab` ajoute ceux requis par `data/cards.json`. L’import de l’encodeur échoue si un nom manque.
 - Les deux couches dont les entrées étaient indexées par carte sont devenues des tables avec une ligne par nom. `zone_counts = Linear(C + 1)` est devenue `zone_card` (une ligne par carte, pondérée par son décompte) et `zone_total` (la taille de la zone). Les décomptes des Énergies attachées sont passés de `token_floats` à `energy`, avec une ligne par carte Énergie. La somme pondérée des lignes donne le même calcul qu’une couche linéaire sur les décomptes. Le changement porte sur le stockage.
 - Un point de contrôle enregistre ses vocabulaires (`"vocab"`). `PolicyValueNet.from_checkpoint` déplace chaque ligne à l’indice de son nom dans les vocabulaires actuels (`adapt_state`) et initialise de nouvelles lignes pour les noms inconnus. Le catalogue détermine environ 22 700 des 711 000 paramètres. Le transformeur et les têtes en sont indépendants.
-- Les anciens points de contrôle (sans `"vocab"`) se chargent toujours. Leurs vocabulaires correspondent aux premiers noms des vocabulaires actuels. `_upgrade_layers` convertit les deux anciennes couches linéaires en tables. Les anciens fichiers de parties de l’enseignant sont convertis au chargement (`encode.upgrade_arrays`). Les tableaux enregistrés avec moins de cartes reçoivent des zéros pour les nouvelles.
+- Les anciens points de contrôle (sans `"vocab"`) se chargent toujours. Leurs vocabulaires correspondent aux premiers noms des vocabulaires actuels. `_upgrade_layers` convertit les deux anciennes couches linéaires en tables. Les fichiers de parties de l’enseignant enregistrés avec moins de cartes reçoivent des zéros pour les nouvelles (`encode.upgrade_arrays`). Les fichiers qui précèdent les caractéristiques calculées (section 13) ne peuvent pas être complétés et doivent être enregistrés à nouveau.
 - Reprendre un entraînement depuis un point de contrôle ancien ou muni d’autres vocabulaires convertit les poids et les instantanés, puis réinitialise les moments d’Adam. Leur stockage dépend de l’ordre et de la forme des paramètres, qui ont changé.
 
 **Vérifications.** Sur 1 156 observations issues de 6 parties aléatoires, les points de contrôle convertis de `runs/clone0`, `runs/warm-check` et `runs/mac-check` donnent les mêmes logits et valeurs qu’avant (écart maximal de 1e-5, mêmes choix). Sur 3 fichiers d’anciennes parties de l’enseignant, le clone converti est d’accord avec greedy dans 72,2 % des cas, soit un niveau comparable à celui de sa dernière époque d’entraînement (72,7 %).
@@ -326,7 +326,7 @@ Les mesures ont conduit à écarter `torch.compile` pour l’inférence dans les
 
 Les réseaux entraînés sont partagés sur le Hugging Face Hub. `data/models.json` les recense avec les matchups joués par chacun (`deck` contre `against`). Voir le [guide de publication des modèles](publishing-models.fr.md). La liste réside dans le dépôt car un réseau ne se charge qu’avec le code d’entraînement correspondant. Par exemple, `runs/clone-feat` et `runs/clone-nofeat`, entraînés dans une branche qui propose le réglage `computed_features`, ne se chargent pas sur `main`. Les fichiers partagés sont des safetensors épinglés par commit et sha256, ce qui permet d’intégrer un modèle tiers sans exécuter son code. Un modèle partagé joue avec la spécification `policy:model=<id>`. Pour le matchup choisi, le navigateur propose les agents intégrés et les modèles capables de jouer le camp concerné.
 
-## 13. Inférence GPU pour les processus de collecte (13/12/2026)
+## 12b. Inférence GPU pour les processus de collecte (13/12/2026)
 
 **Motivation.** Le profil d’un processus en autojeu pur sur le M5 attribue 46 % du temps à la propagation avant du réseau, 27 % à l’encodage, 13 % au moteur, 8 % à `observe` et 3 % à la constitution du lot. Le moteur seul prend 6 à 8 µs par décision. Un portage en Rust ou en C++ rapporterait donc quelques pourcents au maximum tant que le réseau tourne sur les CPU des processus de collecte. Le déplacer vers le GPU est prioritaire. L’accélération du moteur et de l’encodeur vient ensuite.
 
@@ -350,3 +350,62 @@ Sur le Mac, le bilan est mitigé. Le processus principal attend MPS environ 17 m
 **Âge des données.** Davantage de parties en cours donnent de meilleurs lots au GPU, mais vieillissent les étapes. Avec 8 processus × 128 parties pour 65 536 décisions par itération, le décalage est d’environ 1,4 mise à jour (0,7 avec 64 parties). Augmenter `--decisions` en même temps que `--games-in-flight`.
 
 **Mesure complémentaire sur le miroir Absolutions.** La collecte est passée d’environ 18 à 16,5 secondes par itération dans la configuration testée, soit 1,5 seconde ou 8,3 % de temps de collecte en moins. Le gain sur une itération complète reste à mesurer. Le serveur et ses files d’envoi sont isolés dans `ptcg_rl/rl/inference.py`. Comparez les deux modes avec les mêmes paramètres de `scripts/bench_collect.py`. Les deux demi-lots changent la suite des graines.
+
+## 13. Caractéristiques calculées à partir de l’heuristique (07/12/2026)
+
+**Motivation.** À partir des seuls identifiants de carte, le réseau doit apprendre, pour chaque attaquant et défenseur, combien de dégâts une attaque inflige après Faiblesse et Résistance, si elle met K.O. et combien d’Énergies lui manquent encore. Greedy fonde ses décisions sur ces mêmes valeurs. `rl/features.py` les calcule avec les fonctions de l’heuristique (`heuristic/attacks.py`) et les ajoute aux entrées.
+
+| Emplacement | Valeurs |
+|---|---|
+| Chaque Pokémon en jeu, face à l’Actif adverse | Énergies manquantes pour l’attaque la moins coûteuse, dégâts qu’il peut infliger maintenant et possibilité de K.O., dégâts une fois chargé, dégâts que l’Actif adverse peut lui infliger maintenant (comme s’il était Actif) et possibilité de K.O. |
+| Option d’attaque | Dégâts au Pokémon Défenseur, K.O. et Récompenses correspondantes (meilleure cible pour une attaque qui en choisit une) |
+| Attachement d’Énergie | Nombre d’Énergies manquantes économisées pour pouvoir attaquer et possibilité d’attaquer après l’attachement |
+
+Ces valeurs ignorent, comme l’heuristique, les États Spéciaux qui empêchent d’attaquer et les effets autres que les dégâts. Elles utilisent uniquement les informations visibles. Leur ajout à la fin de `token_floats` et de `option_floats` permet de charger les anciens points de contrôle avec des poids nuls sur ces entrées et de jouer exactement comme avant. `NetConfig.computed_features=False` les lit comme des zéros pour les comparaisons (`scripts/clone.py fit --no-computed-features`).
+
+**Expérience.** 4 000 parties de `greedy:plan_depth=0` enregistrées une fois (425 529 décisions, `runs/greedy0f-games`), puis deux clones avec et sans ces caractéristiques, entraînés avec les mêmes réglages et la même graine que `runs/clone0` (8 époques, mini-lots de 1 024, MPS). L’évaluation a joué 405 parties contre `greedy:plan_depth=0` sur les mêmes distributions.
+
+| | Sans (`runs/clone-nofeat`) | Avec (`runs/clone-feat`) |
+|---|---|---|
+| Accord avec greedy sur les parties réservées | 70,9 % | 72,7 % |
+| Entropie croisée sur les parties réservées | 0,770 | 0,724 |
+| Taux de victoire contre greedy | 34,6 % ± 4,6 | **44,0 % ± 4,8** |
+
+`runs/clone0`, entraîné avant l’ajout de ces caractéristiques sur des parties enregistrées de la même façon, a gagné 35,6 % du temps, en ligne avec l’autre clone sans caractéristiques. Le gain est d’environ 9 points de taux de victoire, soit environ 2,7 erreurs-types, avec une seule graine d’entraînement par variante.
+
+Accord sur les données réservées par type d’option choisie par greedy, pour les décisions à plusieurs options. Le gain se concentre sur les choix directement renseignés par ces caractéristiques.
+
+| Choix de greedy | Décisions | Avec | Sans |
+|---|---|---|---|
+| Retraite | 447 | 51,2 % | 43,2 % |
+| Attachement | 3 110 | 60,2 % | 55,6 % |
+| Attaque | 2 412 | 79,3 % | 75,4 % |
+| Fin du tour | 945 | 77,0 % | 74,2 % |
+| Carte, Dresseur, cible, Pokémon de base, évolution, etc. | 14 838 | +0,7 point en moyenne | |
+
+Le taux de victoire progresse donc plus que l’accord global. Les caractéristiques changent peu de décisions, mais celles-ci décident des parties, comme le choix de l’attaque, du Pokémon à charger ou du moment où battre en retraite.
+
+**Coût.** L’encodage passe de 26 à 86 µs par décision, essentiellement dans les calculs des dégâts et des menaces par Pokémon. Enregistrer les parties de greedy a pris 7 % de plus, car greedy y domine le temps. En collecte PPO, où l’encodage représentait environ 10 % du temps d’un processus, prévoir un ralentissement d’environ 20 % tant que les caractéristiques ne sont pas mises en cache. Les mêmes paires de Pokémon reviennent à chaque décision du tour, ce dont l’heuristique tire déjà parti.
+
+**Décision.** Les caractéristiques sont activées par défaut. Initialiser PPO depuis un clone qui les utilise. Pour l’entraînement sur Ubuntu, réenregistrer les parties de l’enseignant, car les anciens fichiers sont refusés faute de ces caractéristiques.
+
+## 14. Attributs imprimés sur les cartes
+
+`card_attributes` est désactivé par défaut. Une fois activé, chaque carte reçoit un vecteur additif partagé entre ses rôles de Pokémon, de base d’une pile d’évolution, d’option, de source de décision, de carte attachée ou de carte dans une zone. Pour une carte c, ce vecteur vaut `attributes(c) @ W`. Pour une défausse, l’entrée supplémentaire est la somme de ces vecteurs, chacun pondéré par le nombre d’exemplaires divisé par quatre, comme pour les identifiants de carte appris. La projection est initialisée à zéro et ne consomme aucun tirage aléatoire. À largeur 128, elle ajoute 79 × 128 = 10 112 paramètres entraînables. L’architecture peut apprendre une direction partagée pour les décomptes de Pokémon, à condition d’apprendre à l’exploiter en entraînement.
+
+Les 31 premières entrées de `rl/attributes.py` sont trois indicateurs de catégorie principale, trois indicateurs de niveau d’évolution, les PV divisés par 100, les indicateurs ex et δ, deux indicateurs distincts pour Poké-Power et Poké-Body, les Récompenses divisées par deux (zéro hors Pokémon), neuf types de Pokémon, un nombre d’unités d’Énergie et neuf nombres d’unités qui fournissent chaque type. Les PV et les Récompenses suivent les échelles déjà utilisées par les entrées de Pokémon et d’attaque. Ces conventions n’ont pas été calibrées contre le taux de victoire.
+
+Le catalogue actuel ajoute 48 entrées. Tous les coûts sont exprimés en unités d’Énergie brutes. Les dégâts et la Résistance utilisent la même échelle que les PV. Ces échelles ne sont pas calibrées.
+
+| Champ imprimé | Entrées | Encodage |
+|---|---:|---|
+| Faiblesse | 9 | Un indicateur par type. Toutes les Faiblesses imprimées du catalogue actuel valent ×2. |
+| Résistance | 9 | Dégâts évités par type, divisés par 100. Vibrava δ vaut 0,3 pour Électrique et 0,3 pour Combat. Le simulateur applique la réduction qui correspond au type de l’attaquant. |
+| Retraite | 1 | Nombre d’unités d’Énergie. |
+| Sous-type de Dresseur | 3 | Supporter, Stade, Objet. |
+| Sous-type d’Énergie | 2 | Énergie de base ou spéciale. Les deux indicateurs valent zéro pour un Pokémon attachable comme Énergie. |
+| Attaques | 24 | Deux attaques dans l’ordre imprimé, chacune avec un indicateur de présence, les dégâts de base divisés par 100, un indicateur pour le signe + et neuf décomptes du coût par type. Les entrées d’une attaque absente valent toutes zéro. |
+
+Reactive Blast donne 0,4 et un indicateur positif pour le signe +. Une case de dégâts vide donne zéro même si le texte de l’attaque inflige des dégâts. Le nombre d’emplacements d’attaque suit le nombre maximum d’attaques sur une carte du catalogue. De nouveaux emplacements ajoutent des colonnes à la fin. Les points de contrôle existants reçoivent des poids nuls sur les nouvelles lignes pour pouvoir les apprendre à partir des mêmes enregistrements. À la reprise de PPO, le contrôle de forme existant réinitialise les moments d’Adam lorsque la projection grandit.
+
+Le moteur calcule les unités d’Énergie comme si la carte était attachée seule. Une Rainbow Energy fournit une unité de plusieurs types possibles. Multi Energy peut fournir des types différents selon les autres cartes attachées. Holon's Castform est un Pokémon dans la défausse, même s’il peut fournir deux unités une fois attaché. Les effets conditionnels et les résultats des attaques relèvent des entrées distinctes provenant de l’heuristique. Le [guide d’expérience](../configs/README.fr.md) montre comment activer ou désactiver indépendamment les deux groupes.
