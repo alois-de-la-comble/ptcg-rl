@@ -28,6 +28,32 @@ RETRY_INTERVAL = 5 * 60
 MAC_ASSET = "ptcg-play-macos-arm64.tar.gz"
 
 
+def current_bundle() -> Path:
+    directory = Path(sys.executable).resolve().parent
+    if directory.parts[-2:] == ("Contents", "MacOS"):
+        return directory.parent.parent
+    return directory
+
+
+def _metadata(bundle: Path) -> Path:
+    if bundle.suffix == ".app":
+        return bundle / "Contents/Resources/release.json"
+    return bundle / "release.json"
+
+
+def _binary(bundle: Path) -> Path:
+    if bundle.suffix == ".app":
+        return bundle / "Contents/MacOS/ptcg-play"
+    return bundle / BINARY
+
+
+def _launchable(bundle: Path) -> bool:
+    binary = _binary(bundle)
+    libraries = bundle / ("Contents/Frameworks" if bundle.suffix == ".app" else "_internal")
+    return (not bundle.is_symlink() and libraries.is_dir() and not binary.is_symlink()
+            and binary.is_file() and os.access(binary, os.X_OK))
+
+
 @dataclass(frozen=True)
 class Build:
     run: int
@@ -37,12 +63,16 @@ class Build:
     @classmethod
     def read(cls, directory: Path) -> Build | None:
         try:
-            build = cls(**json.loads((directory / "release.json").read_bytes()))
+            build = cls(**json.loads(_metadata(directory).read_bytes()))
             if type(build.run) is int and build.run > 0 and build.tag and build.asset:
                 return build
         except (OSError, ValueError, TypeError):
             pass
         return None
+
+    @property
+    def install_name(self) -> str:
+        return f"run-{self.run}.app" if self.asset == MAC_ASSET else f"run-{self.run}"
 
 
 def stamp_release(directory: Path, asset: str) -> None:
@@ -104,9 +134,9 @@ def _extract(archive: Path, destination: Path, *, windows: bool) -> None:
 
 
 def install(root: Path, download: Download, progress: Callable[[int], None]) -> None:
-    """Publish a complete folder in one rename on the same filesystem as the launcher."""
+    """Publish a complete folder in one rename on the same filesystem as the staging area."""
     updates = root / UPDATES
-    updates.mkdir(exist_ok=True)
+    updates.mkdir(parents=True, exist_ok=True)
     if updates.is_symlink():
         raise ValueError("Invalid updates directory")
     with tempfile.TemporaryDirectory(dir=updates) as temporary:
@@ -127,11 +157,10 @@ def install(root: Path, download: Download, progress: Callable[[int], None]) -> 
                 raise ValueError("Download failed verification")
 
         _extract(archive, work / "unpacked", windows=download.build.asset.endswith(".zip"))
-        bundle = work / "unpacked" / "ptcg-play"
-        if (bundle.is_symlink() or (bundle / BINARY).is_symlink() or Build.read(bundle) != download.build or not (bundle / "_internal").is_dir()
-                or not (bundle / BINARY).is_file() or not os.access(bundle / BINARY, os.X_OK)):
+        bundle = work / "unpacked" / ("ptcg-play.app" if download.build.asset == MAC_ASSET else "ptcg-play")
+        if not _launchable(bundle) or Build.read(bundle) != download.build:
             raise ValueError("Wrong or incomplete game bundle")
-        destination = updates / f"run-{download.build.run}"
+        destination = updates / download.build.install_name
         if destination.exists():
             raise ValueError("This update directory already exists")
         bundle.rename(destination)
@@ -146,7 +175,7 @@ def _launch(binary: Path) -> None:
         if "LD_LIBRARY_PATH_ORIG" in env:
             env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
     if os.name == "nt":
-        # Keep the console attached until the new server exits.
+        # Windows cannot replace the running process with execve.
         try:
             raise SystemExit(subprocess.call(args, env=env))
         except KeyboardInterrupt:
@@ -159,7 +188,7 @@ def installed(root: Path, asset: str) -> Iterator[tuple[int, Path]]:
         if folder.is_symlink() or not folder.is_dir():
             continue
         build = Build.read(folder)
-        if build and build.asset == asset and folder.name == f"run-{build.run}":
+        if build and build.asset == asset and folder.name == build.install_name:
             yield build.run, folder
 
 
@@ -172,7 +201,7 @@ def keep_in_use(directory: Path, *, exclusive: bool = False) -> Iterator[None]:
     else:
         import fcntl
 
-        with (directory / "release.json").open("rb") as file:
+        with _metadata(directory).open("rb") as file:
             mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
             fcntl.flock(file, mode | fcntl.LOCK_NB)
             yield
@@ -182,20 +211,24 @@ def start() -> Updater | None:
     """Called before loading the game. A source checkout never executes an installed binary."""
     if not getattr(sys, "frozen", False) or "--original" in sys.argv[1:]:
         return None
-    directory = Path(sys.executable).resolve().parent
+    directory = current_bundle()
     current = Build.read(directory)
     if not current:
         return None
-    root = directory.parent.parent if directory.parent.name == UPDATES else directory
+    if current.asset == MAC_ASSET:
+        # The original app may be read-only or translocated by macOS.
+        root = Path.home() / "Library/Application Support/ptcg-play"
+    else:
+        root = directory.parent.parent if directory.parent.name == UPDATES else directory
     updates = root / UPDATES
     if updates.is_symlink():
         return None
     for run, folder in sorted(installed(root, current.asset), reverse=True):
         if run <= current.run:
             break
-        if (folder / "_internal").is_dir() and not (folder / BINARY).is_symlink():
+        if _launchable(folder):
             try:
-                _launch(folder / BINARY)
+                _launch(_binary(folder))
             except OSError as error:
                 print(f"Could not start build {run}: {error}", file=sys.stderr)
     return Updater(root, current)

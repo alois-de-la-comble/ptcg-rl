@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.request
@@ -23,6 +24,9 @@ from ..engine import card_db
 from ..engine.carddb import DATA_DIR
 
 IMAGE_DIR = DATA_DIR / "images"
+if sys.platform == "darwin" and getattr(sys, "frozen", False):
+    # Keep the signed Finder bundle read-only, even when it runs from a translocated path.
+    IMAGE_DIR = Path.home() / "Library" / "Caches" / "ptcg-play" / "images"
 WIDTH = 600
 TIMEOUT = 20  # seconds; offline, the request fails long before
 CARD_BACK = "back"  # served as /images/back.jpg; style.css draws a back while it is missing

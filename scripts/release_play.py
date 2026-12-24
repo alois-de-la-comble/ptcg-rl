@@ -61,9 +61,9 @@ def prepare(tag, run):
             raise RuntimeError(f"A release already exists for {tag}")
     body = (
         f"<!-- ptcg-play run={run} -->\n"
-        "Download the archive for your OS and CPU. Extract the entire folder, run "
-        "`ptcg-play` (Windows: `ptcg-play.exe`) and open http://127.0.0.1:8000. "
-        "Keep the terminal open. Trained models are included. Card images download on first use."
+        "Extract the archive for your platform and open `ptcg-play.app` on macOS, "
+        "`ptcg-play.exe` on Windows or `ptcg-play` on Linux. The game opens in your browser. "
+        "Click **Quit** to stop the app. Trained models are included. Card images download on first use."
     )
     return api("POST", "releases", tag_name=tag, name=f"PTCG Play {tag}", body=body, draft=True)["id"]
 
@@ -107,8 +107,12 @@ def stamp_macos(archive, tag, run):
         root = Path(temp)
         shutil.unpack_archive(archive, root, filter="data")
         metadata = {"run": run, "tag": tag, "asset": archive.name}
-        (root / "ptcg-play/release.json").write_text(json.dumps(metadata), encoding="utf-8")
-        stamped = shutil.make_archive(str(root / "stamped"), "gztar", root, "ptcg-play")
+        app = root / "ptcg-play.app"
+        (app / "Contents/Resources/release.json").write_text(json.dumps(metadata), encoding="utf-8")
+        # The metadata is a sealed resource. Renew the ad hoc signature before publishing.
+        subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+        stamped = shutil.make_archive(str(root / "stamped"), "gztar", root, app.name)
         Path(stamped).replace(archive)
 
 

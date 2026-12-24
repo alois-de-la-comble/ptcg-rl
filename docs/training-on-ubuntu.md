@@ -216,7 +216,7 @@ OMP_NUM_THREADS=1 uv run python scripts/simulate.py --agents policy:checkpoint=r
 **On the Ubuntu machine, from another computer.** Start the game server on Ubuntu (it only listens locally):
 
 ```bash
-uv run python scripts/play.py --agent policy:checkpoint=runs/warm/latest.pt
+uv run python scripts/play.py --no-browser --agent policy:checkpoint=runs/warm/latest.pt
 ```
 
 Then, on your own computer, forward its port through SSH and open http://127.0.0.1:8000. One SSH connection can forward TensorBoard too:

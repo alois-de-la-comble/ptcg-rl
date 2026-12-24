@@ -80,12 +80,52 @@ def test_macos_owner_upload_and_draft_metadata(tmp_path, monkeypatch):
     item["assets"][0]["uploader"] = {"login": "alois-de-la-comble"}
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(json.dumps([item]).encode()))
     assert updates.latest(replace(CURRENT, asset=mac.asset)).build == mac
-    (tmp_path / "ptcg-play").mkdir()
+    (tmp_path / "ptcg-play.app/Contents/Resources").mkdir(parents=True)
     file = tmp_path / mac.asset
-    shutil.make_archive(str(tmp_path / "ptcg-play-macos-arm64"), "gztar", tmp_path, "ptcg-play")
+    shutil.make_archive(str(tmp_path / "ptcg-play-macos-arm64"), "gztar", tmp_path, "ptcg-play.app")
+    sign = Mock()
+    monkeypatch.setattr("scripts.release_play.subprocess.run", sign)
     stamp_macos(file, mac.tag, mac.run)
     shutil.unpack_archive(file, tmp_path / "result", filter="data")
-    assert updates.Build.read(tmp_path / "result/ptcg-play") == mac
+    assert updates.Build.read(tmp_path / "result/ptcg-play.app") == mac
+    assert [call.args[0][:2] for call in sign.call_args_list] == [["codesign", "--force"], ["codesign", "--verify"]]
+
+
+def test_finder_app_installs_and_activates_outside_the_original_bundle(tmp_path, monkeypatch):
+    def app(parent, build):
+        contents = parent / "ptcg-play.app/Contents"
+        stamp(contents / "Resources", build)
+        (contents / "Frameworks").mkdir()
+        (contents / "MacOS").mkdir()
+        binary = contents / "MacOS/ptcg-play"
+        binary.write_bytes(b"test")
+        binary.chmod(0o755)
+        return binary
+
+    original = app(tmp_path, replace(CURRENT, asset=updates.MAC_ASSET))
+    new = replace(NEXT, asset=updates.MAC_ASSET)
+    app(tmp_path / "source", new)
+    shutil.make_archive(str(tmp_path / "new"), "gztar", tmp_path / "source", "ptcg-play.app")
+    data = (tmp_path / "new.tar.gz").read_bytes()
+    offer = updates.Download(new, 123, len(data), "sha256:" + hashlib.sha256(data).hexdigest())
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(data))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(original))
+    monkeypatch.setattr(updates.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(updates, "_launch", Mock(side_effect=SystemExit))
+    root = tmp_path / "Library/Application Support/ptcg-play"
+    assert updates.start().root == root
+    updates.install(root, offer, lambda count: None)
+    with pytest.raises(SystemExit):
+        updates.start()
+    bundle = root / updates.UPDATES / "run-13.app"
+    binary = bundle / "Contents/MacOS/ptcg-play"
+    updates._launch.assert_called_once_with(binary)
+    monkeypatch.setattr(sys, "executable", str(binary))
+    with updates.keep_in_use(updates.current_bundle()):
+        assert updates.start().current == new
+        assert updates.start().root == root
+    assert not (tmp_path / "ptcg-play.app" / updates.UPDATES).exists()
 
 
 def archive(tmp_path, build):

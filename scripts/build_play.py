@@ -27,8 +27,20 @@ def main() -> None:
     archive_format = "zip" if sys.platform == "win32" else "gztar"
     with TemporaryDirectory() as temporary:
         build = Path(temporary)
+        # Stage verified files before packaging so they are inside the macOS app signature.
+        for entry in manifest.models:
+            source = fetch(entry)
+            target = build / "models" / entry.id
+            target.mkdir(parents=True)
+            for name in FILES:
+                shutil.copyfile(source / name, target / name)
+
+        suffix = ".zip" if archive_format == "zip" else ".tar.gz"
+        stamp_release(build, output.name + suffix)
+        metadata = build / "release.json"
+        mac_metadata = sys.platform == "darwin" and metadata.is_file()
         run([
-            "--name", "ptcg-play", "--onedir", "--console", "--noupx",
+            "--name", "ptcg-play", "--onedir", "--windowed", "--noupx",
             "--python-option", "X utf8",
             "--specpath", temporary, "--workpath", str(build / "work"),
             "--distpath", str(build / "dist"), "--paths", str(ROOT),
@@ -36,24 +48,18 @@ def main() -> None:
             "--add-data", f"{ROOT}/data/deck_*.json:data",
             "--add-data", f"{ROOT}/data/vocab.json:data",
             "--add-data", f"{ROOT}/data/models.json:data",
+            "--add-data", f"{build}/models:models",
             "--add-data", f"{ROOT}/ptcg_rl/web/static:ptcg_rl/web/static",
+            *(["--add-data", f"{metadata}:."] if mac_metadata else []),
             "--hidden-import", "huggingface_hub.file_download",
             "--copy-metadata", "huggingface_hub",
             str(ROOT / "scripts" / "play.py"),
         ])
 
-        # Match hub.LOCAL_DIR inside the onedir bundle. Copy only the verified files,
-        # dereferencing the symlinks in the Hugging Face cache.
-        for entry in manifest.models:
-            source = fetch(entry)
-            target = build / "dist" / "ptcg-play" / "_internal" / "models" / entry.id
-            target.mkdir(parents=True)
-            for name in FILES:
-                shutil.copyfile(source / name, target / name)
-
-        suffix = ".zip" if archive_format == "zip" else ".tar.gz"
-        stamp_release(build / "dist" / "ptcg-play", output.name + suffix)
-        archive = shutil.make_archive(str(output), archive_format, build / "dist", "ptcg-play")
+        bundle = "ptcg-play.app" if sys.platform == "darwin" else "ptcg-play"
+        if metadata.is_file() and not mac_metadata:
+            shutil.copyfile(metadata, build / "dist" / bundle / metadata.name)
+        archive = shutil.make_archive(str(output), archive_format, build / "dist", bundle)
         print(f"Built {archive}")
 
 

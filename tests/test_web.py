@@ -120,6 +120,37 @@ def test_server_round_trip():
         server.server_close()
 
 
+def test_only_the_local_desktop_page_can_quit_its_server():
+    server = serve(Session(1, 0, "random"), port=0)
+    base = f"http://127.0.0.1:{server.server_port}"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    def quit_app(token, origin=base):
+        req = urllib.request.Request(base + "/api/quit", json.dumps({"token": token}).encode(), {"Origin": origin})
+        with urllib.request.urlopen(req, timeout=5) as response:
+            return json.load(response)
+
+    try:
+        with urllib.request.urlopen(base + "/api/options") as response:
+            assert "desktopToken" not in json.load(response)
+        with pytest.raises(urllib.error.HTTPError, match="403"):
+            quit_app(None)
+        server.enable_desktop(auto_exit=False)
+        with urllib.request.urlopen(base + "/api/options") as response:
+            token = json.load(response)["desktopToken"]
+        with pytest.raises(urllib.error.HTTPError, match="403"):
+            quit_app("stale")
+        with pytest.raises(urllib.error.HTTPError, match="403"):
+            quit_app(token, "https://example.org")
+        assert quit_app(token) == {"stopped": True}
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_card_images_are_downloaded_the_first_time_they_are_asked_for(tmp_path, monkeypatch):
     downloads = []
 

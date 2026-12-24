@@ -903,7 +903,7 @@ function setupUpdates() {
           received === size ? `Preparing ${tag}…` : `Downloading ${tag} · ${Math.floor(100 * received / size)}%`,
           h("progress", { value: received, max: size, "aria-label": "Download progress" }));
       } else if (state === "ready") {
-        banner.replaceChildren(`${tag} is ready. After your game, restart the server and refresh this page.`,
+        banner.replaceChildren(`${tag} is ready. After your game, quit and reopen the app.`,
           h("button", { onclick: hide }, "Got it"));
       } else {
         const failed = state === "failed";
@@ -959,6 +959,32 @@ function setupPreview() {
 }
 
 // ------------------------------------------------------------------ start
+
+function setupDesktop(token) {
+  const fr = navigator.language.startsWith("fr");
+  const connect = () => new EventSource("/api/tab?token=" + encodeURIComponent(token));
+  let tab = connect();
+  window.addEventListener("pagehide", () => tab.close());
+  window.addEventListener("pageshow", (event) => { if (event.persisted) tab = connect(); });
+
+  const quit = h("button", { id: "quit" }, fr ? "Quitter" : "Quit");
+  document.querySelector(".controls").append(quit);
+  quit.addEventListener("click", async () => {
+    if (!confirm(fr
+      ? "Quitter le jeu dans tous les onglets ? La partie en cours sera perdue."
+      : "Quit the game in all tabs? Your current game will be lost.")) return;
+    quit.disabled = true;
+    try {
+      await api("/api/quit", { token });
+      tab.close();
+      const message = fr ? "Jeu arrêté. Vous pouvez fermer cet onglet." : "Game stopped. You can close this tab.";
+      document.body.replaceChildren(h("main", { class: "stopped" }, h("p", { role: "status" }, message)));
+    } catch (error) {
+      quit.disabled = false;
+      toast(error.message);
+    }
+  });
+}
 
 function setup() {
   document.getElementById("new-game").addEventListener("click", newGame);
@@ -1026,6 +1052,7 @@ function setup() {
     page.cards = await api("/api/cards");
     await refresh();
     await loadOptions();
+    if (page.options.desktopToken) setupDesktop(page.options.desktopToken);
     syncControls();
   } catch (error) {
     toast("Cannot reach the server: " + error.message);

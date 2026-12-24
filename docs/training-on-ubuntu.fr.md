@@ -217,7 +217,7 @@ OMP_NUM_THREADS=1 uv run python scripts/simulate.py --agents policy:checkpoint=r
 **Sur la machine Ubuntu depuis un autre ordinateur.** Démarrez le serveur de jeu sur Ubuntu. Il écoute uniquement en local.
 
 ```bash
-uv run python scripts/play.py --agent policy:checkpoint=runs/warm/latest.pt
+uv run python scripts/play.py --no-browser --agent policy:checkpoint=runs/warm/latest.pt
 ```
 
 Sur votre ordinateur, redirigez son port via SSH et ouvrez http://127.0.0.1:8000. La même connexion SSH peut aussi rediriger le port de TensorBoard.

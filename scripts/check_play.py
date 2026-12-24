@@ -20,18 +20,26 @@ def check(archive: Path) -> None:
     with TemporaryDirectory() as directory:
         root = Path(directory)
         shutil.unpack_archive(archive, root)
+        if sys.platform == "darwin":
+            binary = root / "ptcg-play.app/Contents/MacOS/ptcg-play"
+        else:
+            binary = root / "ptcg-play" / ("ptcg-play.exe" if os.name == "nt" else "ptcg-play")
         if os.getenv("GITHUB_REPOSITORY") == "alois-de-la-comble/ptcg-rl" and os.getenv("GITHUB_REF_TYPE") == "tag":
-            metadata = json.loads((root / "ptcg-play/release.json").read_bytes())
+            folder = root / "ptcg-play.app/Contents/Resources" if sys.platform == "darwin" else binary.parent
+            metadata = json.loads((folder / "release.json").read_bytes())
             expected = {"run": int(os.environ["GITHUB_RUN_NUMBER"]), "tag": os.environ["GITHUB_REF_NAME"],
                         "asset": archive.name}
             if metadata != expected:
                 raise ValueError("Wrong update metadata in game archive")
-        binary = root / "ptcg-play" / ("ptcg-play.exe" if os.name == "nt" else "ptcg-play")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         env = os.environ | {"HF_HUB_OFFLINE": "1", "HF_HUB_CACHE": str(root / "empty-cache")}
-        with subprocess.Popen([binary, "--port", str(port)], cwd=root, env=env) as server:
+        if sys.platform == "darwin":
+            # Do not activate locally installed updates when testing a release.
+            env["HOME"] = str(root)
+            subprocess.run(["codesign", "--verify", "--deep", "--strict", str(root / "ptcg-play.app")], check=True)
+        with subprocess.Popen([binary, "--no-browser", "--port", str(port)], cwd=root, env=env) as server:
             try:
                 verify(server, port, manifest["models"])
             finally:
@@ -41,7 +49,9 @@ def check(archive: Path) -> None:
 def verify(server: subprocess.Popen, port: int, models: list[dict]) -> None:
     def request(path, body=None):
         data = json.dumps(body).encode() if body is not None else None
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", data, timeout=90) as response:
+        origin = f"http://127.0.0.1:{port}"
+        req = urllib.request.Request(origin + path, data, {"Origin": origin, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=90) as response:
             return response.read()
 
     deadline = time.monotonic() + 60
@@ -71,6 +81,9 @@ def verify(server: subprocess.Popen, port: int, models: list[dict]) -> None:
         if result["agent"] != agent or result["steps"] <= state["steps"]:
             raise RuntimeError(f"Failed to play against {agent}")
         print(f"Played against {agent} with the Hub offline")
+    request("/api/quit", {"token": options["desktopToken"]})
+    if server.wait(timeout=10) != 0:
+        raise RuntimeError("The app did not quit cleanly")
 
 
 if __name__ == "__main__":

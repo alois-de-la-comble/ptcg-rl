@@ -11,6 +11,8 @@
     POST /api/play    {index, steps}   steps: the history length the page saw, to ignore double clicks
     POST /api/undo
     POST /api/load    {seed, history, human?, agent?, deck?, agent_deck?}
+    GET  /api/tab                keep the desktop app alive while the tab is open
+    POST /api/quit    {token}    stop the local desktop app
 
 Every game POST answers with the new view. After /api/play and /api/new it also carries "replay": the
 board after each of the agent's moves since then, for the page to show them one by one, and
@@ -22,7 +24,9 @@ Only the standard library is used: one local player needs nothing more. A publis
 from __future__ import annotations
 
 import json
+import secrets
 import threading
+from contextlib import contextmanager
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -45,8 +49,41 @@ CONTENT_TYPES = {
 }
 
 
+class DesktopSession:
+    """Track connected tabs, allowing time to reload or reopen the last one."""
+
+    GRACE_SECONDS = 30
+
+    def __init__(self, server: GameServer):
+        self.server = server
+        self.token = secrets.token_urlsafe()
+        self.lock = threading.Lock()
+        self.tabs = 0
+        self.timer = None
+
+    def schedule_exit(self):
+        self.timer = threading.Timer(self.GRACE_SECONDS, self.server.shutdown)
+        self.timer.daemon = True
+        self.timer.start()
+
+    @contextmanager
+    def connected(self):
+        with self.lock:
+            if self.timer:
+                self.timer.cancel()
+            self.tabs += 1
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.tabs -= 1
+                if not self.tabs:
+                    self.schedule_exit()
+
+
 class GameServer(ThreadingHTTPServer):
     daemon_threads = True
+    desktop: DesktopSession | None = None
 
     def __init__(self, address: tuple[str, int], session: Session):
         super().__init__(address, RequestHandler)
@@ -54,6 +91,12 @@ class GameServer(ThreadingHTTPServer):
         self.lock = threading.Lock()
         self.cards = card_catalogue()
         self.updater: Updater | None = None
+
+    def enable_desktop(self, *, auto_exit: bool) -> None:
+        if self.server_address[0] == "127.0.0.1":
+            self.desktop = DesktopSession(self)
+            if auto_exit:
+                self.desktop.schedule_exit()  # also exit if no browser ever connects
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -69,6 +112,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._send_json(updater.status() if updater else {"state": "disabled"})
             return
         query = parse_qs(url.query)
+        if url.path == "/api/tab":
+            self._watch_tab(query.get("token", [None])[0])
+            return
         if url.path.startswith("/images/"):  # outside the lock: a download must not hold up the game
             self._send_image(url.path.removeprefix("/images/"))
             return
@@ -80,7 +126,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif url.path == "/api/export":
                 self._send_json(self.server.session.export())
             elif url.path == "/api/options":
-                self._send_json(options())
+                data = options()
+                if self.server.desktop:
+                    data["desktopToken"] = self.server.desktop.token
+                self._send_json(data)
             else:
                 self._send_file(STATIC_DIR, url.path.lstrip("/") or "index.html")
 
@@ -91,6 +140,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._update()
                 return
             body = self._read_json()
+            if self.path == "/api/quit":
+                desktop = self.server.desktop
+                if not desktop or body.get("token") != desktop.token or not self._local_origin():
+                    self._send_json({"error": "Quit is only available in the local app"}, HTTPStatus.FORBIDDEN)
+                    return
+                self._send_json({"stopped": True})
+                self.server.shutdown()  # request handlers run outside the serving thread
+                return
             with self.server.lock:
                 moved = self._apply(url.path, body)
                 reveal = bool(body.get("reveal"))
@@ -104,18 +161,36 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def _update(self) -> None:
         # A foreign website must not be able to trigger a local software install.
-        port = self.server.server_port
-        host = self.headers.get("Host")
-        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
         updater = self.server.updater
-        if (not updater or host not in allowed or self.headers.get("Origin") != f"http://{host}"
-                or self.headers.get_content_type() != "application/json"):
+        if not updater or not self._local_origin() or self.headers.get_content_type() != "application/json":
             self._send_json({"error": "Updates require the local game page."}, HTTPStatus.FORBIDDEN)
             return
         run = self._read_json()["run"]
         if type(run) is not int:
             raise ValueError("Invalid release number")
         self._send_json(updater.status(run))
+
+    def _local_origin(self) -> bool:
+        port = self.server.server_port
+        host = self.headers.get("Host")
+        return host in {f"127.0.0.1:{port}", f"localhost:{port}"} and self.headers.get("Origin") == f"http://{host}"
+
+    def _watch_tab(self, token: str | None) -> None:
+        desktop = self.server.desktop
+        if not desktop or token != desktop.token:
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return
+        # EventSource reconnects on interruption. No JS timers to throttle in background tabs.
+        with desktop.connected():
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b": connected\n\n")
+            try:
+                self.rfile.read(1)  # EOF when the browser closes this HTTP/1.0 connection
+            except ConnectionError:
+                pass
 
     def _apply(self, path: str, body: dict) -> bool:
         """Change the session; True when the agent may have moved since (a new game or a move)."""
