@@ -13,19 +13,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def check_macos_libraries(frameworks: Path) -> None:
-    """PyInstaller should link to the bundled torch libraries, even after extraction."""
-    libraries = frameworks / "torch" / "lib"
-    cpu = "libtorch_cpu.dylib"
-    if not (libraries / cpu).is_file() or not (frameworks / cpu).is_file():
-        raise RuntimeError(f"Missing or broken {cpu} in Frameworks or Frameworks/torch/lib")
-    for library in libraries.glob("*.dylib"):
-        alias = frameworks / library.name
-        if alias.exists() and not alias.samefile(library):
-            raise RuntimeError(
-                f"Duplicate {library.name} in Frameworks and Frameworks/torch/lib. "
-                "Install PyInstaller and PyTorch together with the play-build group."
-            )
+def check_runtime(root: Path) -> None:
+    """Check all targets, including the native libraries outside the Python package."""
+    for path in root.rglob("*"):
+        name = path.name.lower()
+        if path.parent.name == "models" and path.is_dir():
+            continue  # model ids are arbitrary
+        if name.startswith(("torch", "libtorch", "libc10", "c10.", "safetensors")) or name.endswith((".pt", ".safetensors")):
+            raise RuntimeError(f"Training dependency in game archive: {path.relative_to(root)}")
 
 
 def check(archive: Path) -> None:
@@ -35,8 +30,8 @@ def check(archive: Path) -> None:
     with TemporaryDirectory() as directory:
         root = Path(directory)
         shutil.unpack_archive(archive, root)
+        check_runtime(root)
         if sys.platform == "darwin":
-            check_macos_libraries(root / "ptcg-play.app/Contents/Frameworks")
             size = sum(p.stat().st_size for p in root.rglob("*") if not p.is_symlink() and p.is_file())
             print(f"macOS: {archive.stat().st_size / 2**20:.2f} MiB compressed, {size / 2**20:.2f} MiB extracted")
             binary = root / "ptcg-play.app/Contents/MacOS/ptcg-play"
@@ -98,7 +93,17 @@ def verify(server: subprocess.Popen, port: int, models: list[dict]) -> None:
         result = json.loads(request("/api/play", move))
         if result["agent"] != agent or result["steps"] <= state["steps"]:
             raise RuntimeError(f"Failed to play against {agent}")
+        restored = json.loads(request("/api/undo", {}))
+        if restored["steps"] != state["steps"]:
+            raise RuntimeError(f"Failed to undo against {agent}")
         print(f"Played against {agent} with the Hub offline")
+    try:
+        request("/api/new", {"agent": "policy:checkpoint=local.pt"})
+    except urllib.error.HTTPError as error:
+        if error.code != 400 or "source version" not in json.load(error)["error"]:
+            raise
+    else:
+        raise RuntimeError("The packaged game accepted a local PyTorch checkpoint")
     request("/api/quit", {"token": options["desktopToken"]})
     if server.wait(timeout=10) != 0:
         raise RuntimeError("The app did not quit cleanly")

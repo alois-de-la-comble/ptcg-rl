@@ -1,3 +1,5 @@
+import sys
+
 from .base import Agent
 from .greedy import GreedyAgent
 from .greedy_v1 import GreedyAgentV1
@@ -9,8 +11,7 @@ class TrainedPolicy(Agent):
     """A trained network, "policy:checkpoint=path" or a published one, "policy:model=id",
     then optionally ",sample=1,temperature=0.5".
 
-    Only a name in AGENTS: it builds a ptcg_rl.rl.policy.PolicyAgent, imported on demand so that the
-    engine and the other agents don't need torch."""
+    Only import the selected runtime when a trained agent is requested."""
 
     name = "policy"
 
@@ -19,12 +20,29 @@ class TrainedPolicy(Agent):
 
     @classmethod
     def with_parameters(cls, parameters: dict[str, str]) -> Agent:
+        if getattr(sys, "frozen", False):
+            if "checkpoint" in parameters:
+                raise ValueError("PyTorch checkpoints require the source version of PTCG Play")
+            from ptcg_rl.rl.onnx_policy import OnnxAgent
+
+            options = policy_options(parameters)
+            return OnnxAgent(parameters["model"], **options)
+
         from ptcg_rl.rl.policy import PolicyAgent
 
         return PolicyAgent.with_parameters(parameters)
 
     def choose(self, observation: dict) -> int:  # pragma: no cover - never instantiated
         raise NotImplementedError
+
+
+def policy_options(parameters: dict[str, str]) -> dict:
+    unknown = set(parameters) - {"checkpoint", "model", "sample", "temperature"}
+    if unknown or len({"checkpoint", "model"} & set(parameters)) != 1:
+        raise ValueError(
+            f"policy takes checkpoint=path or model=id, and optionally sample=0|1 and temperature; got {parameters}"
+        )
+    return {"sample": parameters.get("sample", "0") == "1", "temperature": float(parameters.get("temperature", 1.0))}
 
 
 # Agents that scripts can build by name.

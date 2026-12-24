@@ -14,14 +14,15 @@ Ce guide explique comment partager votre modèle et comment le code retrouve et 
 
 **Pourquoi préciser les duels de decks ?** Un **matchup** est une confrontation entre deux decks, par exemple Absolutions contre Absolutions. Le modèle apprend à jouer un deck face à un deck adverse, soit un **côté** du matchup. Un modèle entraîné à jouer Absolutions contre Gardevoir n’a jamais joué Gardevoir et ne peut donc pas prendre l’autre côté. Certains modèles apprennent à jouer plusieurs côtés en parallèle. Le manifeste les énumère pour chaque modèle et le jeu ne propose le modèle que dans les configurations correspondantes.
 
-**Comment sécuriser le partage ?** Un checkpoint PyTorch (`.pt`) utilise pickle. Son chargement peut exécuter du code arbitraire inclus dans le fichier. Les poids partagés utilisent le format **safetensors**, qui ne contient que des nombres. Le manifeste fixe l’empreinte de chaque fichier. Après intégration de la pull request, même l’auteur ne peut pas substituer d’autres fichiers au modèle sans que la vérification échoue. On peut ainsi accepter des contributions externes.
+**Quels fichiers vérifier ?** Réservez les checkpoints PyTorch (`.pt`) à vos expériences de confiance. Ils peuvent contenir du code exécutable. Pour partager un modèle, le script isole les poids dans un fichier safetensors et exporte un graphe ONNX autonome. Les empreintes SHA-256 garantissent l’intégrité des fichiers. Examinez aussi la provenance du graphe avant d’intégrer une contribution.
 
 ## Contenu d’un modèle partagé
 
-Chaque modèle porte un **identifiant** comme `absolutions-mirror-v1`. Sur le Hub, il occupe le dossier `<id>/` du dépôt de modèles de son auteur. Ce dossier contient deux fichiers.
+Chaque modèle porte un **identifiant** comme `absolutions-mirror-v1`. Sur le Hub, il occupe le dossier `<id>/` du dépôt de modèles de son auteur. Les nouveaux exports contiennent trois fichiers. Les anciens peuvent ne pas avoir de graphe.
 
 | Fichier | Contenu |
 |---|---|
+| `model.onnx` | Graphe autonome pour la version portable, avec ses poids |
 | `model.safetensors` | Poids du réseau |
 | `model.json` | Dimensions du réseau, noms des lignes de ses tables de plongements (pour permettre le chargement après l’ajout de cartes), identifiant, auteur, côtés joués et notes |
 
@@ -35,7 +36,7 @@ Voici l’entrée correspondante dans le manifeste.
       "author": "<your Hub user name>",
       "repo": "<your Hub user name>/ptcg-rl-models",
       "revision": "3f2a9c...",
-      "sha256": {"model.safetensors": "6e7b...", "model.json": "ccfd..."},
+      "sha256": {"model.safetensors": "6e7b...", "model.json": "ccfd...", "model.onnx": "821a..."},
       "plays": [{"deck": "absolutions", "against": "absolutions"}],
       "notes": "PPO 1,000 iterations from the greedy clone; 64% against greedy over 2,000 games"
     }
@@ -78,7 +79,7 @@ hf auth login
 Exportez ensuite le checkpoint, envoyez les fichiers vers votre dépôt de modèles et ajoutez le modèle au manifeste.
 
 ```bash
-uv run python scripts/export_model.py runs/<run>/latest.pt --id <your-name>-absolutions-mirror-v1 \
+uv run --group export python scripts/export_model.py runs/<run>/latest.pt --id <your-name>-absolutions-mirror-v1 \
     --plays absolutions:absolutions --notes "PPO 1,000 iterations from the greedy clone; 64% against greedy over 2,000 games" \
     --upload --repo <your Hub user name>/ptcg-rl-models
 ```
@@ -87,6 +88,8 @@ uv run python scripts/export_model.py runs/<run>/latest.pt --id <your-name>-abso
 - `--plays deck:against` décrit un côté. Répétez l’option pour un modèle qui en joue plusieurs (`--plays absolutions:gardevoir --plays gardevoir:absolutions`).
 - `--repo` désigne votre dépôt de modèles. Le script le crée au besoin. Par défaut, `--author` reprend votre nom d’utilisateur sur le Hub.
 - Le script ne garde que le réseau du checkpoint (`latest.pt` contient aussi l’optimiseur et les versions précédentes), écrit les fichiers dans `models/<id>/` (hors Git) et les envoie.
+
+Le groupe `export` reste facultatif pour les expériences. Le script compare les logits et la valeur du graphe à PyTorch sur une ouverture, une position plus fournie et une ouverture avec remplissage. Il impose une erreur absolue maximale de `0,0001` et exige `-inf` sur les options masquées. Cette marge empirique vaut environ deux fois l’écart maximal observé sur `alois-destiny-mirror-v1` sur Mac ARM64. Un échec bloque l’envoi. Vous pouvez continuer à jouer avec votre checkpoint local.
 
 ### 4. Ouvrir une pull request
 
@@ -122,6 +125,7 @@ La liste propose les agents intégrés (`random`, `greedy`…), qui jouent tous 
 **Partout où vous indiquez un agent.** Utilisez `policy:model=<id>` pour un modèle partagé et `policy:checkpoint=<path>` pour un fichier local.
 
 ```bash
+uv run python scripts/play.py --agent policy:checkpoint=runs/<run>/latest.pt
 uv run python scripts/play.py --agent policy:model=absolutions-mirror-v1
 uv run python scripts/simulate.py --agents policy:model=absolutions-mirror-v1 greedy --games 200
 ```
@@ -132,9 +136,11 @@ from ptcg_rl.agents import make_agent
 agent = make_agent("policy:model=absolutions-mirror-v1,sample=1,temperature=0.5")
 ```
 
+Depuis les sources, les deux commandes de jeu utilisent PyTorch. La version portable propose les modèles embarqués avec ONNX Runtime sur CPU et refuse les `.pt`. Le jeu choisit par défaut le meilleur coup. Avec `sample=1`, les générateurs aléatoires diffèrent entre les deux moteurs, donc une graine identique peut mener à des coups différents.
+
 ## Emplacement des fichiers
 
-Le code cherche dans deux emplacements, dans cet ordre.
+Depuis les sources, seuls les poids et les métadonnées JSON sont nécessaires. Le code cherche dans deux emplacements, dans cet ordre.
 
 1. `models/<id>/`, si les fichiers ont les empreintes indiquées dans le manifeste. La machine qui a exporté le modèle évite ainsi de le télécharger à nouveau.
 2. Le cache Hugging Face (`~/.cache/huggingface/hub`), avec téléchargement du commit du modèle à la première utilisation.

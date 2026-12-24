@@ -9,11 +9,12 @@ Anyone can train a model, upload it to their own Hub repo and open a pull reques
                  "sha256": {"model.safetensors": "...", "model.json": "..."},
                  "plays": [{"deck": "absolutions", "against": "absolutions"}], "notes": "..."}]}
 
-Each model is the folder `<id>/` of its Hub repo, at the commit `revision`. It holds two files:
+Each model is the folder `<id>/` of its Hub repo, at the commit `revision`. It holds the training files:
 `model.safetensors` (the weights, which unlike a pickle can't run code when loaded) and `model.json`
-(the network's sizes, the names of its embedding rows, and the manifest entry). `plays` lists the
-sides a model can take: it plays `deck` against `against`, so a model of one side may not play the
-other. `scripts/export_model.py` writes both files, uploads them and adds the entry.
+(the network's sizes, the names of its embedding rows, and the manifest entry). New exports also include
+`model.onnx`, a self-contained inference graph for desktop releases. Local PyTorch play only needs
+the two training files. `plays` lists the sides a model can take: it plays `deck` against `against`, so a model of one side may not play the
+other. `scripts/export_model.py` writes these files, uploads them and adds the entry.
 
 A model is read from `models/<id>/` when that folder holds the published files (the machine that
 exported it), and otherwise downloaded once to the Hugging Face cache (`~/.cache/huggingface`).
@@ -34,6 +35,8 @@ from ptcg_rl.engine.carddb import DATA_DIR
 MANIFEST = DATA_DIR / "models.json"
 LOCAL_DIR = DATA_DIR.parent / "models"  # exported models, not committed
 FILES = ("model.safetensors", "model.json")
+GRAPH = "model.onnx"
+MODEL_ID = re.compile(r"[a-z0-9][a-z0-9._-]*")
 
 
 @dataclass(frozen=True)
@@ -57,7 +60,7 @@ class ModelEntry:
     id: str
     plays: tuple[Side, ...]
     revision: str | None = None  # commit of the Hub repo; None until uploaded (only a local copy)
-    sha256: tuple[tuple[str, str], ...] = ()  # (file name, digest) for each of FILES
+    sha256: tuple[tuple[str, str], ...] = ()  # (file name, digest) for each published file
     notes: str = ""
     author: str = ""  # who trained it, credited in the browser
     repo: str = ""  # the Hub model repo holding the folder <id>/
@@ -129,11 +132,11 @@ def problems(manifest: Manifest) -> list[str]:
     ids = [entry.id for entry in manifest.models]
     found += [f"{model_id}: listed twice" for model_id in sorted({i for i in ids if ids.count(i) > 1})]
     for entry in manifest.models:
-        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", entry.id):
+        if not MODEL_ID.fullmatch(entry.id):
             found.append(f"{entry.id}: an id is lower case letters, digits, '.', '_' and '-'")
         if not entry.repo or entry.revision is None:
             found.append(f"{entry.id}: not uploaded (no repo or no revision): export it with --upload")
-        if set(dict(entry.sha256)) != set(FILES):
+        if set(dict(entry.sha256)) not in (set(FILES), set(FILES) | {GRAPH}):
             found.append(f"{entry.id}: needs the sha256 of {' and '.join(FILES)}")
         if not entry.plays:
             found.append(f"{entry.id}: plays no matchup")
@@ -147,19 +150,19 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _matches(folder: Path, entry: ModelEntry) -> bool:
+def _matches(folder: Path, entry: ModelEntry, files: tuple[str, ...]) -> bool:
     """Whether `folder` holds the files of `entry`, unchanged."""
     expected = dict(entry.sha256)
-    return all((folder / name).is_file() and sha256(folder / name) == expected.get(name) for name in FILES)
+    return all((folder / name).is_file() and sha256(folder / name) == expected.get(name) for name in files)
 
 
-def fetch(entry: ModelEntry) -> Path:
+def fetch(entry: ModelEntry, files: tuple[str, ...] = FILES) -> Path:
     """The folder holding the files of `entry`: the local export, or a download from the Hub.
 
     Downloads happen once (the Hugging Face cache keeps the files). Every file is checked against
     the digest in the manifest, so a file changed on the Hub, or a corrupted download, is refused."""
     local = LOCAL_DIR / entry.id
-    if _matches(local, entry):
+    if _matches(local, entry, files):
         return local
     if entry.revision is None:
         raise ValueError(f"model {entry.id!r} is not uploaded yet, and models/{entry.id}/ doesn't hold its files")
@@ -170,10 +173,10 @@ def fetch(entry: ModelEntry) -> Path:
     except ImportError as error:  # pragma: no cover - the rl group installs it
         raise ValueError("downloading a model needs huggingface_hub: uv sync --group rl") from error
     paths = [
-        Path(hf_hub_download(entry.repo, f"{entry.id}/{name}", revision=entry.revision)) for name in FILES
+        Path(hf_hub_download(entry.repo, f"{entry.id}/{name}", revision=entry.revision)) for name in files
     ]
     folder = paths[0].parent
-    if not _matches(folder, entry):
+    if not _matches(folder, entry, files):
         raise ValueError(f"the files of model {entry.id!r} don't match their digests in data/models.json")
     return folder
 

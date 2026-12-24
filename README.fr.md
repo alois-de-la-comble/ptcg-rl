@@ -86,11 +86,13 @@ Deux adversaires jouent tous les decks sans téléchargement. `random` choisit u
 ### Améliorer PTCG Play
 
 La [version portable](docs/build-play.fr.md) regroupe Python, le jeu et les modèles entraînés grâce à PyInstaller.
-Le navigateur affiche le plateau et PyTorch exécute le modèle sur le processeur du joueur. Chaque piste peut être explorée indépendamment.
+ONNX Runtime exécute les modèles sur CPU dans la version portable. L’entraînement et le jeu depuis les sources restent sous PyTorch.
+Pour tester directement un checkpoint de confiance, lancez `uv run python scripts/play.py --agent policy:checkpoint=runs/ppo1/latest.pt`.
+Seul [l’export pour publication](docs/publishing-models.fr.md) demande le groupe `export`.
 
-- [ ] **Mesurer ce qui prend de la place sous Windows et Linux.** Suivez le [guide de build](docs/build-play.fr.md) et relevez la taille de l’archive avant et après extraction, les bibliothèques les plus volumineuses et la taille des fichiers du modèle. Sur Mac Apple Silicon, la suppression des doublons et la réduction des dépendances ont déjà permis d’économiser 109 Mio par téléchargement.
+- [ ] **Mesurer ce qui prend de la place sous Windows et Linux.** Suivez le [guide de build](docs/build-play.fr.md) et relevez la taille de l’archive avant et après extraction, les bibliothèques les plus volumineuses et la taille des fichiers du modèle.
 - [ ] **Essayer une fenêtre dédiée avec pywebview.** Réutilisez le [serveur local](ptcg_rl/web/server.py) et l’interface actuelle. Gardez le [lancement dans le navigateur](scripts/play.py) comme solution de repli. Vérifiez que le rechargement préserve la partie et que la fermeture de la fenêtre ou le bouton **Quitter** arrête le serveur.
-- [ ] **Évaluer ONNX Runtime pour l’inférence sur CPU.** Gardez l’entraînement sous PyTorch. Comparez les deux moteurs avec le même [réseau](ptcg_rl/rl/network.py) sur les mêmes positions sauvegardées, en faisant varier le nombre de coups légaux. Comparez les logits et probabilités des coups légaux, le taux d’accord sur le meilleur coup et les valeurs prédites. Vérifiez le masquage des options de remplissage. Mesurez la latence par position et la taille de chaque archive.
+- [ ] **Comparer les performances sur d’autres CPU.** Comparez les latences et le meilleur coup de PyTorch et ONNX Runtime sur les mêmes positions. Faites varier le nombre d’options légales et indiquez le nombre de threads.
 - [ ] **Tester un installateur signé sur une plateforme.** Documentez l’installation, la mise à jour et la désinstallation sur une machine sans Python. Vérifiez qu’on peut toujours jouer hors ligne contre un modèle entraîné et relancer le jeu après une mise à jour interrompue.
 - [ ] **Mesurer le coût des mises à jour.** Pour une version où seul le modèle change, comparez le téléchargement de l’archive complète à celui des seuls fichiers du modèle. Mesurez le volume transféré et le pic d’espace disque occupé. Vérifiez le comportement du jeu si le modèle est incompatible ou si le contrôle d’intégrité échoue.
 

@@ -24,9 +24,9 @@ Moving or deleting an existing tag won’t publish a release.
 
 1. The workflow creates a draft using the automatic `GITHUB_TOKEN` with `contents: write`
    permission. You don’t need a personal secret.
-2. Four machines build the archives in parallel. CI installs the [`play-build` group](../pyproject.toml),
-   including CPU-only PyTorch on Windows and Linux.
-   It skips TensorBoard. Each machine extracts its archive, starts the game and
+2. Four machines build archives in parallel. The [`export` group](../pyproject.toml) checks models
+   against PyTorch. PyInstaller runs in a separate `play-build` environment with ONNX Runtime.
+   Each machine extracts its archive, starts the game and
    [plays a move against each model](../scripts/check_play.py) with the Hub offline.
 3. The machines upload files directly to the draft. Actions keeps no intermediate artifacts
    or dependency caches. Each file must be [smaller than 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas).
@@ -45,7 +45,7 @@ Rerunning an older workflow run never replaces a newer release.
 ### If GitHub cannot find an ARM64 Mac
 
 The previous release stays available until the new one is published. To finish publishing
-from an Apple Silicon Mac, use a tag that includes the `upload-macos` command and the `play-build` group.
+from an Apple Silicon Mac, use a tag that includes the `upload-macos` command and the `export` and `play-build` groups.
 You need the GitHub CLI (`gh`) and an account with permission to publish releases.
 Replace `v0.1.1` with the target tag.
 
@@ -57,7 +57,7 @@ tag=v0.1.1
 git fetch origin "refs/tags/$tag:refs/tags/$tag"
 git worktree add --detach "../ptcg-play-$tag" "refs/tags/$tag"
 cd "../ptcg-play-$tag"
-uv run --isolated --locked --only-group play-build python -X utf8 -m scripts.build_play
+uv run --isolated --locked --only-group export python -X utf8 -m scripts.build_play
 ```
 
 Once all three Windows and Linux jobs succeed, **while the draft still exists** and
@@ -103,7 +103,7 @@ and publishing. Use the repository owner’s GitHub account for the game to acce
 
 [PyInstaller](https://pyinstaller.org/en/stable/) builds for the operating system it runs on.
 Use a native machine, VM or CI job for each target, all at the same Git revision.
-For the following targets, [uv.lock](../uv.lock) lists a PyTorch 2.15.0 wheel for Python 3.13,
+For the following targets, [uv.lock](../uv.lock) lists PyTorch 2.15.0 and ONNX Runtime 1.32.0 wheels for Python 3.13,
 the version [this repository uses](../.python-version).
 
 | Build machine | Expected archive in `dist/` | Local testing |
@@ -121,14 +121,14 @@ dependencies ([Linux compatibility](https://pyinstaller.org/en/stable/usage.html
 ## 2. Build on each machine
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run the commands below
-from the repository root. The [build script](../scripts/build_play.py) uses the `play-build` group
-to install PyInstaller and the inference dependencies together. Both recipes leave your development
-`.venv` intact.
+from the repository root. The [build script](../scripts/build_play.py) prepares models in the `export`
+environment, then calls `uv` to package the game with the `play-build` group.
+Both recipes leave your development `.venv` intact.
 
 **macOS** uses an isolated environment with versions from [uv.lock](../uv.lock).
 
 ```sh
-uv run --isolated --locked --only-group play-build python -X utf8 -m scripts.build_play
+uv run --isolated --locked --only-group export python -X utf8 -m scripts.build_play
 ```
 
 **Windows and Linux** use a fresh build environment. The training lock includes CUDA on Linux,
@@ -137,7 +137,7 @@ so these builds select CPU wheels explicitly. The group pins direct dependencies
 
 ```sh
 uv venv --python 3.13 dist/play-env
-uv pip install --python dist/play-env --torch-backend cpu --group play-build
+uv pip install --python dist/play-env --torch-backend cpu --group export
 uv run --no-project --python dist/play-env python -X utf8 -m scripts.build_play
 ```
 
@@ -145,13 +145,15 @@ The first build needs internet access to download dependencies and models missin
 The script prints the archive path when it finishes. Rebuilding for the same target overwrites
 the previous archive. Keep a copy of each version if you need it.
 
-- The script validates [data/models.json](../data/models.json), then uses
-  [fetch](../ptcg_rl/rl/hub.py) to verify SHA-256 checksums and copy
-  `model.json` and `model.safetensors` for each published model. To add a model,
+- The script checks the hashes in [data/models.json](../data/models.json) and compares the ONNX
+  graph against the safetensors weights loaded in PyTorch. If the manifest predates ONNX or the
+  vocabulary has changed, it re-exports the graph after adapting the embeddings. Only the graphs
+  and a manifest with their hashes go into the game.
+  To add a model,
   [publish it and update the manifest](publishing-models.md), then rebuild.
   Private checkpoints in `runs/` stay out of the archive.
 - [One-folder mode](https://pyinstaller.org/en/stable/operating-mode.html) avoids extracting
-  PyTorch on every launch. Distribute **the entire archive**. It excludes card scans.
+  ONNX Runtime on every launch. Distribute **the entire archive**. It excludes card scans.
   The Mac app downloads scans into `~/Library/Caches/ptcg-play/images/`. On Windows and
   Linux, keep `_internal/` next to the executable and use a writable folder for the game.
 
@@ -163,16 +165,13 @@ On Apple Silicon, run the same check as CI before sharing the archive.
 uv run --no-project --python 3.13 python -X utf8 scripts/check_play.py dist/ptcg-play-macos-arm64.tar.gz
 ```
 
-The [check](../scripts/check_play.py) extracts the archive, verifies the library layout and signature,
-plays a move against each model with the Hub offline and checks that the game quits cleanly.
-With PyInstaller 6.22.3 and PyTorch 2.15.0, our Apple Silicon build went from **283.77 to 174.56 MiB**
-compressed and **1,017.60 to 572.55 MiB** extracted (sum of regular file sizes, excluding symlinks).
-These measurements include the single published model and may change with the contents.
+The [check](../scripts/check_play.py) rejects PyTorch libraries and training weights, verifies
+the macOS signature, plays and undoes a move against each model offline, checks that the game
+rejects local checkpoints and quits cleanly.
 
-The old `--group rl --with pyinstaller` command split PyInstaller and PyTorch across environments.
-PyInstaller collected six libraries twice. In a healthy build, `Contents/Frameworks/libtorch_cpu.dylib`
-points to `torch/lib/libtorch_cpu.dylib` inside that directory. The check compares file identities
-after extraction so it catches separate copies even if their bytes match.
+On the same ARM64 Mac with `alois-destiny-mirror-v1` and PyInstaller 6.22.3, the archive went
+from **174.56 MiB** (PyTorch 2.15.0, commit `aa53450`) to **37.00 MiB** (ONNX Runtime 1.32.0).
+Extracted size fell from **572.55 to 107.92 MiB** excluding symlinks.
 
 Extract the archive outside the repository. Open the following file from your file manager.
 
@@ -216,7 +215,7 @@ $env:HF_HUB_CACHE = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 ```
 
 This test blocks access to the Hub. Images come from a separate service.
-If the test fails, look for both model files under `_internal/models/alois-destiny-mirror-v1/`
+If the test fails, look for `model.onnx` under `_internal/models/alois-destiny-mirror-v1/`
 or `ptcg-play.app/Contents/Resources/models/alois-destiny-mirror-v1/` on macOS.
 
 The build does not provide an installer, publisher signing or notarization. Before public

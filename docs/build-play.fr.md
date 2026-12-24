@@ -25,10 +25,10 @@ Déplacer ou supprimer un tag existant ne déclenche aucune publication.
 
 1. Le workflow prépare un brouillon avec le jeton automatique `GITHUB_TOKEN` et le droit
    `contents: write`. Aucun secret personnel n'est nécessaire.
-2. Quatre machines construisent les archives en parallèle. La CI installe le
-   [groupe `play-build`](../pyproject.toml), dont PyTorch CPU sous Windows et
-   Linux. Elle n'installe pas TensorBoard. Chaque machine extrait son archive, démarre
-   le jeu et [joue un coup contre chaque modèle](../scripts/check_play.py) avec le Hub hors ligne.
+2. Quatre machines construisent les archives en parallèle. Le [groupe `export`](../pyproject.toml)
+   sert à vérifier les modèles avec PyTorch. PyInstaller utilise un second environnement isolé
+   (`play-build`) avec ONNX Runtime. Chaque machine extrait son archive, démarre le jeu et
+   [joue un coup contre chaque modèle](../scripts/check_play.py) avec le Hub hors ligne.
 3. Les machines envoient directement les fichiers au brouillon. Aucun artefact intermédiaire
    ni cache de dépendances Actions n'est conservé. Chaque fichier doit rester
    [strictement sous 2 Gio](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas).
@@ -49,7 +49,7 @@ non numériques. Relancer une ancienne exécution ne remplace jamais une version
 
 La version précédente reste disponible tant que la nouvelle n'est pas publiée.
 Pour terminer la publication depuis un Mac Apple Silicon, utiliser la procédure ci-dessous
-avec un tag qui contient la commande `upload-macos` et le groupe `play-build`. Elle nécessite GitHub CLI (`gh`) avec
+avec un tag qui contient la commande `upload-macos` et les groupes `export` et `play-build`. Elle nécessite GitHub CLI (`gh`) avec
 un compte autorisé à publier. Remplacer `v0.1.1` par le tag visé.
 
 Depuis la racine du dépôt, construire dans une copie propre du tag pendant que le job
@@ -60,7 +60,7 @@ tag=v0.1.1
 git fetch origin "refs/tags/$tag:refs/tags/$tag"
 git worktree add --detach "../ptcg-play-$tag" "refs/tags/$tag"
 cd "../ptcg-play-$tag"
-uv run --isolated --locked --only-group play-build python -X utf8 -m scripts.build_play
+uv run --isolated --locked --only-group export python -X utf8 -m scripts.build_play
 ```
 
 Une fois les trois jobs Windows et Linux réussis, **pendant que le brouillon existe encore**
@@ -110,7 +110,7 @@ utiliser le compte GitHub propriétaire du dépôt.
 
 [PyInstaller](https://pyinstaller.org/en/stable/) construit pour le système sur lequel il s'exécute.
 Utiliser une machine, une VM ou un job de CI natif par cible, avec la même révision Git.
-Voici les cibles pour lesquelles [uv.lock](../uv.lock) référence une roue PyTorch 2.15.0
+Voici les cibles pour lesquelles [uv.lock](../uv.lock) référence des roues PyTorch 2.15.0 et ONNX Runtime 1.32.0
 pour Python 3.13, la version de [ce dépôt](../.python-version).
 
 | Machine de build | Archive attendue dans `dist/` | Validation locale |
@@ -128,14 +128,14 @@ Construire sur la plus ancienne distribution glibc visée qui accepte toutes les
 ## 2. Construire sur chaque machine
 
 Installer [uv](https://docs.astral.sh/uv/getting-started/installation/) puis exécuter les commandes
-ci-dessous depuis la racine du dépôt. Le groupe `play-build` réunit PyInstaller et les dépendances
-d’inférence du [script de build](../scripts/build_play.py) dans un même environnement.
+ci-dessous depuis la racine du dépôt. Le [script de build](../scripts/build_play.py) prépare les modèles dans le groupe
+`export` puis appelle automatiquement `uv` pour créer l’archive avec le groupe `play-build`.
 Les deux procédures préservent le `.venv` de développement.
 
 **Sous macOS**, utiliser un environnement isolé avec les versions de [uv.lock](../uv.lock).
 
 ```sh
-uv run --isolated --locked --only-group play-build python -X utf8 -m scripts.build_play
+uv run --isolated --locked --only-group export python -X utf8 -m scripts.build_play
 ```
 
 **Sous Windows et Linux**, créer un environnement dédié. Le verrou d’entraînement inclut CUDA
@@ -144,7 +144,7 @@ directes et `uv pip install` résout les dépendances transitives indépendammen
 
 ```sh
 uv venv --python 3.13 dist/play-env
-uv pip install --python dist/play-env --torch-backend cpu --group play-build
+uv pip install --python dist/play-env --torch-backend cpu --group export
 uv run --no-project --python dist/play-env python -X utf8 -m scripts.build_play
 ```
 
@@ -152,13 +152,15 @@ Le premier build nécessite Internet pour les dépendances et les modèles absen
 Le script affiche le chemin de l'archive à la fin. Un nouveau build de la même cible remplace
 l'archive précédente. Conserver une copie par version si nécessaire.
 
-- Le script valide [data/models.json](../data/models.json), puis utilise
-  [fetch](../ptcg_rl/rl/hub.py) pour vérifier les empreintes SHA-256 et copier
-  `model.json` et `model.safetensors` de chaque modèle publié. Pour ajouter un modèle,
+- Le script vérifie les empreintes de [data/models.json](../data/models.json) et compare le graphe
+  ONNX aux poids safetensors chargés par PyTorch. Si le graphe est absent du manifeste ou si le
+  vocabulaire a changé, le script réexporte le modèle après adaptation des embeddings. Seuls le
+  graphe de chaque modèle et le manifeste adapté avec ses empreintes sont embarqués.
+  Pour ajouter un modèle,
   [le publier et mettre à jour le manifeste](publishing-models.fr.md), puis reconstruire.
   Les checkpoints privés de `runs/` restent hors de l'archive.
 - Le [format dossier](https://pyinstaller.org/en/stable/operating-mode.html) évite d'extraire
-  PyTorch à chaque lancement. Distribuer **l’archive entière**. Elle ne contient aucune
+  ONNX Runtime à chaque lancement. Distribuer **l’archive entière**. Elle ne contient aucune
   illustration de carte. L’application Mac télécharge les images dans
   `~/Library/Caches/ptcg-play/images/`. Sous Windows et Linux, garder `_internal/` à côté
   de l’exécutable et placer le jeu dans un dossier accessible en écriture.
@@ -171,17 +173,13 @@ Sur Mac Apple Silicon, effectuer le même contrôle que la CI avant de partager 
 uv run --no-project --python 3.13 python -X utf8 scripts/check_play.py dist/ptcg-play-macos-arm64.tar.gz
 ```
 
-Le [contrôle](../scripts/check_play.py) extrait l’archive, vérifie les bibliothèques et la signature,
-joue un coup contre chaque modèle avec le Hub hors ligne et vérifie que le jeu se ferme proprement.
-Avec PyInstaller 6.22.3 et PyTorch 2.15.0, notre build Apple Silicon est passé de **283,77 à 174,56 Mio**
-au téléchargement et de **1 017,60 à 572,55 Mio** après extraction (somme des tailles des fichiers
-ordinaires, hors liens symboliques). Ces mesures incluent le seul modèle publié et dépendent du contenu.
+Le [contrôle](../scripts/check_play.py) refuse les bibliothèques PyTorch et les poids d’entraînement,
+vérifie la signature macOS, joue et annule un coup contre chaque modèle avec le Hub hors ligne,
+vérifie le refus des checkpoints locaux et ferme le jeu.
 
-L’ancienne commande `--group rl --with pyinstaller` séparait PyInstaller et PyTorch dans deux
-environnements. PyInstaller collectait alors six bibliothèques en double. Dans le build corrigé,
-`Contents/Frameworks/libtorch_cpu.dylib` pointe vers `torch/lib/libtorch_cpu.dylib` dans ce même dossier.
-Le contrôle vérifie que les deux chemins désignent le même fichier après extraction, ce qui permet
-de détecter deux copies même si leur contenu est identique.
+Sur le même Mac ARM64 avec `alois-destiny-mirror-v1` et PyInstaller 6.22.3, l’archive est passée
+de **174,56 Mio** (PyTorch 2.15.0, commit `aa53450`) à **37,00 Mio** (ONNX Runtime 1.32.0).
+La taille extraite est passée de **572,55 à 107,92 Mio** hors liens symboliques.
 
 Extraire l’archive en dehors du dépôt. Ouvrir le fichier depuis le gestionnaire de fichiers.
 
@@ -226,7 +224,7 @@ $env:HF_HUB_CACHE = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 ```
 
 Ce test bloque l'accès au Hub. Les images utilisent un service distinct.
-En cas d’échec, vérifier les deux fichiers du modèle dans `_internal/models/alois-destiny-mirror-v1/`
+En cas d’échec, vérifier `model.onnx` dans `_internal/models/alois-destiny-mirror-v1/`
 ou, sous macOS, dans `ptcg-play.app/Contents/Resources/models/alois-destiny-mirror-v1/`.
 
 Le build ne fournit ni installateur, ni signature d’éditeur, ni notarisation. Tester le téléchargement

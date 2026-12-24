@@ -9,10 +9,18 @@ dependencies = []
 dev = ["pytest>=8"]
 # Keep PyInstaller and the inference runtime in one environment, without training tools.
 play-build = [
-    "huggingface-hub==2.6.0",
     "numpy==2.5.5",
     "pyinstaller==6.22.3",
     "pyinstaller-hooks-contrib==2026.11",
+    "onnxruntime==1.32.0",
+]
+# Export is optional: keep the experimentation environment independent of ONNX.
+export = [
+    "huggingface-hub==2.6.0",
+    "numpy==2.5.5",
+    "onnx==1.24.0",
+    "onnxruntime==1.32.0",
+    "onnxscript==0.7.2",
     "safetensors==0.8.0",
     "torch==2.15.0",
 ]

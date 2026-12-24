@@ -86,11 +86,13 @@ These opponents need no download and play every deck: `random`, which picks a le
 ### Help improve PTCG Play
 
 The [portable build](docs/build-play.md) bundles Python, the game and the trained models with PyInstaller.
-The browser displays the board and PyTorch runs on the player's CPU. You can try each idea independently.
+The portable game runs models on CPU with ONNX Runtime. Training and playing from source still use PyTorch.
+Try a trusted checkpoint directly with `uv run python scripts/play.py --agent policy:checkpoint=runs/ppo1/latest.pt`.
+Use the `export` group when [publishing a model](docs/publishing-models.md).
 
-- [ ] **Measure what takes up space on Windows and Linux.** Follow the [build guide](docs/build-play.md) and report compressed and extracted sizes, the largest libraries and the size of the model files. The Apple Silicon build now saves 109 MiB per download by sharing libraries and limiting dependencies.
+- [ ] **Measure what takes up space on Windows and Linux.** Follow the [build guide](docs/build-play.md) and report compressed and extracted sizes, the largest libraries and the size of the model files.
 - [ ] **Try a dedicated window with pywebview.** Reuse the [local server](ptcg_rl/web/server.py) and the existing interface. Keep the [browser launcher](scripts/play.py) as a fallback. Check that reloading preserves the game and that closing the window or choosing **Quit** stops the server.
-- [ ] **Benchmark ONNX Runtime for CPU inference.** Keep training in PyTorch. Run the same [network](ptcg_rl/rl/network.py) on the same saved positions with different numbers of legal moves. Compare legal move logits, probabilities, top move agreement and value predictions. Check that padding stays masked. Report latency per position and archive size with each runtime.
+- [ ] **Benchmark other CPUs.** Compare latency and top moves in PyTorch and ONNX Runtime on the same positions. Vary the number of legal options and report thread counts.
 - [ ] **Test a signed installer on one platform.** Document installation, upgrades and removal on a machine without Python. Check that a player can still play a trained opponent offline and recover from an interrupted update.
 - [ ] **Measure the cost of updates.** For a release that changes only the model, compare downloading the full archive with fetching just the updated model files. Report bytes transferred and peak disk usage. Check how the game handles an incompatible model or a failed integrity check.
 

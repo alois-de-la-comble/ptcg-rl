@@ -14,14 +14,15 @@ This guide explains how models are shared, how to publish yours, and how the cod
 
 **Why a model lists matchups.** A **matchup** is one deck against another, for example Absolutions against Absolutions. A model learns to play one deck against one opponent's deck: one **side** of a matchup. A model trained as Absolutions against Gardevoir has never played Gardevoir, so it can't take the other side. Some models are trained on several sides at once. The manifest lists every side each model can play, and the game only offers a model where it can play.
 
-**Why sharing is safe.** A PyTorch checkpoint (`.pt`) is a pickle: loading one can run any code that was put in it. A shared model is saved as **safetensors** instead, a format that only holds numbers, and the manifest pins each file by its fingerprint. Nobody, not even its author, can change a shared model after the pull request is merged. That's what makes it safe to accept models from anyone.
+**Which files need review?** Only load trusted PyTorch checkpoints (`.pt`) because they can contain executable code. The exporter saves weights in safetensors and creates a self-contained ONNX graph. SHA-256 checks protect file integrity. Review the origin of the graph before accepting a contribution.
 
 ## What a shared model is
 
-Each model has an **id**, its name, such as `absolutions-mirror-v1`. On the Hub it is the folder `<id>/` of its author's model repo, with two files:
+Each model has an **id**, its name, such as `absolutions-mirror-v1`. On the Hub it is the folder `<id>/` of its author's model repo, with three files. Older publications may omit the graph.
 
 | File | Holds |
 |---|---|
+| `model.onnx` | self-contained graph with weights for the portable game |
 | `model.safetensors` | the weights |
 | `model.json` | the network's sizes, the names of its embedding rows (so it still loads after cards are added), and the model's id, author, sides and notes |
 
@@ -35,7 +36,7 @@ Its entry in the manifest:
       "author": "<your Hub user name>",
       "repo": "<your Hub user name>/ptcg-rl-models",
       "revision": "3f2a9c...",
-      "sha256": {"model.safetensors": "6e7b...", "model.json": "ccfd..."},
+      "sha256": {"model.safetensors": "6e7b...", "model.json": "ccfd...", "model.onnx": "821a..."},
       "plays": [{"deck": "absolutions", "against": "absolutions"}],
       "notes": "PPO 1,000 iterations from the greedy clone; 64% against greedy over 2,000 games"
     }
@@ -78,7 +79,7 @@ hf auth login
 Then export the checkpoint, upload it to your model repo and add it to the manifest:
 
 ```bash
-uv run python scripts/export_model.py runs/<run>/latest.pt --id <your-name>-absolutions-mirror-v1 \
+uv run --group export python scripts/export_model.py runs/<run>/latest.pt --id <your-name>-absolutions-mirror-v1 \
     --plays absolutions:absolutions --notes "PPO 1,000 iterations from the greedy clone; 64% against greedy over 2,000 games" \
     --upload --repo <your Hub user name>/ptcg-rl-models
 ```
@@ -87,6 +88,8 @@ uv run python scripts/export_model.py runs/<run>/latest.pt --id <your-name>-abso
 - `--plays deck:against` is one side; repeat it for a model that plays several (`--plays absolutions:gardevoir --plays gardevoir:absolutions`).
 - `--repo` is your model repo; it is created if it doesn't exist. `--author` defaults to your Hub user name.
 - The script keeps only the network from the checkpoint (a run's `latest.pt` also holds the optimizer and past copies), writes the files to `models/<id>/` (not committed) and uploads them.
+
+The `export` group is optional for experiments. Before uploading, the script compares logits and value against PyTorch on an opening position, a larger position and a padded opening. It requires absolute errors of at most `0.0001` and `-inf` for masked options. This empirical margin is about twice the largest difference measured on `alois-destiny-mirror-v1` on an ARM64 Mac. A failed check blocks upload. You can still play your local checkpoint.
 
 ### 4. Open a pull request
 
@@ -122,6 +125,7 @@ The opponent list has the built-in agents (`random`, `greedy`…), which play an
 **Anywhere an agent is named.** A shared model is the agent `policy:model=<id>`, next to `policy:checkpoint=<path>` for a local file:
 
 ```bash
+uv run python scripts/play.py --agent policy:checkpoint=runs/<run>/latest.pt
 uv run python scripts/play.py --agent policy:model=absolutions-mirror-v1
 uv run python scripts/simulate.py --agents policy:model=absolutions-mirror-v1 greedy --games 200
 ```
@@ -132,9 +136,11 @@ from ptcg_rl.agents import make_agent
 agent = make_agent("policy:model=absolutions-mirror-v1,sample=1,temperature=0.5")
 ```
 
+Both play commands use PyTorch from source. The portable game runs bundled models with ONNX Runtime on CPU and rejects `.pt` files. Both pick the best move by default. With `sample=1`, different random number generators can produce different moves for the same seed.
+
 ## Where the files go
 
-The code looks in two places, in this order:
+From source, the game only needs the weights and JSON metadata. It looks in two places, in this order:
 
 1. `models/<id>/`, when its files match the fingerprints in the manifest: the machine that exported the model doesn't download it again.
 2. The Hugging Face cache (`~/.cache/huggingface/hub`), downloading the model's commit the first time.

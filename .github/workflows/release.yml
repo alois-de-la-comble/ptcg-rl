@@ -52,11 +52,11 @@ jobs:
       - name: Build and play a move against each bundled model
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
-            uv run --isolated --locked --only-group play-build python -X utf8 -m scripts.build_play
+            uv run --isolated --locked --only-group export python -X utf8 -m scripts.build_play
           else
-            # The training lock includes CUDA on Linux. Select the CPU wheels for the game.
+            # The training lock includes CUDA on Linux. Select the CPU wheels for export.
             uv venv --python 3.13 dist/play-env
-            uv pip install --python dist/play-env --torch-backend cpu --group play-build
+            uv pip install --python dist/play-env --torch-backend cpu --group export
             uv run --no-project --python dist/play-env python -X utf8 -m scripts.build_play
           fi
           uv run --no-project --python 3.13 python -X utf8 scripts/check_play.py "dist/$ASSET"

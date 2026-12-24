@@ -1,11 +1,11 @@
 """Publish a trained checkpoint as a model others can download (docs/publishing-models.md).
 
-    uv run python scripts/export_model.py runs/ppo1/latest.pt --id absolutions-mirror-v1 \\
+    uv run --group export python scripts/export_model.py runs/ppo1/latest.pt --id absolutions-mirror-v1 \\
         --plays absolutions:absolutions --notes "PPO 400 iterations, 78% against greedy"
-    uv run python scripts/export_model.py runs/ppo1/latest.pt --id absolutions-mirror-v1 \\
+    uv run --group export python scripts/export_model.py runs/ppo1/latest.pt --id absolutions-mirror-v1 \\
         --plays absolutions:absolutions --upload --repo <user>/ptcg-rl-models
 
-Writes models/<id>/model.safetensors and models/<id>/model.json, and adds the model to
+Writes model.safetensors, model.json and model.onnx under models/<id>/, and adds the model to
 data/models.json. `--plays deck:against` (repeatable) is a side the model can take: it plays `deck`
 against `against`. Without --upload the model only loads on this machine (its revision is null);
 with it the folder goes to your Hub repo (log in first: `hf auth login`, with a write token), and the
@@ -22,7 +22,7 @@ from pathlib import Path
 import torch
 
 from ptcg_rl.engine.carddb import DATA_DIR
-from ptcg_rl.rl.hub import LOCAL_DIR, Manifest, ModelEntry, Side, save
+from ptcg_rl.rl.hub import GRAPH, LOCAL_DIR, MODEL_ID, Manifest, ModelEntry, Side, save, sha256
 from ptcg_rl.rl.network import PolicyValueNet
 
 
@@ -36,6 +36,15 @@ def main() -> None:
     parser.add_argument("--repo", help="your Hub model repo, <user>/<name>; created if needed")
     parser.add_argument("--author", help="who trained it, credited in the game (default: your Hub user name)")
     args = parser.parse_args()
+
+    if not MODEL_ID.fullmatch(args.id):
+        parser.error("use a lowercase model id starting with a letter or digit")
+    try:
+        import onnxscript  # noqa: F401 - required by torch.onnx.export
+
+        from ptcg_rl.rl.onnx_export import export_graph
+    except ImportError as error:
+        parser.error(f"{error}. Run with uv run --group export python scripts/export_model.py ...")
 
     for side in args.plays:
         for deck in (side.deck, side.against):
@@ -57,14 +66,20 @@ def main() -> None:
     # A run's checkpoint also holds the optimizer and the snapshots; going through the network keeps
     # only the network, with its embedding rows moved to the current vocabularies.
     saved = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
-    checkpoint = PolicyValueNet.from_checkpoint(saved).checkpoint()
+    net = PolicyValueNet.from_checkpoint(saved).eval()
     folder = LOCAL_DIR / args.id
-    entry = save(checkpoint, folder, ModelEntry(args.id, tuple(args.plays), notes=args.notes, author=author))
+    folder.mkdir(parents=True, exist_ok=True)
+    export_graph(net, folder / GRAPH)
+    entry = save(net.checkpoint(), folder, ModelEntry(args.id, tuple(args.plays), notes=args.notes, author=author))
+    entry = replace(entry, sha256=entry.sha256 + ((GRAPH, sha256(folder / GRAPH)),))
     print(f"wrote {folder}/")
 
     if args.upload:
         api.create_repo(args.repo, exist_ok=True)
-        commit = api.upload_folder(repo_id=args.repo, folder_path=folder, path_in_repo=args.id, commit_message=f"Add {args.id}")
+        commit = api.upload_folder(
+            repo_id=args.repo, folder_path=folder, path_in_repo=args.id,
+            allow_patterns=list(dict(entry.sha256)), commit_message=f"Add {args.id}",
+        )
         entry = replace(entry, repo=args.repo, revision=commit.oid)
         print(f"uploaded to https://huggingface.co/{args.repo}/tree/{commit.oid}/{args.id}")
 

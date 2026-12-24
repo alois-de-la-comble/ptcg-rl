@@ -7,7 +7,7 @@ from typing import Sequence
 import numpy as np
 import torch
 
-from ptcg_rl.agents import Agent
+from ptcg_rl.agents import Agent, policy_options
 
 from .encode import Encoded, collate, encode
 from .env import Request
@@ -71,12 +71,7 @@ class PolicyAgent(Agent):
     @classmethod
     def with_parameters(cls, parameters: dict[str, str]) -> "PolicyAgent":
         """policy:checkpoint=path or policy:model=id (published), then [,sample=1][,temperature=0.5]"""
-        unknown = set(parameters) - {"checkpoint", "model", "sample", "temperature"}
-        if unknown or len({"checkpoint", "model"} & set(parameters)) != 1:
-            raise ValueError(
-                f"policy takes checkpoint=path or model=id, and optionally sample=0|1 and temperature; got {parameters}"
-            )
-        options = {"sample": parameters.get("sample", "0") == "1", "temperature": float(parameters.get("temperature", 1.0))}
+        options = policy_options(parameters)
         if "model" in parameters:
             return cls.published(parameters["model"], **options)
         return cls.load(parameters["checkpoint"], **options)

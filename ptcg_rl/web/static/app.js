@@ -790,7 +790,7 @@ function showLoad() {
 function newGame() {
   const human = Number(document.getElementById("seat-input").value);
   const agent = document.getElementById("agent-input").value || page.view?.agent || "random";
-  if (agent.startsWith("policy:model=")) toast("Loading the model (downloaded the first time)…");
+  if (agent.startsWith("policy:model=")) toast(page.options.desktopToken ? "Loading the model…" : "Loading the model (downloaded the first time)…");
   act("/api/new", {
     human, agent,
     deck: document.getElementById("deck-input").value, agent_deck: document.getElementById("agent-deck-input").value,
