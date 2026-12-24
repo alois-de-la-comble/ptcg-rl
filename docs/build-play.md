@@ -2,7 +2,7 @@
 
 **English** / [Français](build-play.fr.md)
 
-The same command builds **one archive for the operating system and processor of the build machine**.
+Each build produces **one archive for the operating system and processor of the build machine**.
 Players extract the archive and open the app. The game opens in their default browser.
 They don’t need Python, `uv` or a Hugging Face account.
 
@@ -24,8 +24,8 @@ Moving or deleting an existing tag won’t publish a release.
 
 1. The workflow creates a draft using the automatic `GITHUB_TOKEN` with `contents: write`
    permission. You don’t need a personal secret.
-2. Four machines build the archives in parallel. CI installs the inference dependencies at the
-   versions specified in the workflow, including CPU-only PyTorch on Windows and Linux.
+2. Four machines build the archives in parallel. CI installs the [`play-build` group](../pyproject.toml),
+   including CPU-only PyTorch on Windows and Linux.
    It skips TensorBoard. Each machine extracts its archive, starts the game and
    [plays a move against each model](../scripts/check_play.py) with the Hub offline.
 3. The machines upload files directly to the draft. Actions keeps no intermediate artifacts
@@ -45,7 +45,7 @@ Rerunning an older workflow run never replaces a newer release.
 ### If GitHub cannot find an ARM64 Mac
 
 The previous release stays available until the new one is published. To finish publishing
-from an Apple Silicon Mac, use a tag that includes the `upload-macos` command.
+from an Apple Silicon Mac, use a tag that includes the `upload-macos` command and the `play-build` group.
 You need the GitHub CLI (`gh`) and an account with permission to publish releases.
 Replace `v0.1.1` with the target tag.
 
@@ -57,7 +57,7 @@ tag=v0.1.1
 git fetch origin "refs/tags/$tag:refs/tags/$tag"
 git worktree add --detach "../ptcg-play-$tag" "refs/tags/$tag"
 cd "../ptcg-play-$tag"
-uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build_play.py
+uv run --isolated --locked --only-group play-build python -X utf8 -m scripts.build_play
 ```
 
 Once all three Windows and Linux jobs succeed, **while the draft still exists** and
@@ -117,25 +117,34 @@ A matching wheel doesn’t guarantee that the archive will work. The current loc
 no PyTorch wheel for Intel Macs. On Linux, the wheels target `manylinux_2_28`.
 Build on the oldest glibc-based distribution you intend to support that accepts all the
 dependencies ([Linux compatibility](https://pyinstaller.org/en/stable/usage.html#making-gnu-linux-apps-forward-compatible)).
-The Linux lockfile includes CUDA libraries that can make the build larger even though the game
-runs inference on the CPU.
 
 ## 2. Build on each machine
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and check out the revision
-that includes [scripts/build_play.py](../scripts/build_play.py). From the repository root,
-run the same command in PowerShell, Bash or Zsh.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run the commands below
+from the repository root. The [build script](../scripts/build_play.py) uses the `play-build` group
+to install PyInstaller and the inference dependencies together. Both recipes leave your development
+`.venv` intact.
+
+**macOS** uses an isolated environment with versions from [uv.lock](../uv.lock).
 
 ```sh
-uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build_play.py
+uv run --isolated --locked --only-group play-build python -X utf8 -m scripts.build_play
+```
+
+**Windows and Linux** use a fresh build environment. The training lock includes CUDA on Linux,
+so these builds select CPU wheels explicitly. The group pins direct dependencies and
+`uv pip install` resolves transitive dependencies separately from `uv.lock`.
+
+```sh
+uv venv --python 3.13 dist/play-env
+uv pip install --python dist/play-env --torch-backend cpu --group play-build
+uv run --no-project --python dist/play-env python -X utf8 -m scripts.build_play
 ```
 
 The first build needs internet access to download dependencies and models missing from the cache.
 The script prints the archive path when it finishes. Rebuilding for the same target overwrites
 the previous archive. Keep a copy of each version if you need it.
 
-- `--isolated` leaves your development `.venv` intact. `--locked` enforces the project lockfile.
-  The two versions pinned with `--with` are the ones used in the macOS test.
 - The script validates [data/models.json](../data/models.json), then uses
   [fetch](../ptcg_rl/rl/hub.py) to verify SHA-256 checksums and copy
   `model.json` and `model.safetensors` for each published model. To add a model,
@@ -147,6 +156,23 @@ the previous archive. Keep a copy of each version if you need it.
   Linux, keep `_internal/` next to the executable and use a writable folder for the game.
 
 ## 3. Test the archive as a player
+
+On Apple Silicon, run the same check as CI before sharing the archive.
+
+```sh
+uv run --no-project --python 3.13 python -X utf8 scripts/check_play.py dist/ptcg-play-macos-arm64.tar.gz
+```
+
+The [check](../scripts/check_play.py) extracts the archive, verifies the library layout and signature,
+plays a move against each model with the Hub offline and checks that the game quits cleanly.
+With PyInstaller 6.22.3 and PyTorch 2.15.0, our Apple Silicon build went from **283.77 to 174.56 MiB**
+compressed and **1,017.60 to 572.55 MiB** extracted (sum of regular file sizes, excluding symlinks).
+These measurements include the single published model and may change with the contents.
+
+The old `--group rl --with pyinstaller` command split PyInstaller and PyTorch across environments.
+PyInstaller collected six libraries twice. In a healthy build, `Contents/Frameworks/libtorch_cpu.dylib`
+points to `torch/lib/libtorch_cpu.dylib` inside that directory. The check compares file identities
+after extraction so it catches separate copies even if their bytes match.
 
 Extract the archive outside the repository. Open the following file from your file manager.
 

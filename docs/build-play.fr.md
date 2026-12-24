@@ -2,7 +2,7 @@
 
 [English](build-play.md) / **Français**
 
-Une même commande produit **une archive pour le système et le processeur de la machine de build**.
+Chaque build produit **une archive pour le système et le processeur de la machine de build**.
 Le joueur décompresse l’archive et lance l’application. Le jeu s’ouvre dans son navigateur par défaut.
 Il n'a besoin ni de Python, ni de `uv`, ni d'un compte Hugging Face.
 
@@ -25,8 +25,8 @@ Déplacer ou supprimer un tag existant ne déclenche aucune publication.
 
 1. Le workflow prépare un brouillon avec le jeton automatique `GITHUB_TOKEN` et le droit
    `contents: write`. Aucun secret personnel n'est nécessaire.
-2. Quatre machines construisent les archives en parallèle. La CI installe les dépendances
-   d'inférence aux versions indiquées dans le workflow, dont PyTorch CPU sous Windows et
+2. Quatre machines construisent les archives en parallèle. La CI installe le
+   [groupe `play-build`](../pyproject.toml), dont PyTorch CPU sous Windows et
    Linux. Elle n'installe pas TensorBoard. Chaque machine extrait son archive, démarre
    le jeu et [joue un coup contre chaque modèle](../scripts/check_play.py) avec le Hub hors ligne.
 3. Les machines envoient directement les fichiers au brouillon. Aucun artefact intermédiaire
@@ -49,7 +49,7 @@ non numériques. Relancer une ancienne exécution ne remplace jamais une version
 
 La version précédente reste disponible tant que la nouvelle n'est pas publiée.
 Pour terminer la publication depuis un Mac Apple Silicon, utiliser la procédure ci-dessous
-avec un tag qui contient la commande `upload-macos`. Elle nécessite GitHub CLI (`gh`) avec
+avec un tag qui contient la commande `upload-macos` et le groupe `play-build`. Elle nécessite GitHub CLI (`gh`) avec
 un compte autorisé à publier. Remplacer `v0.1.1` par le tag visé.
 
 Depuis la racine du dépôt, construire dans une copie propre du tag pendant que le job
@@ -60,7 +60,7 @@ tag=v0.1.1
 git fetch origin "refs/tags/$tag:refs/tags/$tag"
 git worktree add --detach "../ptcg-play-$tag" "refs/tags/$tag"
 cd "../ptcg-play-$tag"
-uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build_play.py
+uv run --isolated --locked --only-group play-build python -X utf8 -m scripts.build_play
 ```
 
 Une fois les trois jobs Windows et Linux réussis, **pendant que le brouillon existe encore**
@@ -124,25 +124,34 @@ La disponibilité d'une roue ne garantit pas la compatibilité de l'archive. Le 
 ne propose pas de roue PyTorch pour Mac Intel. Sous Linux, les roues ciblent `manylinux_2_28`.
 Construire sur la plus ancienne distribution glibc visée qui accepte toutes les dépendances
 ([compatibilité Linux](https://pyinstaller.org/en/stable/usage.html#making-gnu-linux-apps-forward-compatible)).
-Le verrou Linux inclut des bibliothèques CUDA qui peuvent alourdir le build, même si le jeu fait
-l'inférence sur CPU.
 
 ## 2. Construire sur chaque machine
 
-Installer [uv](https://docs.astral.sh/uv/getting-started/installation/) et récupérer la révision
-qui contient [scripts/build_play.py](../scripts/build_play.py). Depuis la racine du dépôt,
-exécuter la même commande dans PowerShell, Bash ou Zsh.
+Installer [uv](https://docs.astral.sh/uv/getting-started/installation/) puis exécuter les commandes
+ci-dessous depuis la racine du dépôt. Le groupe `play-build` réunit PyInstaller et les dépendances
+d’inférence du [script de build](../scripts/build_play.py) dans un même environnement.
+Les deux procédures préservent le `.venv` de développement.
+
+**Sous macOS**, utiliser un environnement isolé avec les versions de [uv.lock](../uv.lock).
 
 ```sh
-uv run --isolated --locked --no-default-groups --group rl --with pyinstaller==6.22.3 --with pyinstaller-hooks-contrib==2026.11 python -X utf8 scripts/build_play.py
+uv run --isolated --locked --only-group play-build python -X utf8 -m scripts.build_play
+```
+
+**Sous Windows et Linux**, créer un environnement dédié. Le verrou d’entraînement inclut CUDA
+sous Linux, d’où la sélection explicite des roues CPU. Le groupe fixe les versions des dépendances
+directes et `uv pip install` résout les dépendances transitives indépendamment de `uv.lock`.
+
+```sh
+uv venv --python 3.13 dist/play-env
+uv pip install --python dist/play-env --torch-backend cpu --group play-build
+uv run --no-project --python dist/play-env python -X utf8 -m scripts.build_play
 ```
 
 Le premier build nécessite Internet pour les dépendances et les modèles absents du cache.
 Le script affiche le chemin de l'archive à la fin. Un nouveau build de la même cible remplace
 l'archive précédente. Conserver une copie par version si nécessaire.
 
-- `--isolated` laisse le `.venv` de développement intact. `--locked` impose le verrou du projet.
-  Les deux versions indiquées après `--with` sont celles du test macOS.
 - Le script valide [data/models.json](../data/models.json), puis utilise
   [fetch](../ptcg_rl/rl/hub.py) pour vérifier les empreintes SHA-256 et copier
   `model.json` et `model.safetensors` de chaque modèle publié. Pour ajouter un modèle,
@@ -155,6 +164,24 @@ l'archive précédente. Conserver une copie par version si nécessaire.
   de l’exécutable et placer le jeu dans un dossier accessible en écriture.
 
 ## 3. Tester l'archive comme un joueur
+
+Sur Mac Apple Silicon, effectuer le même contrôle que la CI avant de partager l’archive.
+
+```sh
+uv run --no-project --python 3.13 python -X utf8 scripts/check_play.py dist/ptcg-play-macos-arm64.tar.gz
+```
+
+Le [contrôle](../scripts/check_play.py) extrait l’archive, vérifie les bibliothèques et la signature,
+joue un coup contre chaque modèle avec le Hub hors ligne et vérifie que le jeu se ferme proprement.
+Avec PyInstaller 6.22.3 et PyTorch 2.15.0, notre build Apple Silicon est passé de **283,77 à 174,56 Mio**
+au téléchargement et de **1 017,60 à 572,55 Mio** après extraction (somme des tailles des fichiers
+ordinaires, hors liens symboliques). Ces mesures incluent le seul modèle publié et dépendent du contenu.
+
+L’ancienne commande `--group rl --with pyinstaller` séparait PyInstaller et PyTorch dans deux
+environnements. PyInstaller collectait alors six bibliothèques en double. Dans le build corrigé,
+`Contents/Frameworks/libtorch_cpu.dylib` pointe vers `torch/lib/libtorch_cpu.dylib` dans ce même dossier.
+Le contrôle vérifie que les deux chemins désignent le même fichier après extraction, ce qui permet
+de détecter deux copies même si leur contenu est identique.
 
 Extraire l’archive en dehors du dépôt. Ouvrir le fichier depuis le gestionnaire de fichiers.
 

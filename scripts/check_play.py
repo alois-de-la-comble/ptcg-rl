@@ -13,6 +13,21 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
+def check_macos_libraries(frameworks: Path) -> None:
+    """PyInstaller should link to the bundled torch libraries, even after extraction."""
+    libraries = frameworks / "torch" / "lib"
+    cpu = "libtorch_cpu.dylib"
+    if not (libraries / cpu).is_file() or not (frameworks / cpu).is_file():
+        raise RuntimeError(f"Missing or broken {cpu} in Frameworks or Frameworks/torch/lib")
+    for library in libraries.glob("*.dylib"):
+        alias = frameworks / library.name
+        if alias.exists() and not alias.samefile(library):
+            raise RuntimeError(
+                f"Duplicate {library.name} in Frameworks and Frameworks/torch/lib. "
+                "Install PyInstaller and PyTorch together with the play-build group."
+            )
+
+
 def check(archive: Path) -> None:
     if not 0 < archive.stat().st_size < 2**31:
         raise ValueError("A GitHub release asset must be nonempty and smaller than 2 GiB")
@@ -21,6 +36,9 @@ def check(archive: Path) -> None:
         root = Path(directory)
         shutil.unpack_archive(archive, root)
         if sys.platform == "darwin":
+            check_macos_libraries(root / "ptcg-play.app/Contents/Frameworks")
+            size = sum(p.stat().st_size for p in root.rglob("*") if not p.is_symlink() and p.is_file())
+            print(f"macOS: {archive.stat().st_size / 2**20:.2f} MiB compressed, {size / 2**20:.2f} MiB extracted")
             binary = root / "ptcg-play.app/Contents/MacOS/ptcg-play"
         else:
             binary = root / "ptcg-play" / ("ptcg-play.exe" if os.name == "nt" else "ptcg-play")

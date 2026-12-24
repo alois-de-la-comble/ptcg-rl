@@ -49,16 +49,17 @@ jobs:
         with:
           version: '0.12.7'
           enable-cache: false
-      - name: Install inference dependencies
-        run: |
-          uv venv --python 3.13
-          if [[ "$RUNNER_OS" != macOS ]]; then export UV_TORCH_BACKEND=cpu; fi
-          uv pip install pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 \
-            torch==2.15.0 numpy==2.5.5 safetensors==0.8.0 huggingface-hub==2.6.0
       - name: Build and play a move against each bundled model
         run: |
-          uv run --no-sync python -X utf8 -m scripts.build_play
-          uv run --no-sync python -X utf8 scripts/check_play.py "dist/$ASSET"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            uv run --isolated --locked --only-group play-build python -X utf8 -m scripts.build_play
+          else
+            # The training lock includes CUDA on Linux. Select the CPU wheels for the game.
+            uv venv --python 3.13 dist/play-env
+            uv pip install --python dist/play-env --torch-backend cpu --group play-build
+            uv run --no-project --python dist/play-env python -X utf8 -m scripts.build_play
+          fi
+          uv run --no-project --python 3.13 python -X utf8 scripts/check_play.py "dist/$ASSET"
       - name: Upload directly to the draft
         env:
           GH_TOKEN: ${{ github.token }}
