@@ -83,12 +83,26 @@ Deux adversaires jouent tous les decks sans téléchargement. `random` choisit u
 - **Développement.** Restructurer le code et accélérer le moteur et l’entraînement.
 - **Documentation.** Faciliter l’apprentissage. Un passage difficile à comprendre est aussi un défaut à corriger.
 
+### Améliorer PTCG Play
+
+La [version portable](docs/build-play.fr.md) regroupe Python, le jeu et les modèles entraînés grâce à PyInstaller.
+Le navigateur affiche le plateau et PyTorch exécute le modèle sur le processeur du joueur. Chaque piste peut être explorée indépendamment.
+
+- [ ] **Mesurer ce qui prend de la place.** Pour une première contribution, [construisez une archive](scripts/build_play.py) et relevez sa taille avant et après extraction, les bibliothèques les plus volumineuses et la taille des fichiers du modèle. Sur Mac Apple Silicon, cherchez pourquoi `libtorch_cpu.dylib` apparaît dans `Frameworks/` et dans `Frameworks/torch/lib/` avant de proposer de retirer l’une des copies.
+- [ ] **Essayer une fenêtre dédiée avec pywebview.** Réutilisez le [serveur local](ptcg_rl/web/server.py) et l’interface actuelle. Gardez le [lancement dans le navigateur](scripts/play.py) comme solution de repli. Vérifiez que le rechargement préserve la partie et que la fermeture de la fenêtre ou le bouton **Quitter** arrête le serveur.
+- [ ] **Évaluer ONNX Runtime pour l’inférence sur CPU.** Gardez l’entraînement sous PyTorch. Comparez les deux moteurs avec le même [réseau](ptcg_rl/rl/network.py) sur les mêmes positions sauvegardées, en faisant varier le nombre de coups légaux. Comparez les logits et probabilités des coups légaux, le taux d’accord sur le meilleur coup et les valeurs prédites. Vérifiez le masquage des options de remplissage. Mesurez la latence par position et la taille de chaque archive.
+- [ ] **Tester un installateur signé sur une plateforme.** Documentez l’installation, la mise à jour et la désinstallation sur une machine sans Python. Vérifiez qu’on peut toujours jouer hors ligne contre un modèle entraîné et relancer le jeu après une mise à jour interrompue.
+- [ ] **Mesurer le coût des mises à jour.** Pour une version où seul le modèle change, comparez le téléchargement de l’archive complète à celui des seuls fichiers du modèle. Mesurez le volume transféré et le pic d’espace disque occupé. Vérifiez le comportement du jeu si le modèle est incompatible ou si le contrôle d’intégrité échoue.
+
+Indiquez dans un ticket ou une pull request le commit, le système, l’architecture du processeur, les étapes de reproduction et les résultats. Une comparaison qui justifie de garder la solution actuelle est aussi utile.
+
 ## Contribuer
 
 Le projet grandit grâce aux personnes qui y jouent et à celles qui le développent. Toute aide compte.
 
 - **Jouez et signalez ce qui vous paraît étrange.** Une erreur de règles est à un clic de devenir un test. Utilisez **Export** dans le navigateur et joignez le fichier à un ticket.
 - **Choisissez un point de la feuille de route**, comme un deck des Championnats du monde 2007, un format, une idée d’apprentissage automatique ou une amélioration de l’interface.
+- **Aidez à [améliorer PTCG Play](#améliorer-ptcg-play).** Vous pouvez commencer par mesurer la taille de l’application sur votre plateforme.
 - **Entraînez et partagez un modèle** pour le faire apparaître dans le catalogue.
 - **Proposez une nouvelle direction.** Ouvrez un ticket avec votre idée pour enrichir la feuille de route.
 

@@ -83,12 +83,26 @@ These opponents need no download and play every deck: `random`, which picks a le
 - **Engineering.** Refactor the code, make the engine and the training faster.
 - **Documentation.** Help people learn better: if something was hard to understand, it is a bug too.
 
+### Help improve PTCG Play
+
+The [portable build](docs/build-play.md) bundles Python, the game and the trained models with PyInstaller.
+The browser displays the board and PyTorch runs on the player's CPU. You can try each idea independently.
+
+- [ ] **Measure what takes up space.** A good first contribution is to [build an archive](scripts/build_play.py) and report its compressed and extracted sizes, the largest libraries and the size of the model files. On Apple Silicon, check why `libtorch_cpu.dylib` appears in both `Frameworks/` and `Frameworks/torch/lib/` before proposing to remove either copy.
+- [ ] **Try a dedicated window with pywebview.** Reuse the [local server](ptcg_rl/web/server.py) and the existing interface. Keep the [browser launcher](scripts/play.py) as a fallback. Check that reloading preserves the game and that closing the window or choosing **Quit** stops the server.
+- [ ] **Benchmark ONNX Runtime for CPU inference.** Keep training in PyTorch. Run the same [network](ptcg_rl/rl/network.py) on the same saved positions with different numbers of legal moves. Compare legal move logits, probabilities, top move agreement and value predictions. Check that padding stays masked. Report latency per position and archive size with each runtime.
+- [ ] **Test a signed installer on one platform.** Document installation, upgrades and removal on a machine without Python. Check that a player can still play a trained opponent offline and recover from an interrupted update.
+- [ ] **Measure the cost of updates.** For a release that changes only the model, compare downloading the full archive with fetching just the updated model files. Report bytes transferred and peak disk usage. Check how the game handles an incompatible model or a failed integrity check.
+
+Share the commit, OS, CPU architecture, reproduction steps and results in an issue or pull request. A comparison that supports keeping the current approach is useful too.
+
 ## Contributing
 
 This project grows with the people who play it and the people who build it, and every kind of help counts:
 
 - **Play, and report what feels wrong.** A rules bug is one click away from a test: use Export in the browser and attach the file to an issue.
 - **Pick up a piece of the roadmap** above: a deck from Worlds 2007, a format, an ML idea, a UX fix.
+- **Try [a desktop experiment](#help-improve-ptcg-play).** A size report for your platform is a good place to start.
 - **Train and share a model**, and see it in the zoo.
 - **Propose a new direction.** The roadmap is not closed: open an issue with your idea.
 
