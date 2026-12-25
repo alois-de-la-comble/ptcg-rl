@@ -8,11 +8,29 @@
 
 <a href="https://alois-de-la-comble.github.io/ptcg-rl/index.fr.html"><img alt="Lire la documentation en français" src="https://img.shields.io/badge/Docs_en_fran%C3%A7ais-%E2%86%92-ffcb05?style=for-the-badge&labelColor=3c5aa6&logo=bookstack&logoColor=white" height="40"></a>
 
-[Visite guidée](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.fr.html) · [Comment l’IA apprend](https://alois-de-la-comble.github.io/ptcg-rl/ppo.fr.html) · [Catalogue de modèles](#catalogue-de-modèles) · [Expériences archivées sur la banque](docs/bank/README.fr.md) · [La suite du projet](#la-suite-du-projet) · [Contribuer](#contribuer)
+[🧩 Puzzles](#cinq-puzzles-à-jouer) · [Visite guidée](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.fr.html) · [Comment l’IA apprend](https://alois-de-la-comble.github.io/ptcg-rl/ppo.fr.html) · [Catalogue de modèles](#catalogue-de-modèles) · [La suite du projet](#la-suite-du-projet) · [Contribuer](#contribuer)
 
 </div>
 
 ![Un match miroir Absolutions dans le navigateur, avec le plateau à gauche et vos choix à droite](docs/images/play.jpg)
+
+## Cinq puzzles à jouer
+
+**Vous pouvez déplacer trois marqueurs de dégâts avec Cursed Eyes. Quelle cible choisissez-vous ?** Prenez la main sur cinq décisions du miroir Absolutions. À chaque réponse, le Professeur Chen révèle le coup qui a obtenu le meilleur résultat en simulation. Dans trois de ces cinq puzzles, le réseau aurait spontanément préféré un autre coup.
+
+Depuis la racine du dépôt avec [uv](https://docs.astral.sh/uv/), lancez la série de la v1 dans le navigateur, sans télécharger le modèle.
+
+```bash
+uv run python scripts/play.py --puzzles docs/examples/absolutions-v1.json
+```
+
+**Comment choisit-on les positions ?** Dans chaque partie, le générateur cherche où l’écart entre la valeur estimée du meilleur coup et la moyenne pondérée par la politique du réseau est le plus grand. Il simule ensuite 128 fins de partie par coup et exige plus de 0,15 d’avance en résultat moyen (+1 pour une victoire, 0 pour un nul, −1 pour une défaite). [Essayez le puzzle du tour 12 et découvrez le calcul](https://alois-de-la-comble.github.io/ptcg-rl/puzzles.fr.html#example).
+
+Pour créer et ouvrir cinq autres puzzles, indiquez le chemin de votre checkpoint PyTorch.
+
+```bash
+uv run create puzzles --checkpoint runs/ppo/latest.pt
+```
 
 ## Pourquoi ce projet
 
@@ -49,19 +67,6 @@ Le jeu s’ouvre automatiquement à l’adresse http://127.0.0.1:8000 par défau
 
 Pour partager le jeu avec des personnes qui n’ont pas Python, [créez une archive Windows, macOS ou Linux avec les modèles entraînés](docs/build-play.fr.md).
 
-## Cinq énigmes à partir d’un checkpoint
-
-La première commande génère une série pour le miroir Absolutions et ouvre le jeu. La seconde rouvre le fichier enregistré sans recalcul. Utilisez `--no-play` pour générer la série sans lancer le serveur, `--seed` pour changer les parties et `--out` pour conserver plusieurs séries.
-
-```bash
-uv run create puzzles --checkpoint runs/ppo/latest.pt
-uv run python scripts/play.py --puzzles runs/puzzles.json
-```
-
-Le professeur Chen compare tous les coups légaux par leur résultat moyen **Q** sur 128 parties par coup (`--rollouts`), avec les mêmes redistributions des cartes cachées et le réseau aux deux places. Une victoire vaut +1, une défaite −1 et un nul 0. Le professeur indique aussi le favori de la politique π s’il diffère. Seule la première réponse compte dans le score de l’onglet.
-
-Le générateur exclut les graines des 15 énigmes de test. Par partie, il retient la décision où le meilleur V après un coup dépasse le plus la moyenne pondérée par π. Il simule ensuite tous les coups et exige un écart de Q supérieur à 0,15 entre les deux premiers, la tolérance du jeu de test. Les 128 simulations reprennent aussi ce protocole. Les limites de 2 à 5 libellés distincts et de 3 lots de 10 parties sont des choix pratiques non calibrés. Ces estimations dépendent du modèle et du hasard.
-
 ## Catalogue de modèles
 
 Chaque modèle est entraîné sur un ensemble de **matchups**, chacun opposant un deck à un autre. Le navigateur propose le modèle uniquement pour les matchups sur lesquels il a été entraîné. Pour le moment, un seul matchup est disponible, le **match miroir Absolutions**. Les deux joueurs utilisent les 60 mêmes cartes du [deck Absolutions de Tom Roos](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI) aux Championnats du monde 2007.
@@ -91,7 +96,7 @@ Deux adversaires jouent tous les decks sans téléchargement. `random` choisit u
 
 ### Objectif 3 · Améliorer l’existant
 
-- **Recherche en apprentissage automatique.** Donner au réseau les chiffres qu’un joueur calcule d’un coup d’œil, comparer les agents à armes égales en rejouant chaque distribution avec les places inversées et essayer la recherche arborescente. Le [mémo sur l’apprentissage par renforcement](docs/rl-memo.fr.md) rassemble les mesures et les pistes à explorer.
+- **Recherche en apprentissage automatique.** Donner au réseau les chiffres qu’un joueur calcule d’un coup d’œil, comparer les agents à armes égales en rejouant chaque distribution avec les places inversées et essayer la recherche arborescente. Le [mémo sur l’apprentissage par renforcement](docs/rl-memo.fr.md) rassemble les mesures et les pistes à explorer. Voir aussi les [expériences archivées sur la banque](docs/bank/README.fr.md).
 - **Expérience utilisateur.** Rendre l’interface plus utile tout en gardant sa simplicité.
 - **Développement.** Restructurer le code et accélérer le moteur et l’entraînement.
 - **Documentation.** Faciliter l’apprentissage. Un passage difficile à comprendre est aussi un défaut à corriger.

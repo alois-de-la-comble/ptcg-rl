@@ -36,6 +36,13 @@ DOCS = [
         "fr": ("Visite guidée", "Jouez une partie, pilotez le moteur en Python, écrivez un agent, suivez une décision de l’heuristique et mesurez les effets d’une modification."),
     },
     {
+        "file": "puzzles.html",
+        "kind": "do",
+        "icon": "🧩",
+        "en": ("Five puzzles to play", "Try Cursed Eyes, see how simulations rank the four targets and generate five puzzles from your own checkpoint."),
+        "fr": ("Cinq puzzles à jouer", "Essayez Cursed Eyes, comparez les quatre cibles en simulation et générez cinq puzzles à partir de votre checkpoint."),
+    },
+    {
         "file": "engine.html",
         "kind": "learn",
         "icon": "⚙️",
@@ -148,10 +155,11 @@ def step(link: str, en: str, fr: str, *, fr_anchor: str | None = None) -> dict:
 TASKS = [
     {
         "icon": "🎮",
-        "en": ("Play against the agent", "Start the browser game and pick an opponent."),
-        "fr": ("Jouer contre un agent", "Lancez le jeu dans le navigateur et choisissez un adversaire."),
+        "en": ("Play a game or solve puzzles", "Pick an opponent or take over a single decision."),
+        "fr": ("Jouer une partie ou résoudre des puzzles", "Choisissez un adversaire ou prenez la main sur une seule décision."),
         "steps": [
             step("walkthrough.html#play", "Start the game in your browser", "Démarrer une partie dans le navigateur"),
+            step("puzzles.html#play", "Play five Absolutions puzzles", "Jouer les cinq puzzles d’Absolutions"),
             step("publishing-models.md#playing-a-shared-model", "Play a model someone trained", "Affronter un modèle partagé", fr_anchor="jouer-contre-un-modèle-partagé"),
             step("training-on-ubuntu.md#9-playing-against-it", "Play a network you trained yourself", "Affronter votre propre réseau", fr_anchor="9-jouer-contre-le-modèle"),
         ],
@@ -183,6 +191,7 @@ TASKS = [
         "steps": [
             step("ppo.html#why", "Why learn by playing", "Pourquoi apprendre en jouant"),
             step("ppo.html#loop", "The loop in this repository", "La boucle d’entraînement du projet"),
+            step("puzzles.html#selection", "How the generator selects puzzles", "Comment le générateur choisit les puzzles"),
             step("advanced-rl.html", "Advanced RL concepts", "Notions avancées"),
             step("rl-memo.md#8-the-ppo-trainer-and-how-long-training-should-take", "What was measured", "Résultats mesurés", fr_anchor="8-lentraîneur-ppo-et-la-durée-estimée-de-lentraînement"),
         ],

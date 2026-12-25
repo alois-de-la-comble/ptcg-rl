@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Five puzzles to play · ptcg-rl</title>
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="puzzles.css">
+</head>
+<body>
+<main>
+<header>
+  <div class="eyebrow"><a href="index.html">ptcg-rl · Docs</a> · English / <a href="puzzles.fr.html" lang="fr" hreflang="fr" rel="alternate">Français</a></div>
+  <h1>Five puzzles to play</h1>
+  <p class="lede">Can you spot a move the network overlooked? Play a single decision, then compare your choice with what happened when the network played each move to the end.</p>
+  <nav><a href="#play">Play the pack</a><a href="#example">Try Cursed Eyes</a><a href="#selection">How we choose</a><a href="#create">Create puzzles</a></nav>
+</header>
+
+<section id="play">
+  <h2>Play the Absolutions mirror</h2>
+  <p>From the root of the <a href="https://github.com/alois-de-la-comble/ptcg-rl">repository</a>, run this command with <a href="https://docs.astral.sh/uv/">uv</a>. The <a href="examples/absolutions-v1.json" download>v1 pack</a> includes the results, so you can play without a checkpoint.</p>
+  <pre><code>uv run python scripts/play.py --puzzles docs/examples/absolutions-v1.json</code></pre>
+  <p>Click a move. Professor Oak shows the best move in simulation and tells you if the network’s policy preferred another one. Use <b>Review</b> to try a different answer or <b>Next puzzle</b> to move on. Only your first answer to each puzzle counts in this tab.</p>
+</section>
+
+<section id="example" class="card">
+  <div class="eyebrow">Puzzle 2 / 5 · Turn 12 · Seed 7</div>
+  <h2>Where would you move three damage counters?</h2>
+  <p>You just benched Absol ex. You’ve chosen to move three counters from the opposing Jolteon ex with <b>Cursed Eyes</b>. Each counter represents 10 damage. Pick a target using its remaining HP.</p>
+  <ul class="targets">
+    <li><b>Rayquaza ex δ</b><span>Active · 40 HP</span></li>
+    <li><b>Absol ex</b><span>Bench · 70 HP</span></li>
+    <li><b>Vaporeon ex</b><span>Bench · 120 HP</span></li>
+    <li><b>Eevee</b><span>Bench · 30 HP</span></li>
+  </ul>
+  <details>
+    <summary>Reveal the answer and compare all four moves</summary>
+    <p><strong>Eevee is knocked out immediately.</strong> Rayquaza ex δ would survive with 10 HP. Yet the v1 policy gives Rayquaza almost 97% of the probability.</p>
+    <table>
+      <thead><tr><th>Target</th><th>Policy π</th><th>After move V</th><th>Result Q</th></tr></thead>
+      <tbody>
+        <tr><th>Rayquaza ex δ</th><td>96.98%</td><td>−0.4523</td><td>−0.84375</td></tr>
+        <tr><th>Absol ex</th><td>0.09%</td><td>−0.5193</td><td>−0.859375</td></tr>
+        <tr><th>Vaporeon ex</th><td>&lt;0.01%</td><td>−0.6296</td><td>−0.90625</td></tr>
+        <tr class="winner"><th>Eevee</th><td>2.93%</td><td>−0.1100</td><td>+0.171875</td></tr>
+      </tbody>
+    </table>
+    <p>The generator spotted this decision because the best V exceeded the policy average by about <b>0.3324</b> (−0.1100 − (−0.4424)). The simulations then put Eevee ahead by <b>1.015625</b> in Q (+0.171875 − (−0.84375)).</p>
+    <p>We replayed the first batch with <code>alois-destiny-mirror-v1.pt</code> and seed 0 to get π and V, rounded here. Q comes from the pack, with 128 simulations per move.</p>
+  </details>
+</section>
+
+<section id="selection">
+  <h2>How does a decision become a puzzle?</h2>
+  <h3>1 · Find decisions worth testing</h3>
+  <p>The same checkpoint plays both seats, sampling moves from its policy π at temperature 1. After setup, we keep decisions with 2 to 5 legal moves, all with distinct labels, where reshuffling hidden cards preserves the choices.</p>
+  <p>We try every move on one common hidden deal. For each move <i>a</i>, we read the network’s value V at the next decision from the original player’s perspective. We flip its sign if the opponent acts next and use the actual result if the game ends. Call this number <i>vₐ</i>.</p>
+  <div class="formula">Score = maxₐ vₐ − ∑ₐ π(a | s) vₐ</div>
+  <p>The second term is what the policy expects to get if we let it choose. A large gap suggests it may overlook a strong move. Within each batch we check the highest score first, trying only the top decision from each game. The policy and V can still agree on their favourite.</p>
+  <h3>2 · Play every move to the end</h3>
+  <p>For each move the checkpoint plays both sides to the end 128 times by default. Within each trial all moves start with the same hidden deal and random seeds. We reshuffle the opponent’s unshown hand, deck and prizes together. We also shuffle your deck and prizes, keeping them separate if you know your prizes.</p>
+  <div class="formula">Q = (wins − losses) / games</div>
+  <p>A win scores +1, a draw 0 and a loss −1 for the player choosing. Oak accepts the highest <b>Q</b>. The generator requires its lead over the runner-up to be <b>strictly greater than 0.15</b>. With no draws this corresponds to a win rate gap above 7.5 percentage points.</p>
+  <h3>3 · Stop at five</h3>
+  <p>We take the first five qualifying positions in up to three batches of ten consecutive seeds. If a game’s top decision fails, we skip that game. The batch limits and the 2–5 choices are practical, uncalibrated limits on computation and reading time.</p>
+  <p>The 128 simulations and 0.15 tolerance come from the separate 15-position evaluation set. Its seeds are excluded. The tolerance is a heuristic. A different checkpoint or sample can change the ranking. The policy disagrees with Q on three of these five selected puzzles, so that fraction tells us little about its error rate in ordinary games.</p>
+</section>
+
+<section id="create">
+  <h2>Generate five puzzles from your own checkpoint</h2>
+  <p>Replace the path with your local PyTorch checkpoint. Mining runs on CPU, saves <code>runs/puzzles.json</code> and opens the game. It runs independently of PPO and the experimental bank.</p>
+  <pre><code>uv run create puzzles --checkpoint runs/ppo/latest.pt</code></pre>
+  <p>Use <code>--no-play</code> to save only and <code>--out</code> to keep another JSON file outside <code>data/</code>. If fewer than five positions qualify, try a different <code>--seed</code> (default 0). Set <code>--rollouts</code> to change the number of trials per move. Fewer trials are faster and noisier.</p>
+  <p>Reopen the saved puzzles without running simulations again.</p>
+  <pre><code>uv run python scripts/play.py --puzzles runs/puzzles.json</code></pre>
+  <p>Read the <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/ptcg_rl/rl/create.py">selection code</a> and the <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/ptcg_rl/rl/branch.py">simulation code</a>.</p>
+</section>
+</main>
+</body>
+</html>

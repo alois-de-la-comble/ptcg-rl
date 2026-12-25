@@ -13,6 +13,16 @@ window.DOCS_INDEX = {
    "language": "en"
   },
   {
+   "file": "puzzles.html",
+   "title": "Five puzzles to play",
+   "summary": "Try Cursed Eyes, see how simulations rank the four targets and generate five puzzles from your own checkpoint.",
+   "kind": "do",
+   "icon": "🧩",
+   "url": "puzzles.html",
+   "minutes": 3,
+   "language": "en"
+  },
+  {
    "file": "engine.html",
    "title": "The game engine",
    "summary": "How the engine asks questions, hides private information and controls randomness, and how we test the rules.",
@@ -125,13 +135,17 @@ window.DOCS_INDEX = {
  ],
  "tasks": [
   {
-   "title": "Play against the agent",
-   "summary": "Start the browser game and pick an opponent.",
+   "title": "Play a game or solve puzzles",
+   "summary": "Pick an opponent or take over a single decision.",
    "icon": "🎮",
    "steps": [
     [
      "Start the game in your browser",
      "walkthrough.html#play"
+    ],
+    [
+     "Play five Absolutions puzzles",
+     "puzzles.html#play"
     ],
     [
      "Play a model someone trained",
@@ -193,6 +207,10 @@ window.DOCS_INDEX = {
     [
      "The loop in this repository",
      "ppo.html#loop"
+    ],
+    [
+     "How the generator selects puzzles",
+     "puzzles.html#selection"
     ],
     [
      "Advanced RL concepts",
@@ -282,7 +300,7 @@ window.DOCS_INDEX = {
    "heading": "Play a game",
    "subheadings": [],
    "url": "walkthrough.html#play",
-   "text": "The quickest way in is to lose a game to the agent. Install the dependencies with uv , then start the local server: uv sync uv run python scripts/play.py --agent greedy The game opens automatically in your default browser. You sit in seat 0, the agent in seat 1; a coin flip decides who starts. 🖱️ Play Click an option, or a highlighted card in your hand and then its target. Keys 1 to 9 pick an option. ↩️ Undo U takes back your last decision. \"Show hidden cards\" reveals both hands, the decks and the prizes. 📤 Export The game as JSON, and a unit-test skeleton that replays it: a rules bug becomes a test in a minute. Above the board, pick your deck, the opponent's deck and who plays it: a built-in agent ( random , greedy …), or a trained network published for that matchup, downloaded the first time you pick it ( publishing-models.md ). Most improvements of the heuristic started here: a person played a game against it, noted what looked wrong, and each note became an experiment (section 8)."
+   "text": "The quickest way in is to lose a game to the agent. Install the dependencies with uv , then start the local server: uv sync uv run python scripts/play.py --agent greedy The game opens automatically in your default browser. You sit in seat 0, the agent in seat 1; a coin flip decides who starts. 🖱️ Play Click an option, or a highlighted card in your hand and then its target. Keys 1 to 9 pick an option. ↩️ Undo U takes back your last decision. \"Show hidden cards\" reveals both hands, the decks and the prizes. 📤 Export The game as JSON, and a unit-test skeleton that replays it: a rules bug becomes a test in a minute. Above the board, pick your deck, the opponent's deck and who plays it: a built-in agent ( random , greedy …), or a trained network published for that matchup, downloaded the first time you pick it ( publishing-models.md ). 🧩 Want to play one move at a time? Try five Absolutions mirror puzzles and compare your choices with the network’s simulations. Most improvements of the heuristic started here: a person played a game against it, noted what looked wrong, and each note became an experiment (section 8)."
   },
   {
    "doc": "walkthrough.html",
@@ -345,6 +363,45 @@ window.DOCS_INDEX = {
    "subheadings": [],
    "url": "walkthrough.html#next",
    "text": "The heuristic is good enough for now. Next comes reinforcement learning: an agent trained in self-play, with the heuristic as opponent, benchmark and teacher. What it can reuse, from the decision loop to the option scores, is listed in rl-memo.md . How the learning works, from scratch: Learning by playing . ptcg_rl/engine/ Rules, card effects, decisions, observations, invariants. ptcg_rl/agents/ The Agent interface, random, greedy and the frozen greedy_v1 and greedy_v2. ptcg_rl/heuristic/ Position, forward model, turn planner, evaluation Φ, opponent's reply, settings. ptcg_rl/arena.py Matches between agents, in parallel, reproducible by seed. ptcg_rl/web/ The browser game. ptcg_rl/rl/ The network, PPO training, behaviour cloning, and published models ( hub.py ). scripts/ play, simulate, sweep_mirror, fit_weights, fuzz, bench, clone, train, export_model. docs/ Every page is listed, and searchable, on the docs home page . PLAN.md The roadmap and progress log."
+  },
+  {
+   "doc": "puzzles.html",
+   "heading": "Five puzzles to play",
+   "subheadings": [],
+   "url": "puzzles.html",
+   "text": "Can you spot a move the network overlooked? Play a single decision, then compare your choice with what happened when the network played each move to the end."
+  },
+  {
+   "doc": "puzzles.html",
+   "heading": "Play the Absolutions mirror",
+   "subheadings": [],
+   "url": "puzzles.html#play",
+   "text": "From the root of the repository , run this command with uv . The v1 pack includes the results, so you can play without a checkpoint. uv run python scripts/play.py --puzzles docs/examples/absolutions-v1.json Click a move. Professor Oak shows the best move in simulation and tells you if the network’s policy preferred another one. Use Review to try a different answer or Next puzzle to move on. Only your first answer to each puzzle counts in this tab."
+  },
+  {
+   "doc": "puzzles.html",
+   "heading": "Where would you move three damage counters?",
+   "subheadings": [],
+   "url": "puzzles.html#example",
+   "text": "You just benched Absol ex. You’ve chosen to move three counters from the opposing Jolteon ex with Cursed Eyes . Each counter represents 10 damage. Pick a target using its remaining HP. Rayquaza ex δ Active · 40 HP Absol ex Bench · 70 HP Vaporeon ex Bench · 120 HP Eevee Bench · 30 HP Reveal the answer and compare all four moves Eevee is knocked out immediately. Rayquaza ex δ would survive with 10 HP. Yet the v1 policy gives Rayquaza almost 97% of the probability. Target Policy π After move V Result Q Rayquaza ex δ 96.98% −0.4523 −0.84375 Absol ex 0.09% −0.5193 −0.859375 Vaporeon ex <0.01% −0.6296 −0.90625 Eevee 2.93% −0.1100 +0.171875 The generator spotted this decision because the best V exceeded the policy average by about 0.3324 (−0.1100 − (−0.4424)). The simulations then put Eevee ahead by 1.015625 in Q (+0.171875 − (−0.84375)). We replayed the first batch with alois-destiny-mirror-v1.pt and seed 0 to get π and V, rounded here. Q comes from the pack, with 128 simulations per move."
+  },
+  {
+   "doc": "puzzles.html",
+   "heading": "How does a decision become a puzzle?",
+   "subheadings": [
+    "1 · Find decisions worth testing",
+    "2 · Play every move to the end",
+    "3 · Stop at five"
+   ],
+   "url": "puzzles.html#selection",
+   "text": "The same checkpoint plays both seats, sampling moves from its policy π at temperature 1. After setup, we keep decisions with 2 to 5 legal moves, all with distinct labels, where reshuffling hidden cards preserves the choices. We try every move on one common hidden deal. For each move a , we read the network’s value V at the next decision from the original player’s perspective. We flip its sign if the opponent acts next and use the actual result if the game ends. Call this number vₐ . Score = maxₐ vₐ − ∑ₐ π(a | s) vₐ The second term is what the policy expects to get if we let it choose. A large gap suggests it may overlook a strong move. Within each batch we check the highest score first, trying only the top decision from each game. The policy and V can still agree on their favourite. For each move the checkpoint plays both sides to the end 128 times by default. Within each trial all moves start with the same hidden deal and random seeds. We reshuffle the opponent’s unshown hand, deck and prizes together. We also shuffle your deck and prizes, keeping them separate if you know your prizes. Q = (wins − losses) / games A win scores +1, a draw 0 and a loss −1 for the player choosing. Oak accepts the highest Q . The generator requires its lead over the runner-up to be strictly greater than 0.15 . With no draws this corresponds to a win rate gap above 7.5 percentage points. We take the first five qualifying positions in up to three batches of ten consecutive seeds. If a game’s top decision fails, we skip that game. The batch limits and the 2–5 choices are practical, uncalibrated limits on computation and reading time. The 128 simulations and 0.15 tolerance come from the separate 15-position evaluation set. Its seeds are excluded. The tolerance is a heuristic. A different checkpoint or sample can change the ranking. The policy disagrees with Q on three of these five selected puzzles, so that fraction tells us little about its error rate in ordinary games."
+  },
+  {
+   "doc": "puzzles.html",
+   "heading": "Generate five puzzles from your own checkpoint",
+   "subheadings": [],
+   "url": "puzzles.html#create",
+   "text": "Replace the path with your local PyTorch checkpoint. Mining runs on CPU, saves runs/puzzles.json and opens the game. It runs independently of PPO and the experimental bank. uv run create puzzles --checkpoint runs/ppo/latest.pt Use --no-play to save only and --out to keep another JSON file outside data/ . If fewer than five positions qualify, try a different --seed (default 0). Set --rollouts to change the number of trials per move. Fewer trials are faster and noisier. Reopen the saved puzzles without running simulations again. uv run python scripts/play.py --puzzles runs/puzzles.json Read the selection code and the simulation code ."
   },
   {
    "doc": "engine.html",

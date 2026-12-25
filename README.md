@@ -8,11 +8,29 @@
 
 <a href="https://alois-de-la-comble.github.io/ptcg-rl/"><img alt="Read the docs" src="https://img.shields.io/badge/Read_the_docs-%E2%86%92-ffcb05?style=for-the-badge&labelColor=3c5aa6&logo=bookstack&logoColor=white" height="40"></a>
 
-[Walkthrough](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.html) · [How the AI learns](https://alois-de-la-comble.github.io/ptcg-rl/ppo.html) · [Model zoo](#model-zoo) · [Archived bank experiments](docs/bank/README.md) · [What's next](#whats-next) · [Contribute](#contributing)
+[🧩 Puzzles](#five-puzzles-to-play) · [Walkthrough](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.html) · [How the AI learns](https://alois-de-la-comble.github.io/ptcg-rl/ppo.html) · [Model zoo](#model-zoo) · [What's next](#whats-next) · [Contribute](#contributing)
 
 </div>
 
 ![A game of the Absolutions mirror in the browser: the board on the left, your choices on the right](docs/images/play.jpg)
+
+## Five puzzles to play
+
+**Cursed Eyes lets you move three damage counters. Where would you put them?** Take over five decisions from the Absolutions mirror. After each choice, Professor Oak reveals which move did best in simulation. On three of these five puzzles, the network’s first choice was a different move.
+
+From the repository root, use [uv](https://docs.astral.sh/uv/) to play the v1 pack in your browser without downloading the model.
+
+```bash
+uv run python scripts/play.py --puzzles docs/examples/absolutions-v1.json
+```
+
+**How are positions chosen?** For each game, the generator looks for the largest gap between the best move’s estimated value and the average value under the network’s policy. It then simulates 128 games per move and requires a lead of more than 0.15 in mean outcome (+1 for a win, 0 for a draw, −1 for a loss). [Try the turn 12 puzzle and see the calculation](https://alois-de-la-comble.github.io/ptcg-rl/puzzles.html#example).
+
+To generate and open five more puzzles, supply the path to your PyTorch checkpoint.
+
+```bash
+uv run create puzzles --checkpoint runs/ppo/latest.pt
+```
 
 ## Why this project
 
@@ -49,19 +67,6 @@ The game opens automatically at http://127.0.0.1:8000 by default. Add `--port 0`
 
 To share the game with players who don't have Python, [build a Windows, macOS or Linux archive with the trained models](docs/build-play.md).
 
-## Five puzzles from a checkpoint
-
-The first command mines an Absolutions mirror pack and opens the game. The second reopens the saved pack without computation. Use `--no-play` to generate only, `--seed` to change the games and `--out` to keep multiple packs.
-
-```bash
-uv run create puzzles --checkpoint runs/ppo/latest.pt
-uv run python scripts/play.py --puzzles runs/puzzles.json
-```
-
-Professor Oak compares all legal moves by **Q**, the mean result over 128 games per move (`--rollouts`), with paired hidden deals and the network in both seats. Wins score +1, losses −1 and draws 0. Oak also names the policy favourite if it differs. Only the first answer counts towards the score in this tab.
-
-The miner excludes the seeds of all 15 evaluation puzzles. In each game it selects the decision with the largest gap between the best successor V and the policy-weighted mean V. It then plays out every move and requires a Q lead over the runner-up greater than 0.15, the evaluation set’s tolerance. The 128 simulations also follow that protocol. The limits of 2 to 5 distinct move labels and 3 batches of 10 games are uncalibrated practical choices. Estimates depend on the model and sampling luck.
-
 ## Model zoo
 
 A model is taught to play a set of **matchups**, a matchup being one deck against another. It only plays the matchups it was trained on, and the browser offers it only for those. Today there is one matchup: the **Absolutions mirror**, [Tom Roos's Absolutions deck](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters/Tom%20Roos-FI) from the 2007 World Championships against itself, the same 60 cards on both sides.
@@ -91,7 +96,7 @@ These opponents need no download and play every deck: `random`, which picks a le
 
 ### Objective 3: improve what exists
 
-- **Machine learning research.** Give the network the numbers a player computes at a glance, compare agents fairly by replaying each deal with the seats swapped, try tree search. The [RL memo](docs/rl-memo.md) lists the measurements so far and the open ideas.
+- **Machine learning research.** Give the network the numbers a player computes at a glance, compare agents fairly by replaying each deal with the seats swapped, try tree search. The [RL memo](docs/rl-memo.md) lists the measurements so far and the open ideas. See also the [archived bank experiments](docs/bank/README.md).
 - **User experience.** Make the interface more helpful without making it more complex.
 - **Engineering.** Refactor the code, make the engine and the training faster.
 - **Documentation.** Help people learn better: if something was hard to understand, it is a bug too.

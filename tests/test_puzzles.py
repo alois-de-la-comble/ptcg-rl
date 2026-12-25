@@ -13,6 +13,22 @@ def test_every_puzzle_still_leads_to_its_decision():
         assert puzzle.accepted
 
 
+def test_readme_pack_replays_and_keeps_the_documented_answers():
+    from ptcg_rl.rl.puzzles import ROOT, TOLERANCE
+    from ptcg_rl.web.puzzles import PuzzlePack
+
+    pack = PuzzlePack(ROOT / "docs/examples/absolutions-v1.json")
+    assert len(pack.items) == 5 and pack.rollouts == 128
+    assert {item["seed"] for item in pack.items}.isdisjoint(p.seed for p in load())
+    assert sum(not pack.request(i, item["policy"])["correct"] for i, item in enumerate(pack.items)) == 3
+    for item in pack.items:
+        best, second = sorted(item["q"], reverse=True)[:2]
+        assert best - second > TOLERANCE
+    answer = pack.request(1, 3)
+    assert answer["correct"] and answer["best"].startswith("Eevee") and answer["policy"].startswith("Rayquaza")
+    assert pack.items[1]["q"] == [-0.84375, -0.859375, -0.90625, 0.171875]
+
+
 def test_accepted_options_and_regret():
     puzzle = Puzzle("p", "t", "", 0, (), (Option(0, "a", -0.8), Option(1, "b", 0.8), Option(2, "c", 0.7)))
     assert puzzle.accepted == {1, 2}

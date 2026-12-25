@@ -13,6 +13,16 @@ window.DOCS_INDEX = {
    "language": "fr"
   },
   {
+   "file": "puzzles.fr.html",
+   "title": "Cinq puzzles à jouer",
+   "summary": "Essayez Cursed Eyes, comparez les quatre cibles en simulation et générez cinq puzzles à partir de votre checkpoint.",
+   "kind": "do",
+   "icon": "🧩",
+   "url": "puzzles.fr.html",
+   "minutes": 4,
+   "language": "fr"
+  },
+  {
    "file": "engine.fr.html",
    "title": "Le moteur de jeu",
    "summary": "Comment le moteur pose des questions, masque les informations privées et contrôle le hasard. Comment vérifier qu’il applique les règles.",
@@ -125,13 +135,17 @@ window.DOCS_INDEX = {
  ],
  "tasks": [
   {
-   "title": "Jouer contre un agent",
-   "summary": "Lancez le jeu dans le navigateur et choisissez un adversaire.",
+   "title": "Jouer une partie ou résoudre des puzzles",
+   "summary": "Choisissez un adversaire ou prenez la main sur une seule décision.",
    "icon": "🎮",
    "steps": [
     [
      "Démarrer une partie dans le navigateur",
      "walkthrough.fr.html#play"
+    ],
+    [
+     "Jouer les cinq puzzles d’Absolutions",
+     "puzzles.fr.html#play"
     ],
     [
      "Affronter un modèle partagé",
@@ -193,6 +207,10 @@ window.DOCS_INDEX = {
     [
      "La boucle d’entraînement du projet",
      "ppo.fr.html#loop"
+    ],
+    [
+     "Comment le générateur choisit les puzzles",
+     "puzzles.fr.html#selection"
     ],
     [
      "Notions avancées",
@@ -282,7 +300,7 @@ window.DOCS_INDEX = {
    "heading": "Jouer une partie",
    "subheadings": [],
    "url": "walkthrough.fr.html#play",
-   "text": "Le plus simple est de commencer par perdre une partie contre l’agent. Installez les dépendances avec uv , puis lancez le serveur local. uv sync uv run python scripts/play.py --agent greedy Le jeu s’ouvre automatiquement dans votre navigateur par défaut. Vous occupez la place 0 et l’agent la place 1. Un lancer de pièce décide qui commence. 🖱️ Jouer Cliquez sur une option, ou sur une carte surlignée dans votre main puis sur sa cible. Les touches 1 à 9 sélectionnent une option. ↩️ Annuler U annule votre dernière décision. « Show hidden cards » révèle les deux mains, les decks et les Récompenses. 📤 Exporter Exportez la partie en JSON et récupérez un squelette de test unitaire qui la rejoue. En une minute, un bug de règles devient un test. Au-dessus du plateau, choisissez votre deck, celui de l’adversaire et qui le joue. Choisissez un agent intégré ( random , greedy …) ou un réseau entraîné publié pour cette confrontation, téléchargé à sa première sélection ( publishing-models.fr.md ). La plupart des améliorations de l’heuristique sont parties de là. Quelqu’un jouait une partie contre elle, relevait les décisions qui semblaient mauvaises, puis chaque observation devenait une expérience (section 8)."
+   "text": "Le plus simple est de commencer par perdre une partie contre l’agent. Installez les dépendances avec uv , puis lancez le serveur local. uv sync uv run python scripts/play.py --agent greedy Le jeu s’ouvre automatiquement dans votre navigateur par défaut. Vous occupez la place 0 et l’agent la place 1. Un lancer de pièce décide qui commence. 🖱️ Jouer Cliquez sur une option, ou sur une carte surlignée dans votre main puis sur sa cible. Les touches 1 à 9 sélectionnent une option. ↩️ Annuler U annule votre dernière décision. « Show hidden cards » révèle les deux mains, les decks et les Récompenses. 📤 Exporter Exportez la partie en JSON et récupérez un squelette de test unitaire qui la rejoue. En une minute, un bug de règles devient un test. Au-dessus du plateau, choisissez votre deck, celui de l’adversaire et qui le joue. Choisissez un agent intégré ( random , greedy …) ou un réseau entraîné publié pour cette confrontation, téléchargé à sa première sélection ( publishing-models.fr.md ). 🧩 Vous préférez jouer un seul coup à la fois ? Essayez les cinq puzzles du miroir Absolutions et comparez vos choix aux simulations du réseau. La plupart des améliorations de l’heuristique sont parties de là. Quelqu’un jouait une partie contre elle, relevait les décisions qui semblaient mauvaises, puis chaque observation devenait une expérience (section 8)."
   },
   {
    "doc": "walkthrough.fr.html",
@@ -345,6 +363,45 @@ window.DOCS_INDEX = {
    "subheadings": [],
    "url": "walkthrough.fr.html#next",
    "text": "L’heuristique est suffisante pour l’instant. Vient ensuite l’apprentissage par renforcement, avec un agent entraîné en autojeu qui utilise l’heuristique comme adversaire, référence et enseignant. rl-memo.fr.md liste ce qu’il peut réutiliser, de la boucle de décision aux scores des options. Le guide Apprendre en jouant explique le fonctionnement de l’apprentissage depuis les bases. ptcg_rl/engine/ Règles, effets de cartes, décisions, observations et invariants. ptcg_rl/agents/ L’interface Agent , random, greedy et les versions figées greedy_v1 et greedy_v2. ptcg_rl/heuristic/ Position, modèle de transition, planification du tour, évaluation Φ, réponse adverse et paramètres. ptcg_rl/arena.py Matchs entre agents, parallèles et reproductibles par graine. ptcg_rl/web/ Le jeu dans le navigateur. ptcg_rl/rl/ Le réseau, l’entraînement PPO, le clonage comportemental et les modèles publiés ( hub.py ). scripts/ play, simulate, sweep_mirror, fit_weights, fuzz, bench, clone, train, export_model. docs/ Toutes les pages sont listées et accessibles par la recherche sur l’ accueil de la documentation . PLAN.fr.md La feuille de route et le journal des travaux réalisés."
+  },
+  {
+   "doc": "puzzles.fr.html",
+   "heading": "Cinq puzzles à jouer",
+   "subheadings": [],
+   "url": "puzzles.fr.html",
+   "text": "Saurez-vous repérer un coup que le réseau a négligé ? Prenez la main sur une décision, puis regardez ce qui se passe quand le réseau joue chaque option jusqu’à la fin de la partie."
+  },
+  {
+   "doc": "puzzles.fr.html",
+   "heading": "Jouer le miroir Absolutions",
+   "subheadings": [],
+   "url": "puzzles.fr.html#play",
+   "text": "Depuis la racine du dépôt , lancez cette commande avec uv . La série de la v1 contient les résultats. Vous pouvez donc jouer sans checkpoint. uv run python scripts/play.py --puzzles docs/examples/absolutions-v1.json Cliquez sur un coup. Le Professeur Chen révèle le meilleur coup en simulation et précise si la politique du réseau en préférait un autre. Cliquez sur Review pour essayer une autre réponse ou sur Next puzzle pour continuer. Seule votre première réponse à chaque puzzle compte dans cet onglet."
+  },
+  {
+   "doc": "puzzles.fr.html",
+   "heading": "Où déplacer trois marqueurs de dégâts ?",
+   "subheadings": [],
+   "url": "puzzles.fr.html#example",
+   "text": "Vous venez de poser Absol ex sur le Banc. Avec Cursed Eyes , vous avez choisi de retirer trois marqueurs au Voltali ex adverse. Chaque marqueur vaut 10 dégâts. À qui les donneriez-vous au vu des PV restants ? Rayquaza ex δ Actif · 40 PV Absol ex Banc · 70 PV Aquali ex Banc · 120 PV Évoli Banc · 30 PV Voir la réponse et comparer les quatre coups Évoli est immédiatement K.O. Rayquaza ex δ conserverait 10 PV. Pourtant, la politique de la v1 attribue près de 97 % de probabilité à Rayquaza. Cible Politique π V après le coup Résultat Q Rayquaza ex δ 96,98 % −0,4523 −0,84375 Absol ex 0,09 % −0,5193 −0,859375 Aquali ex <0,01 % −0,6296 −0,90625 Évoli 2,93 % −0,1100 +0,171875 Le générateur a repéré cette décision parce que le meilleur V dépassait la moyenne pondérée par la politique d’environ 0,3324 (−0,1100 − (−0,4424)). En simulation, Évoli devance ensuite Rayquaza de 1,015625 en Q (+0,171875 − (−0,84375)). Nous avons rejoué le premier lot avec alois-destiny-mirror-v1.pt et la graine 0 pour retrouver π et V, arrondis ici. Les Q proviennent de la série, avec 128 simulations par coup."
+  },
+  {
+   "doc": "puzzles.fr.html",
+   "heading": "Comment une décision devient-elle un puzzle ?",
+   "subheadings": [
+    "1 · Repérer les décisions à vérifier",
+    "2 · Jouer chaque coup jusqu’au bout",
+    "3 · S’arrêter à cinq"
+   ],
+   "url": "puzzles.fr.html#selection",
+   "text": "Le même checkpoint joue les deux camps. Il tire les coups selon sa politique π à température 1. Après la mise en place, le générateur retient les décisions qui proposent 2 à 5 coups légaux, tous de libellés différents, et dont les options restent valides quand on redistribue les cartes cachées. Sur une même donne des cartes cachées, on essaie chaque coup a . On lit la valeur V estimée par le réseau à la décision suivante, du point de vue du joueur initial. On inverse le signe si la main passe à l’adversaire et on prend le résultat réel si la partie se termine. On appelle cette valeur vₐ . Score = maxₐ vₐ − ∑ₐ π(a | s) vₐ Le second terme est la valeur moyenne attendue si on laisse la politique choisir. Un grand écart suggère qu’elle risque de passer à côté d’un bon coup. Dans chaque lot, on examine les scores par ordre décroissant, en ne testant que la décision la mieux classée de chaque partie. La politique et V peuvent avoir le même favori. Pour chaque coup, le checkpoint joue les deux camps jusqu’à la fin, 128 fois par défaut. À chaque essai, toutes les options partent de la même donne cachée et des mêmes graines aléatoires. On mélange ensemble les cartes non révélées de la main adverse, le deck adverse et ses Récompenses. De votre côté, on mélange le deck et les Récompenses séparément si vous connaissez vos Récompenses, ensemble sinon. Q = (victoires − défaites) / parties Du point de vue du joueur qui décide, une victoire vaut +1, un nul 0 et une défaite −1. Le Professeur Chen valide le coup au Q le plus élevé. Pour retenir le puzzle, le générateur exige une avance strictement supérieure à 0,15 sur le deuxième. Sans match nul, cela correspond à plus de 7,5 points de taux de victoire. On garde les cinq premières positions qui passent le filtre, sur trois lots de dix graines consécutives au maximum. Si la meilleure candidate d’une partie échoue, on passe à une autre partie. La taille et le nombre de lots ainsi que la limite de 2 à 5 coups sont des choix pratiques non calibrés pour limiter le temps de calcul et faciliter la lecture. Les 128 simulations et la tolérance de 0,15 viennent du protocole d’évaluation sur 15 positions distinctes. Le générateur exclut leurs graines. Cette tolérance est empirique. Un autre checkpoint ou un autre tirage peut changer le classement. La politique et Q divergent sur trois des cinq puzzles sélectionnés. Cette proportion ne permet pas d’estimer le taux d’erreur en partie ordinaire."
+  },
+  {
+   "doc": "puzzles.fr.html",
+   "heading": "Créer cinq puzzles avec votre checkpoint",
+   "subheadings": [],
+   "url": "puzzles.fr.html#create",
+   "text": "Indiquez le chemin de votre checkpoint PyTorch local. Le générateur travaille sur CPU, écrit runs/puzzles.json et ouvre le jeu. Il fonctionne indépendamment de PPO et de la banque expérimentale. uv run create puzzles --checkpoint runs/ppo/latest.pt Utilisez --no-play pour enregistrer la série sans lancer le jeu et --out pour choisir un autre fichier JSON hors de data/ . Si moins de cinq positions passent le filtre, changez --seed (0 par défaut). Le paramètre --rollouts règle le nombre d’essais par coup. Moins d’essais accélèrent le calcul et augmentent le bruit. Pour rouvrir les puzzles enregistrés sans relancer les simulations, utilisez cette commande. uv run python scripts/play.py --puzzles runs/puzzles.json Consultez le code de sélection et le code des simulations ."
   },
   {
    "doc": "engine.fr.html",

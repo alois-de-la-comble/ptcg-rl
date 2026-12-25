@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cinq puzzles à jouer · ptcg-rl</title>
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="puzzles.css">
+</head>
+<body>
+<main>
+<header>
+  <div class="eyebrow"><a href="index.fr.html">ptcg-rl · Documentation</a> · <a href="puzzles.html" lang="en" hreflang="en" rel="alternate">English</a> / Français</div>
+  <h1>Cinq puzzles à jouer</h1>
+  <p class="lede">Saurez-vous repérer un coup que le réseau a négligé ? Prenez la main sur une décision, puis regardez ce qui se passe quand le réseau joue chaque option jusqu’à la fin de la partie.</p>
+  <nav><a href="#play">Jouer la série</a><a href="#example">Essayer Cursed Eyes</a><a href="#selection">Comprendre la sélection</a><a href="#create">Créer des puzzles</a></nav>
+</header>
+
+<section id="play">
+  <h2>Jouer le miroir Absolutions</h2>
+  <p>Depuis la racine du <a href="https://github.com/alois-de-la-comble/ptcg-rl">dépôt</a>, lancez cette commande avec <a href="https://docs.astral.sh/uv/">uv</a>. La <a href="examples/absolutions-v1.json" download>série de la v1</a> contient les résultats. Vous pouvez donc jouer sans checkpoint.</p>
+  <pre><code>uv run python scripts/play.py --puzzles docs/examples/absolutions-v1.json</code></pre>
+  <p>Cliquez sur un coup. Le Professeur Chen révèle le meilleur coup en simulation et précise si la politique du réseau en préférait un autre. Cliquez sur <b>Review</b> pour essayer une autre réponse ou sur <b>Next puzzle</b> pour continuer. Seule votre première réponse à chaque puzzle compte dans cet onglet.</p>
+</section>
+
+<section id="example" class="card">
+  <div class="eyebrow">Puzzle 2 / 5 · Tour 12 · Graine 7</div>
+  <h2>Où déplacer trois marqueurs de dégâts ?</h2>
+  <p>Vous venez de poser Absol ex sur le Banc. Avec <b>Cursed Eyes</b>, vous avez choisi de retirer trois marqueurs au Voltali ex adverse. Chaque marqueur vaut 10 dégâts. À qui les donneriez-vous au vu des PV restants ?</p>
+  <ul class="targets">
+    <li><b>Rayquaza ex δ</b><span>Actif · 40 PV</span></li>
+    <li><b>Absol ex</b><span>Banc · 70 PV</span></li>
+    <li><b>Aquali ex</b><span>Banc · 120 PV</span></li>
+    <li><b>Évoli</b><span>Banc · 30 PV</span></li>
+  </ul>
+  <details>
+    <summary>Voir la réponse et comparer les quatre coups</summary>
+    <p><strong>Évoli est immédiatement K.O.</strong> Rayquaza ex δ conserverait 10 PV. Pourtant, la politique de la v1 attribue près de 97 % de probabilité à Rayquaza.</p>
+    <table>
+      <thead><tr><th>Cible</th><th>Politique π</th><th>V après le coup</th><th>Résultat Q</th></tr></thead>
+      <tbody>
+        <tr><th>Rayquaza ex δ</th><td>96,98 %</td><td>−0,4523</td><td>−0,84375</td></tr>
+        <tr><th>Absol ex</th><td>0,09 %</td><td>−0,5193</td><td>−0,859375</td></tr>
+        <tr><th>Aquali ex</th><td>&lt;0,01 %</td><td>−0,6296</td><td>−0,90625</td></tr>
+        <tr class="winner"><th>Évoli</th><td>2,93 %</td><td>−0,1100</td><td>+0,171875</td></tr>
+      </tbody>
+    </table>
+    <p>Le générateur a repéré cette décision parce que le meilleur V dépassait la moyenne pondérée par la politique d’environ <b>0,3324</b> (−0,1100 − (−0,4424)). En simulation, Évoli devance ensuite Rayquaza de <b>1,015625</b> en Q (+0,171875 − (−0,84375)).</p>
+    <p>Nous avons rejoué le premier lot avec <code>alois-destiny-mirror-v1.pt</code> et la graine 0 pour retrouver π et V, arrondis ici. Les Q proviennent de la série, avec 128 simulations par coup.</p>
+  </details>
+</section>
+
+<section id="selection">
+  <h2>Comment une décision devient-elle un puzzle ?</h2>
+  <h3>1 · Repérer les décisions à vérifier</h3>
+  <p>Le même checkpoint joue les deux camps. Il tire les coups selon sa politique π à température 1. Après la mise en place, le générateur retient les décisions qui proposent 2 à 5 coups légaux, tous de libellés différents, et dont les options restent valides quand on redistribue les cartes cachées.</p>
+  <p>Sur une même donne des cartes cachées, on essaie chaque coup <i>a</i>. On lit la valeur V estimée par le réseau à la décision suivante, du point de vue du joueur initial. On inverse le signe si la main passe à l’adversaire et on prend le résultat réel si la partie se termine. On appelle cette valeur <i>vₐ</i>.</p>
+  <div class="formula">Score = maxₐ vₐ − ∑ₐ π(a | s) vₐ</div>
+  <p>Le second terme est la valeur moyenne attendue si on laisse la politique choisir. Un grand écart suggère qu’elle risque de passer à côté d’un bon coup. Dans chaque lot, on examine les scores par ordre décroissant, en ne testant que la décision la mieux classée de chaque partie. La politique et V peuvent avoir le même favori.</p>
+  <h3>2 · Jouer chaque coup jusqu’au bout</h3>
+  <p>Pour chaque coup, le checkpoint joue les deux camps jusqu’à la fin, 128 fois par défaut. À chaque essai, toutes les options partent de la même donne cachée et des mêmes graines aléatoires. On mélange ensemble les cartes non révélées de la main adverse, le deck adverse et ses Récompenses. De votre côté, on mélange le deck et les Récompenses séparément si vous connaissez vos Récompenses, ensemble sinon.</p>
+  <div class="formula">Q = (victoires − défaites) / parties</div>
+  <p>Du point de vue du joueur qui décide, une victoire vaut +1, un nul 0 et une défaite −1. Le Professeur Chen valide le coup au <b>Q</b> le plus élevé. Pour retenir le puzzle, le générateur exige une avance <b>strictement supérieure à 0,15</b> sur le deuxième. Sans match nul, cela correspond à plus de 7,5 points de taux de victoire.</p>
+  <h3>3 · S’arrêter à cinq</h3>
+  <p>On garde les cinq premières positions qui passent le filtre, sur trois lots de dix graines consécutives au maximum. Si la meilleure candidate d’une partie échoue, on passe à une autre partie. La taille et le nombre de lots ainsi que la limite de 2 à 5 coups sont des choix pratiques non calibrés pour limiter le temps de calcul et faciliter la lecture.</p>
+  <p>Les 128 simulations et la tolérance de 0,15 viennent du protocole d’évaluation sur 15 positions distinctes. Le générateur exclut leurs graines. Cette tolérance est empirique. Un autre checkpoint ou un autre tirage peut changer le classement. La politique et Q divergent sur trois des cinq puzzles sélectionnés. Cette proportion ne permet pas d’estimer le taux d’erreur en partie ordinaire.</p>
+</section>
+
+<section id="create">
+  <h2>Créer cinq puzzles avec votre checkpoint</h2>
+  <p>Indiquez le chemin de votre checkpoint PyTorch local. Le générateur travaille sur CPU, écrit <code>runs/puzzles.json</code> et ouvre le jeu. Il fonctionne indépendamment de PPO et de la banque expérimentale.</p>
+  <pre><code>uv run create puzzles --checkpoint runs/ppo/latest.pt</code></pre>
+  <p>Utilisez <code>--no-play</code> pour enregistrer la série sans lancer le jeu et <code>--out</code> pour choisir un autre fichier JSON hors de <code>data/</code>. Si moins de cinq positions passent le filtre, changez <code>--seed</code> (0 par défaut). Le paramètre <code>--rollouts</code> règle le nombre d’essais par coup. Moins d’essais accélèrent le calcul et augmentent le bruit.</p>
+  <p>Pour rouvrir les puzzles enregistrés sans relancer les simulations, utilisez cette commande.</p>
+  <pre><code>uv run python scripts/play.py --puzzles runs/puzzles.json</code></pre>
+  <p>Consultez le <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/ptcg_rl/rl/create.py">code de sélection</a> et le <a href="https://github.com/alois-de-la-comble/ptcg-rl/blob/main/ptcg_rl/rl/branch.py">code des simulations</a>.</p>
+</section>
+</main>
+</body>
+</html>

@@ -1,0 +1,20 @@
+main { max-width: 780px; }
+section { margin-top: 40px; }
+nav { display: flex; flex-wrap: wrap; gap: .4em 1.4em; margin-top: 18px; }
+pre { background: var(--surface-2); padding: 14px; border-radius: 8px; overflow-x: auto; }
+pre code { padding: 0; }
+.targets { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(134px, 1fr)); gap: 8px; }
+.targets li { background: var(--blue-soft); padding: 12px; border-radius: 8px; }
+.targets span { display: block; font-size: .9em; }
+summary { color: var(--blue); cursor: pointer; font-weight: 600; }
+table { width: 100%; margin-top: 14px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--border); }
+th:first-child { text-align: left; }
+table { overflow-wrap: anywhere; }
+strong, .winner { color: var(--green); }
+.formula { text-align: center; padding: 12px; background: var(--surface-2); border-radius: 8px; font-size: 1.125em; }
+@media (max-width: 500px) {
+  table { font-size: 13px; }
+  .targets { grid-template-columns: 1fr 1fr; }
+  th, td { padding: 6px 2px; }
+}
