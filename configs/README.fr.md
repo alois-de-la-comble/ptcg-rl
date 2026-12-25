@@ -2,6 +2,8 @@
 
 [English](README.md) / **Français**
 
+Pour comparer la profondeur de Greedy et le nombre de parties de clonage sur Absolutions, voir la [note technique et les trois configurations](absolutions-clone/README.fr.md).
+
 Pour entraîner ou réutiliser les spécialistes des miroirs et les distiller avant PPO sur toutes les paires, voir le [guide des miroirs](mirrors.fr.md).
 
 Utilisez **le même fichier [absolutions-flygon.json](absolutions-flygon.json)** pour les trois scripts. Depuis la racine du dépôt, lancez toute l’expérience en une commande.

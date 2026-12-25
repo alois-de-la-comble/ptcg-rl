@@ -2,6 +2,8 @@
 
 **English** / [Français](README.fr.md)
 
+To compare Greedy depth and clone game count in the Absolutions mirror, see the [technical note and three recipes](absolutions-clone/README.md).
+
 To train or reuse mirror specialists and distil them before all-pairs PPO, see [mirror training](mirrors.md).
 
 Use **the same [absolutions-flygon.json](absolutions-flygon.json) file** with all three scripts. From the repository root, run the entire experiment with one command.
