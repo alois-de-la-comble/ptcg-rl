@@ -4,10 +4,11 @@
       "id": "alois-destiny-mirror-v1",
       "author": "aloisDeLaComble",
       "repo": "aloisDeLaComble/ptcg-rl-models",
-      "revision": "8ca3c1ac0d142f56dab262d6987be354b2892229",
+      "revision": "787f3adb4bc029fafa34fd7551db969488871733",
       "sha256": {
         "model.safetensors": "4e17a465b31b91fd62fc9d5925ac671842a6007a7d138ea54d708fc717c99488",
-        "model.json": "954f6945715b0a72cf8eb07f40c87a12a334598d7ad91367c70746537cd338ae"
+        "model.json": "954f6945715b0a72cf8eb07f40c87a12a334598d7ad91367c70746537cd338ae",
+        "model.onnx": "2e2876f7591973e9b430a9e5d11b038d1ddbcf5b7e0b43e5b9078a6b6ccbd313"
       },
       "plays": [
         {
