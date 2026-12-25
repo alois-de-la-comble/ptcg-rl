@@ -51,11 +51,11 @@ def test_validate_paired_evaluations():
         TrainConfig(matchups=(cross, Matchup(f"{B}:{A}", eval_opponents=()))).champion_matchups()
 
 
-@pytest.mark.parametrize("workers", [0, 2])
-def test_identical_networks_split_every_deal_even_with_uneven_workers(workers):
+@pytest.mark.parametrize("workers,device", [(0, None), (2, None), (2, "cpu")])
+def test_identical_networks_split_every_deal_even_with_uneven_workers(workers, device):
     config = CollectConfig(SMALL, OpponentMix(), games_in_flight=2)
     weights = PolicyValueNet(SMALL).state_dict()
-    with Collectors(workers, config) as collectors:
+    with Collectors(workers, config, inference_device=device) as collectors:
         for matchup in [(A, A), (A, B)]:
             task = DuelTask(weights, weights, 17, 3, collectors.count, matchup)
             pairs = [pair for chunk in collectors.run(task) for pair in chunk]
