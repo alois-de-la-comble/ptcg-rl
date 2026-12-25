@@ -224,6 +224,28 @@ Le planificateur suit un seul chemin glouton sur au plus `plan_depth` actions su
 
 Avant la première recherche, l’estimation considère les exemplaires non localisés comme disponibles, dans la limite de la taille du deck. Une fois les Récompenses connues, elles sont exclues. Chaque choix réel tient compte des cartes déjà prises, qui se trouvent temporairement hors de la main et du deck. Les égalités suivent l’ordre des options. L’ancien réglage `mentor_discard=before_search` reste disponible. Les mesures précédentes avec `after_search` utilisaient des estimations séquentielles de Φ global et précèdent cette modification.
 
+### 3.6 Deux options indépendantes pour la collecte
+
+Les deux options sont désactivées par défaut. Régler les booléens de `greedy_teacher` dans la [recette](../configs/README.fr.md) pour la collecte et ceux de `train.greedy_eval` pour l’évaluation PPO. Un réglage explicite dans la chaîne d’un agent est prioritaire. Garder les mêmes adversaires d’évaluation pour comparer les variantes.
+
+| Variante | Agent |
+|---|---|
+| Référence | `greedy` |
+| Défausse prioritaire seule | `greedy:priority_discards=1` |
+| Présélection de la défausse de Mentor seule | `greedy:fast_mentor_discard=1` |
+| Les deux | `greedy:priority_discards=1,fast_mentor_discard=1` |
+
+**Priorités de défausse de Holon Mentor (`priority_discards`).** Les règles suivantes s’appliquent en simulation et lors de la défausse réelle, dans les deux modes de `mentor_discard`, uniquement contre Absolutions et Flygon ex. Elles ne changent pas la sélection des Pokémon.
+
+- **Absolutions** privilégie Windstorm si Giant Stump est absent, puis Espeon ex.
+- **Flygon ex** privilégie une carte Énergie récupérable par Emerge Charge, puis Windstorm. Parmi les Énergies admissibles, Greedy défausse celle de plus faible valeur selon le profil Flygon, puis la première en main à égalité. Avant l’attachement du tour, il conserve au moins un attachement légal sur le plateau actuel si possible, y compris lors de la recherche ordinaire en l’absence de Windstorm. Deux exemplaires comptent séparément. Les Pokémon de Holon attachables peuvent assurer cet attachement mais ne figurent pas parmi les Énergies à défausser en priorité. Une évolution ou une pioche future ne compte pas.
+
+Sans priorité applicable, Greedy compare les défausses restantes. Ces priorités sont des hypothèses stratégiques à tester.
+
+**Présélection de la défausse (`fast_mentor_discard`).** Pour Holon Mentor uniquement, Greedy applique les priorités du matchup si elles sont activées, puis protège le dernier attachement légal du tour et les évolutions présentes en un seul exemplaire en main. Si ces protections se contredisent, il conserve l’attachement. Si seules des évolutions uniques restent candidates, il les compare. Les doublons restent disponibles et une défausse obligatoire reste toujours possible.
+
+Greedy choisit la carte qui laisse le meilleur Φ immédiat après la défausse, avant de chercher les Pokémon. À égalité, la première carte en main l’emporte. Il explore ensuite toutes les combinaisons légales de zéro à trois Pokémon pour cette seule défausse. Cette règle s’applique en simulation et lors des choix réels. Elle prend le dessus sur `mentor_discard=before_search`, qui chercherait les Pokémon un par un. Elle peut manquer une synergie qui apparaît seulement après la recherche.
+
 ## 4. Modèle de l’adversaire
 
 **Son prochain tour** est simulé avec les cartes que nous lui connaissons (`known_hand`). Pour chaque carte cachée, la probabilité qu’elle soit une Énergie ou un Supporter vient de `unseen_cards`, avec un ajustement pour la taille de sa main.

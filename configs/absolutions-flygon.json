@@ -1,5 +1,9 @@
 {
   "run": "runs/absolutions-flygon",
+  "greedy_teacher": {
+    "priority_discards": false,
+    "fast_mentor_discard": false
+  },
   "smoke": false,
   "matchups": [
     {"matchup": "absolutions:absolutions", "teacher": "greedy:plan_depth=1", "weight": 1},
@@ -28,11 +32,12 @@
     "max_grad_norm": 1.0,
     "validation_every": 20,
     "eval_every": 0,
-    "eval_games": 400,
+    "eval_games": 0,
     "eval_opponents": ["greedy:plan_depth=0"],
     "eval_seed": 1000000000000000
   },
   "train": {
+    "greedy_eval": {"priority_discards": false, "fast_mentor_discard": false},
     "resume": false,
     "iterations": 1000,
     "workers": 8,
@@ -67,13 +72,14 @@
       "min_lr": 0,
       "eps": 1e-8
     },
-    "mix": {"self_play": 0.75, "snapshots": 0.2, "agents": {"greedy:plan_depth=0": 0.05}},
+    "mix": {"self_play": 0.8, "snapshots": 0.2, "agents": {}},
     "snapshot_every": 10,
     "max_snapshots": 20,
     "checkpoint_every": 20,
     "eval_every": 50,
     "eval_games": 400,
-    "eval_opponents": ["greedy:plan_depth=0"],
+    "eval_opponents": ["champion"],
+    "champion_threshold": 0.55,
     "eval_seed": 1000000000000000
   }
 }

@@ -7,12 +7,6 @@
   {
     "matchup": "flygon_ex:absolutions",
     "teacher": "greedy",
-    "weight": 1,
-    "mix": {
-      "self_play": 0.75,
-      "snapshots": 0.2,
-      "agents": {"greedy:plan_depth=0": 0.05}
-    },
-    "eval_opponents": ["greedy:plan_depth=0"]
+    "weight": 1
   }
 ]

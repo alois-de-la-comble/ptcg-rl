@@ -109,7 +109,7 @@ uv run python scripts/clone.py record --data runs/greedy-games --games 10000 --w
 uv run python scripts/clone.py fit --data runs/greedy-games --run runs/clone --workers 8
 ```
 
-Le programme affiche une ligne par époque, puis joue 400 parties d’évaluation contre `greedy:plan_depth=0`.
+Le programme affiche une ligne par époque. Pour évaluer aussi le clone contre Greedy, ajoutez `--eval-games 400 --eval-opponent greedy:plan_depth=0`.
 
 - **« agrees »** mesure la fréquence à laquelle l’option la plus probable du réseau est celle de greedy sur des parties tenues à l’écart de l’entraînement. Sur Mac, avec 4 000 parties du greedy plus faible, l’accord a atteint 69 %. On s’attend ici à un résultat comparable ou supérieur.
 - **L’évaluation** a donné 39 % de victoires sur Mac. Un taux nettement supérieur à 0 % indique que le clone parvient à jouer de vraies parties.
@@ -143,14 +143,14 @@ Dans tmux, lancez la commande suivante.
 uv run python scripts/train_ppo.py --run runs/warm --init runs/clone/latest.pt --workers 8 --iterations 1000 2>&1 | tee -a runs/warm.log
 ```
 
-- **Déroulement.** À chaque itération, les agents jouent environ 65 000 décisions (environ 600 parties), puis le réseau est mis à jour une fois. Il joue 75 % des parties contre lui-même, 20 % contre ses versions passées et 5 % contre `greedy:plan_depth=0`. Le programme enregistre un checkpoint toutes les 20 itérations et joue 400 parties d’évaluation contre `greedy:plan_depth=0` toutes les 50 itérations.
+- **Déroulement.** Chaque mise à jour utilise environ 65 000 décisions, avec 80 % d’autojeu et 20 % de snapshots dès la première copie. Un checkpoint est sauvegardé toutes les 20 itérations. Toutes les 50 itérations, le réseau dispute 400 parties par matchup contre le champion. Les deux réseaux échangent leurs places sur chaque donne. À partir de 55 % des points, le challenger devient champion. Un nul vaut un demi-point.
 - **Ancrage.** Pendant les 200 premières itérations, la perte pénalise aussi les écarts par rapport au clone, de moins en moins fortement (voir `anchor` et `kl` en fin de ligne). Ensuite, seules les victoires et les défaites comptent.
 - **Arrêt et reprise.** Arrêtez l’entraînement avec `Ctrl+C`. Pour repartir du dernier checkpoint (au plus 20 itérations perdues), reprenez la commande en remplaçant `--init runs/clone/latest.pt` par `--resume`. Pour aller plus loin, augmentez `--iterations` avec `--resume`.
 
 La durée optimale reste une question ouverte. Voici une démarche possible.
 
 - Lancez 1 000 itérations (65 millions de décisions, quelques heures), puis examinez les évaluations.
-- Si le taux de victoire contre `greedy:plan_depth=0` augmente encore, poursuivez jusqu’à 3 000 itérations ou plus avec `--resume --iterations 3000`.
+- Si le champion est encore régulièrement remplacé, vous pouvez prolonger avec `--resume --iterations 3000`.
 - On estime qu’il faudra de l’ordre de 10⁹ décisions (15 000 itérations, 1,5 à 3 jours) pour battre l’heuristique. Ce résultat n’est pas garanti.
 
 ## 8. Suivre l’entraînement
@@ -189,10 +189,10 @@ Dans « Filter tags », saisissez un motif comme `eval|kl|explained` pour regrou
 | `ent` (entropie) | Baisse lente | Chute vers 0 dès le début |
 | `lag` | Moins de 1 | Au-dessus de 2, réduisez `--games-in-flight` |
 
-**Évaluations.** Pour retrouver le taux de victoire, qui reste la mesure décisive, utilisez cette commande.
+**Évaluations.** Suivez le score et les promotions avec cette commande.
 
 ```bash
-grep "eval vs" runs/warm.log
+grep "vs champion" runs/warm.log
 ```
 
 Tous les résultats figurent aussi dans `runs/warm/metrics.jsonl` (une ligne par itération) et `runs/warm/evaluations.jsonl`.
@@ -205,7 +205,7 @@ watch -n 10 nvidia-smi
 
 La consommation mémoire devrait rester à peu près stable. Une hausse continue pendant la première heure signalerait une fuite à remonter.
 
-**Face au greedy complet.** L’entraînement utilise la version plus faible pour l’évaluation, car la version complète est 5 fois plus lente. Testez ponctuellement un checkpoint contre la version complète (2 000 parties, environ 10 à 20 minutes).
+**Face au greedy complet.** Ce benchmark séparé permet de comparer les checkpoints sur les mêmes 2 000 parties.
 
 ```bash
 OMP_NUM_THREADS=1 uv run python scripts/simulate.py --agents policy:checkpoint=runs/warm/latest.pt greedy --games 2000 --workers 8 --first-seed 3000000000000000

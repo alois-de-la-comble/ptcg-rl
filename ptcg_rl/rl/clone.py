@@ -23,6 +23,7 @@ import random
 import time
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -35,8 +36,9 @@ from ptcg_rl.engine.decks import MIRROR
 
 from .board import Board
 from .encode import Batch, collate, encode, upgrade_arrays
+from .env import GameBatch, GameSetup, Learner, Step
 from .matchups import DEFAULT_EVAL_OPPONENTS, Matchup, check_matchups, draw_matchup, evaluations, parse_matchups, save_matchups
-from .network import NetConfig, PolicyValueNet, parameter_count
+from .network import NetConfig, PolicyValueNet, parameter_count, to_tensors
 from .rollout import Rollout, compact, concat, minibatch
 from .schedule import LearningRate, ScheduleConfig
 from .workers import CollectConfig, Collectors, OpponentMix, evaluate_against
@@ -68,12 +70,18 @@ def _recorded_matchups(metadata: dict) -> tuple[Matchup, ...]:
     return (Matchup(":".join(metadata.get("matchup", MIRROR)), teacher=metadata["teacher"]),)
 
 
-def record_teacher_games(config: RecordConfig) -> None:
+def record_teacher_games(config: RecordConfig, *, distill_batch_size: int | None = None) -> None:
     """Play config.games teacher games and write them in shards; shards already on disk are kept."""
     single = config.matchups is None
     if single:
         config = replace(config, matchups=(Matchup(":".join(config.matchup), teacher=config.teacher),))
     check_matchups(config.matchups)
+    if distill_batch_size is not None:
+        if distill_batch_size < 1 or config.games % len(config.matchups) or config.games < 2 * len(config.matchups):
+            raise ValueError("Distillation requires equal budgets of at least two games per teacher and a positive batch size")
+        for row in config.matchups:
+            if row.teacher != row.opponent or not row.teacher.startswith("policy:") or "," in row.teacher:
+                raise ValueError("Distillation requires deterministic policy self-play")
     directory = Path(config.data_dir)
     directory.mkdir(parents=True, exist_ok=True)
     metadata = directory / "record.json"
@@ -81,26 +89,36 @@ def record_teacher_games(config: RecordConfig) -> None:
         if not metadata.exists():
             raise ValueError("Cannot verify existing shards without record.json. Use a separate data directory.")
         previous = json.loads(metadata.read_text())
+        if previous.get("distill_batch_size") != distill_batch_size or (distill_batch_size and config.games != previous["games"]):
+            raise ValueError("Different distillation settings. Use a separate data directory.")
         if _recorded_matchups(previous) != config.matchups or any(
             previous[key] != getattr(config, key) for key in ("first_seed", "shard_games", "gamma", "draw_reward")
         ):
             raise ValueError("Recording uses a different teacher or matchup, or different game settings. Use a separate data directory.")
     settings = asdict(config)
+    if distill_batch_size is not None:
+        settings["distill_batch_size"] = distill_batch_size
     if not single:
         del settings["teacher"], settings["matchup"]
     metadata.write_text(json.dumps(settings, indent=2))
     save_matchups(directory, config.matchups)
     shards = math.ceil(config.games / config.shard_games)
     todo = [shard for shard in range(shards) if not _shard_path(directory, shard).exists()]
-    print(f"{len(config.matchups)} matchup entries: {config.games} games in {shards} shards, {shards - len(todo)} already recorded", flush=True)
+    shard_size = "1 game" if config.shard_games == 1 else f"up to {config.shard_games} games"
+    print(
+        f"{len(config.matchups)} matchup entries: {config.games} games in {shards} shards "
+        f"({shard_size} per shard), {shards - len(todo)} already recorded",
+        flush=True,
+    )
     tasks = [(config, shard) for shard in todo]
+    record = partial(_record_shard, distill_batch_size=distill_batch_size)
     began, done_games, done_decisions = time.perf_counter(), 0, 0
     if config.workers <= 0:
-        results = map(_record_shard, tasks)
+        results = map(record, tasks)
         pool = None
     else:
         pool = multiprocessing.get_context("spawn").Pool(config.workers)
-        results = pool.imap_unordered(_record_shard, tasks)
+        results = pool.imap_unordered(record, tasks)
     try:
         for games, decisions in results:
             done_games += games
@@ -123,12 +141,7 @@ def _game_matchup(rows: tuple[Matchup, ...], seed: int) -> Matchup:
     return draw_matchup(rows, random.Random(f"matchup:{seed}"))
 
 
-def _record_shard(task: tuple[RecordConfig, int]) -> tuple[int, int]:
-    config, shard = task
-    torch.set_num_threads(1)
-    encoded, actions, targets, game_numbers = [], [], [], []
-    first = shard * config.shard_games
-    last = min(config.games, first + config.shard_games)
+def _agent_trajectories(config: RecordConfig, first: int, last: int):
     policies = {}  # load a specialized network only once per seat and shard
 
     def player_for(spec: str, seat: int):
@@ -146,19 +159,66 @@ def _record_shard(task: tuple[RecordConfig, int]) -> tuple[int, int]:
 
         def record(game, decision, observation, choice):
             if decision.player in trajectories:
-                trajectories[decision.player].append((encode(observation), choice))
+                trajectories[decision.player].append(Step(encode(observation), choice, {}))
 
         agents = [player_for(row.teacher, 0), player_for(row.opponent, 1)]
         game = play_game(agents, seed, decks=decks, on_decision=record)
         for player, steps in trajectories.items():
             result = config.draw_reward if game.winner is None else (1.0 if game.winner == player else -1.0)
-            remaining = np.arange(len(steps) - 1, -1, -1)
-            targets.append((result * config.gamma**remaining).astype(np.float32))
-            encoded += [step[0] for step in steps]
-            actions += [step[1] for step in steps]
-            game_numbers += [number] * len(steps)
+            yield number, result, steps
+
+
+@torch.inference_mode()
+def _policy_trajectories(config: RecordConfig, first: int, last: int, batch_size: int):
+    """Contiguous game ranges per teacher. A shard may straddle a deck boundary."""
+    per_deck = config.games // len(config.matchups)
+    while first < last:
+        deck = first // per_deck
+        row = config.matchups[deck]
+        stop = min(last, (deck + 1) * per_deck)
+        # Reproducible fresh embedding rows for checkpoints with older vocabularies.
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(0)
+            net = make_agent(row.teacher).net
+        setup = GameSetup((Learner(), Learner()), row.decks)
+        games = GameBatch(min(batch_size, stop - first), lambda _, setup=setup: setup, first_seed=config.first_seed + first, games=stop - first)
+        finished = []
+        while not games.done:
+            requests = games.requests()
+            batch = collate([request.encoded for request in requests])
+            logits = net(to_tensors(batch, "cpu")).logits
+            probabilities = logits.softmax(-1).numpy()
+            extras = [{"policy": probs[:request.encoded.options].copy()} for probs, request in zip(probabilities, requests)]
+            finished.extend(games.answer(logits.argmax(-1).tolist(), extras))
+        for episode in sorted(finished, key=lambda e: e.game_number):
+            for player in (0, 1):
+                yield first + episode.game_number, episode.outcome(player, config.draw_reward), episode.steps.get(player, [])
+        first = stop
+
+
+def _record_shard(task: tuple[RecordConfig, int], *, distill_batch_size: int | None = None) -> tuple[int, int]:
+    config, shard = task
+    torch.set_num_threads(1)
+    first = shard * config.shard_games
+    last = min(config.games, first + config.shard_games)
+    if distill_batch_size is None:
+        trajectories = _agent_trajectories(config, first, last)
+    else:
+        trajectories = _policy_trajectories(config, first, last, distill_batch_size)
+    encoded, actions, targets, game_numbers, policies = [], [], [], [], []
+    for number, result, steps in trajectories:
+        remaining = np.arange(len(steps) - 1, -1, -1)
+        targets.append((result * config.gamma**remaining).astype(np.float32))
+        encoded.extend(step.encoded for step in steps)
+        actions.extend(step.action for step in steps)
+        game_numbers.extend([number] * len(steps))
+        if distill_batch_size:
+            policies.extend(step.extras["policy"] for step in steps)
     batch = compact(collate(encoded))
     arrays = {f.name: getattr(batch, f.name) for f in fields(Batch)}
+    if policies:
+        # Store only legal actions, in row-major order. Padding differs between shards.
+        arrays["policy"] = np.concatenate(policies)
     path = _shard_path(Path(config.data_dir), shard)
     temporary = path.with_suffix(".tmp.npz")
     np.savez(temporary, **arrays, actions=np.asarray(actions, dtype=np.int16), targets=np.concatenate(targets), games=np.asarray(game_numbers, dtype=np.int32))
@@ -170,26 +230,36 @@ def _record_shard(task: tuple[RecordConfig, int]) -> tuple[int, int]:
 class Dataset:
     data: Rollout  # actions are the teacher's answers, targets the discounted results; no log-probabilities
     games: np.ndarray  # (N,) game number of each decision
+    policy: np.ndarray | None = None  # optional teacher distributions (N, options)
 
     def __len__(self) -> int:
         return len(self.games)
 
 
 def load_dataset(data_dir: str) -> Dataset:
-    parts, games = [], []
+    parts, games, policies = [], [], []
     for path in sorted(Path(data_dir).glob("shard_*.npz")):
         if path.name.endswith(".tmp.npz"):
             continue
         with np.load(path) as file:
-            stored = {name: file[name] for name in file.files if name not in ("actions", "targets", "games")}
+            stored = {name: file[name] for name in file.files if name not in ("actions", "targets", "games", "policy")}
             batch = Batch(**upgrade_arrays(stored))
             count = len(file["actions"])
             zeros = np.zeros(count, dtype=np.float32)
             parts.append(Rollout(batch, file["actions"].astype(np.int64), zeros, zeros, zeros, file["targets"]))
             games.append(file["games"])
+            if "policy" in file:
+                policies.append(file["policy"])
     if not parts:
         raise FileNotFoundError(f"no shard_*.npz in {data_dir}: record the teacher's games first")
-    return Dataset(concat(parts), np.concatenate(games))
+    dataset = Dataset(concat(parts), np.concatenate(games))
+    if policies:
+        if len(policies) != len(parts):
+            raise ValueError("Cannot mix hard and soft policy shards")
+        mask = dataset.data.batch.option_mask
+        dataset.policy = np.zeros(mask.shape, dtype=np.float32)
+        dataset.policy[mask] = np.concatenate(policies)
+    return dataset
 
 
 # ---------------------------------------------------------------------------- step 2: cloning
@@ -207,7 +277,7 @@ class CloneConfig:
     max_grad_norm: float = 1.0
     validation_every: int = 20  # one game in 20 is kept aside to measure how well the network generalizes
     workers: int = 8  # for evaluation games
-    eval_games: int = 400
+    eval_games: int = 0
     eval_opponents: tuple[str, ...] = DEFAULT_EVAL_OPPONENTS
     eval_seed: int = 10**15
     device: str = "auto"
@@ -248,11 +318,13 @@ def clone(config: CloneConfig) -> dict:
     if config.eval_every < 0:
         raise ValueError("clone.eval_every must be nonnegative")
     metadata = Path(config.data_dir) / "record.json"
-    first_seed = None
+    first_seed = per_deck = None
     if metadata.exists():
         settings = json.loads(metadata.read_text())
         first_seed = settings.get("first_seed")
         recorded = _recorded_matchups(settings)
+        if settings.get("distill_batch_size"):
+            per_deck = settings["games"] // len(recorded)
         if config.matchups is not None and config.matchups != recorded:
             raise ValueError("Matchups do not match the recorded games in record.json")
         config.matchups = recorded
@@ -269,9 +341,20 @@ def clone(config: CloneConfig) -> dict:
     rng = np.random.default_rng(config.seed)
 
     dataset = load_dataset(config.data_dir)
-    held_out = dataset.games % config.validation_every == 0
+    if (dataset.policy is not None) != (per_deck is not None):
+        raise ValueError("Teacher distributions and record.json disagree")
+    local_games = dataset.games
+    if per_deck:
+        if not np.array_equal(np.unique(dataset.games), np.arange(settings["games"])):
+            raise ValueError("Incomplete distillation recording")
+        local_games = dataset.games % per_deck
+    held_out = local_games % config.validation_every == 0
     train_index, validation_index = np.flatnonzero(~held_out), np.flatnonzero(held_out)
-    groups = _validation_groups(dataset.games[validation_index], config.matchups, first_seed)
+    held_games = dataset.games[validation_index]
+    if per_deck:
+        groups = {row.matchup: np.flatnonzero(held_games // per_deck == i) for i, row in enumerate(config.matchups)}
+    else:
+        groups = _validation_groups(held_games, config.matchups, first_seed)
     net = PolicyValueNet(config.net).to(device)
     optimizer = torch.optim.Adam(net.parameters(), lr=config.learning_rate, eps=1e-5)
     steps_per_epoch = math.ceil(len(train_index) / config.minibatch)
@@ -299,7 +382,7 @@ def clone(config: CloneConfig) -> dict:
                 index = np.sort(order[start : start + config.minibatch])
                 inputs, data = minibatch(dataset.data, index, device)
                 output = net(inputs)
-                policy_loss = torch.nn.functional.cross_entropy(output.logits, data["actions"])
+                policy_loss = _policy_loss(output.logits, data["actions"], inputs["option_mask"], dataset.policy, index)
                 value_loss = (output.value - data["targets"]).pow(2).mean()
                 loss = policy_loss + config.value_weight * value_loss
                 optimizer.zero_grad(set_to_none=True)
@@ -310,7 +393,7 @@ def clone(config: CloneConfig) -> dict:
                 schedule.step(completed)
                 totals["loss"] += policy_loss.item()
                 totals["accuracy"] += (output.logits.argmax(-1) == data["actions"]).float().mean().item()
-            validation = validate(net, dataset.data, validation_index, device, config.minibatch * 4, groups)
+            validation = validate(net, dataset.data, validation_index, device, config.minibatch * 4, groups, dataset.policy)
             schedule.observe(validation["policy_loss"])
             metrics = {
                 "epoch": epoch,
@@ -331,7 +414,8 @@ def clone(config: CloneConfig) -> dict:
                 flush=True,
             )
             checkpoint = net.checkpoint() | {"clone_config": asdict(config), "metrics": metrics, "scheduler": schedule.state_dict()}
-            torch.save(checkpoint, run / "latest.pt")
+            torch.save(checkpoint, run / "latest.tmp")
+            (run / "latest.tmp").replace(run / "latest.pt")
 
             evaluate = epoch == config.epochs or (config.eval_every > 0 and epoch % config.eval_every == 0)
             if not pairs or not evaluate:
@@ -351,9 +435,19 @@ def clone(config: CloneConfig) -> dict:
     return metrics
 
 
+def _policy_loss(logits, actions, legal, policy, index, *, total=False):
+    if policy is None:
+        return torch.nn.functional.cross_entropy(logits, actions, reduction="sum" if total else "mean")
+    target = torch.from_numpy(policy[index, :logits.shape[1]]).to(logits.device)
+    # Padded logits are -inf. Mask after log_softmax to avoid 0 * -inf in KL.
+    log_probs = logits.log_softmax(-1).masked_fill(~legal, 0.0)
+    return torch.nn.functional.kl_div(log_probs, target, reduction="sum" if total else "batchmean")
+
+
 @torch.no_grad()
-def validate(net: PolicyValueNet, data: Rollout, index: np.ndarray, device, chunk: int, groups: dict[str, np.ndarray] | None = None) -> dict:
-    """Cross-entropy, agreement with the teacher and value explained variance on the steps at `index`."""
+def validate(net: PolicyValueNet, data: Rollout, index: np.ndarray, device, chunk: int,
+             groups: dict[str, np.ndarray] | None = None, policy: np.ndarray | None = None) -> dict:
+    """Cross-entropy (KL for distillation), agreement with the teacher and value explained variance on the steps at `index`."""
     net.eval()
     loss = 0.0
     correct = np.empty(len(index), dtype=bool)
@@ -362,7 +456,7 @@ def validate(net: PolicyValueNet, data: Rollout, index: np.ndarray, device, chun
         part = index[start : start + chunk]
         inputs, targets = minibatch(data, part, device)
         output = net(inputs)
-        loss += torch.nn.functional.cross_entropy(output.logits, targets["actions"], reduction="sum").item()
+        loss += _policy_loss(output.logits, targets["actions"], inputs["option_mask"], policy, part, total=True).item()
         correct[start : start + len(part)] = (output.logits.argmax(-1) == targets["actions"]).cpu().numpy()
         values.append(output.value.cpu().numpy())
     predicted = np.concatenate(values)

@@ -11,14 +11,14 @@ from typing import get_args, get_type_hints
 from ptcg_rl.engine.decks import parse_matchup
 
 from .clone import CloneConfig, RecordConfig
-from .matchups import DEFAULT_EVAL_OPPONENTS, Matchup, OpponentMix, evaluations, parse_matchups
+from .matchups import PPO_EVAL_OPPONENTS, GreedyOptions, Matchup, OpponentMix, evaluations, parse_matchups
 from .schedule import ScheduleConfig
 from .train import TrainConfig
 
 STAGES = ("record", "clone", "train")
 SMOKE = {
     "record": {"games": 12, "shard_games": 1, "workers": 3},
-    "clone": {"net": {"width": 32, "layers": 1}, "epochs": 1, "workers": 0, "device": "cpu", "eval_games": 2},
+    "clone": {"net": {"width": 32, "layers": 1}, "epochs": 1, "workers": 0, "device": "cpu", "eval_games": 0},
     "train": {"device": "cpu", "iterations": 1, "workers": 0, "games_in_flight": 16,
               "decisions_per_iteration": 2048, "eval_games": 2, "ppo": {"epochs": 1, "minibatch": 256}},
 }
@@ -128,15 +128,12 @@ class Experiment:
         scheduler = self.train.scheduler or ScheduleConfig()
         scheduler.check_rate(self.train.ppo.learning_rate)
         rows = self.train.matchups
-        opponents = self.train.eval_opponents if self.train.eval_opponents is not None else DEFAULT_EVAL_OPPONENTS
-        has_evaluation = bool(opponents)
         if rows:
             for row in rows:
                 (row.mix or self.train.mix or OpponentMix()).check(*row.decks)
-            evaluations(rows, self.clone.eval_opponents)
-            has_evaluation = bool(evaluations(rows, opponents))
-        if scheduler.kind == "plateau" and (not self.train.eval_games or not has_evaluation):
-            raise ValueError("PPO plateau requires evaluation games against at least one opponent")
+            if self.clone.eval_games:
+                evaluations(rows, self.clone.eval_opponents)
+        self.train.champion_matchups()
 
 
 def _paths(data: dict, run: str, resume: bool) -> None:
@@ -163,7 +160,7 @@ def _strip_derived_paths(raw: dict) -> dict:
 
 
 def resolve(raw: dict, overrides: dict, *, pipeline: bool = False) -> Experiment:
-    unknown = raw.keys() - {"run", "smoke", "matchups", *STAGES}
+    unknown = raw.keys() - {"run", "smoke", "matchups", "greedy_teacher", *STAGES}
     if unknown:
         raise ValueError(f"unknown experiment setting: {', '.join(sorted(unknown))}")
     smoke = overrides.get("smoke", raw.get("smoke", False))
@@ -186,7 +183,10 @@ def resolve(raw: dict, overrides: dict, *, pipeline: bool = False) -> Experiment
     resume = train.pop("resume", False)
     if type(resume) is not bool:
         raise ValueError("train.resume must be a boolean")
-    rows = parse_matchups(data["matchups"]) if "matchups" in data else None
+    switches = GreedyOptions.teacher(data)
+    rows = parse_matchups(data["matchups"], greedy_teacher=switches) if "matchups" in data else None
+    if not rows and switches != GreedyOptions():
+        record["teacher"] = switches.apply(record.get("teacher", RecordConfig.teacher))
     if rows and ("teacher" in record or "matchup" in record):
         raise ValueError("set teachers and decks in matchups, or use a single record.teacher and record.matchup")
     if run:
@@ -218,7 +218,7 @@ def resolve(raw: dict, overrides: dict, *, pipeline: bool = False) -> Experiment
         if learn.mix is None:
             learn.mix = OpponentMix()
         if learn.eval_opponents is None:
-            learn.eval_opponents = DEFAULT_EVAL_OPPONENTS
+            learn.eval_opponents = PPO_EVAL_OPPONENTS
         if learn.scheduler is None:
             learn.scheduler = ScheduleConfig()
     if not resume and learn.init == str(Path(fit.run_dir) / "latest.pt"):

@@ -360,10 +360,10 @@ def search_best(position: Position, side_index: int, candidates: list[str], up_t
     return current
 
 
-def discard_worst(position: Position, side: Side, evaluate) -> str | None:
+def discard_worst(position: Position, side: Side, evaluate, candidates: tuple[str, ...] = ()) -> str | None:
     """Discard the hand card whose loss costs the least; returns its name."""
     best, best_value, best_name = None, None, None
-    for name in dict.fromkeys(side.known_hand):
+    for name in candidates or dict.fromkeys(side.known_hand):
         outcome = position.copy()
         outcome_side = outcome.side(side.index)
         remove_from_hand(outcome_side, name)
@@ -378,6 +378,12 @@ def discard_worst(position: Position, side: Side, evaluate) -> str | None:
 
 def play_trainer(position: Position, name: str, evaluate) -> list[tuple[float, list[Position]]]:
     """(probability, alternatives) pairs: the player then picks the best alternative of each case."""
+    outcome = prepare_trainer(position, name)
+    return registry.TRAINERS[name](outcome, outcome.side(outcome.current), evaluate)
+
+
+def prepare_trainer(position: Position, name: str) -> Position:
+    """Play the card into its zone, before resolving its effect."""
     outcome = position.copy()
     side = outcome.side(outcome.current)
     remove_from_hand(side, name)
@@ -392,4 +398,4 @@ def play_trainer(position: Position, name: str, evaluate) -> list[tuple[float, l
         outcome.stadium, outcome.stadium_owner = name, side.index
     else:
         side.discard.append(name)
-    return registry.TRAINERS[name](outcome, side, evaluate)
+    return outcome

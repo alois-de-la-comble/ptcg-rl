@@ -609,7 +609,7 @@ optimizer.step()                                              # the training ste
       <text x="472" y="92" text-anchor="middle" class="s">4 epochs of</text><text x="472" y="108" text-anchor="middle" class="s">minibatches, clipped</text><text x="472" y="124" text-anchor="middle" class="s">loss of section 7</text>
       <rect x="580" y="40" width="170" height="110" rx="12" class="box"/>
       <text x="665" y="68" text-anchor="middle" class="t">4 · Evaluate</text>
-      <text x="665" y="92" text-anchor="middle" class="s">every few updates:</text><text x="665" y="108" text-anchor="middle" class="s">games against greedy,</text><text x="665" y="124" text-anchor="middle" class="s">save the network</text>
+      <text x="665" y="92" text-anchor="middle" class="s">every few updates:</text><text x="665" y="108" text-anchor="middle" class="s">duel the champion,</text><text x="665" y="124" text-anchor="middle" class="s">save the network</text>
       <line x1="177" y1="95" x2="197" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
       <line x1="367" y1="95" x2="387" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
       <line x1="557" y1="95" x2="577" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
@@ -698,7 +698,7 @@ uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</co
 
   <h3>What to watch while it trains</h3>
   <div class="grid g2">
-    <div class="card"><h4>Win rate against greedy</h4><p>The number that counts. Play the same seeds at every evaluation (a seed fixes every shuffle and coin flip of a game), so a change is not just different luck. The margin is ±2.2 points at 2,000 games.</p></div>
+    <div class="card"><h4>Score against the champion</h4><p>Play each deal twice, swapping the networks. The clone is the first champion. A challenger scoring at least 55% of the points replaces it and resets plateau patience. Draws earn half a point.</p></div>
     <div class="card"><h4>KL divergence</h4><p>A measure of how different two policies are on the same observations, 0 when identical. Between the old and the new policy after an update, around 0.01 to 0.02 is healthy. Much more means the steps are too big.</p></div>
     <div class="card"><h4>Clip fraction</h4><p>The share of decisions whose ratio left the ±ε band. Around 0.1 to 0.3. Near 0: steps could be bigger. Near 1: too big.</p></div>
     <div class="card"><h4>Explained variance</h4><p>How well the value predicts the targets: 0 is no better than always guessing the average, 1 is perfect. It should climb in the first hours.</p></div>
@@ -714,7 +714,7 @@ uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</co
   <div class="grid g2">
     <div class="card"><span class="icon">🚫</span><h4>Illegal options stay at zero everywhere</h4><p>Masked at −∞ before the softmax, in the probabilities while playing, in the log p of the update, and in the entropy. In the entropy, 0 × log 0 must be written as 0, or it becomes "not a number" and poisons the step (the <code>masked_fill</code> in section 7).</p></div>
     <div class="card"><span class="icon">👥</span><h4>One trajectory per player</h4><p>In self-play, both players' decisions are training data, as two trajectories with opposite results. The opponent's decisions are never part of your own trajectory: for you, they are the world moving between two of your decisions.</p></div>
-    <div class="card"><span class="icon">🧊</span><h4>Opponents that don't learn</h4><p>Against a past copy of the network or against greedy, only your side is recorded (<code>Learner(record=False)</code> for the copy). Mixing in past copies avoids going round in circles, where A beats B, B beats C and C beats A.</p></div>
+    <div class="card"><span class="icon">🧊</span><h4>Opponents that don't learn</h4><p>In the 20% of games against past snapshots, only your side is recorded (<code>Learner(record=False)</code> for the copy). Mixing in past copies avoids going round in circles, where A beats B, B beats C and C beats A.</p></div>
     <div class="card"><span class="icon">⚖️</span><h4>Rescaled advantages, capped gradients</h4><p>In each minibatch, the advantages are rescaled to an average of 0 and a spread of 1, and the gradient is capped in size (0.5). Both keep one strange batch from making a huge step.</p></div>
     <div class="card"><span class="icon">⏱️</span><h4>Draws cost a little</h4><p>A game reaching 200 turns is a draw. At 0, an agent that is behind could learn to stall. At −0.1, stalling is worse than trying.</p></div>
     <div class="card"><span class="icon">🎒</span><h4>A head start that fades</h4><p>First, train the policy to imitate greedy's choices, so self-play doesn't start from random play. Then add a penalty on the KL divergence from that imitation, and lower it to zero over the first part of training. After that, only wins and losses count, and the agent is free to drift away from greedy's style. <a href="#warm">In practice, below.</a></p></div>
@@ -785,7 +785,7 @@ loss = loss + anchor_weight * anchor_kl</code></pre>
         <li><b>Learning rate on a cosine</b> from 0.001 to 0 over the 8 epochs (<code>LambdaLR</code>), minibatches of 1,024, gradient capped at 1.0.</li>
         <li><b>The value is trained too,</b> on the result of each game from the deciding player's side, discounted like PPO's targets (result × γ<sup>decisions left</sup>). It learns the value of greedy's play, V<sup>greedy</sup>: not the value of the policy PPO will become, but a far better start for the critic than random weights, which matters while the anchor holds the policy near greedy.</li>
         <li><b>Recording is resumable.</b> Greedy's games are written as numbered <code>.npz</code> shards of 100 games, each saved to a temporary file and renamed, so a shard on disk is always complete. A stopped recording only plays the shards that are missing.</li>
-        <li><b>The checkpoint is an agent</b> (<code>policy:checkpoint=runs/clone/latest.pt</code>), evaluated against greedy at the end of cloning, and the starting point of PPO with <code>--init</code>: the network sizes come from the checkpoint.</li>
+        <li><b>The checkpoint is an agent</b> (<code>policy:checkpoint=runs/clone/latest.pt</code>), the first champion and the starting point of PPO with <code>--init</code>: the network sizes come from the checkpoint.</li>
       </ul>
     </div>
   </details>

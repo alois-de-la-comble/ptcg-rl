@@ -127,6 +127,17 @@ class Side:
     def bench(self) -> list[Pokemon]:
         return self.pokemon[1:] if self.active is not None else self.pokemon
 
+    def legal_attachments(self):
+        """One entry per playable copy, including Pokémon that can be used as Energy."""
+        return (
+            name for name in self.known_hand
+            if is_attachable_energy(name) and any(can_attach_to(name, pokemon) for pokemon in self.pokemon)
+        )
+
+    def last_attachment(self) -> str | None:
+        playable = [] if self.energy_attached else list(self.legal_attachments())
+        return playable[0] if len(playable) == 1 else None
+
     @property
     def can_retreat(self) -> bool:
         """Whether the Active can pay its retreat into a Benched Pokémon. The one retreat per turn

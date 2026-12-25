@@ -3,8 +3,8 @@
 from collections import Counter
 from typing import ClassVar
 
+from ..engine.carddb import card_db
 from ..heuristic.evaluation import THREAT_DISCOUNT, THREAT_HORIZON, incoming_damage
-from ..heuristic.position import can_attach_to, is_attachable_energy
 from .base import DeckProfile
 
 
@@ -21,6 +21,9 @@ class FlygonEX(DeckProfile):
         "Windstorm": 2, "PlusPower": 4, "Warp Point": 4, "Switch": 5, "Giant Stump": 2,
         "Lightning Energy": 7, "Boost Energy": 6, "Rainbow Energy": 9, "React Energy": 6,
     }
+
+    def against(self, opponent_deck: str) -> DeckProfile:
+        return FlygonPriority() if opponent_deck in ("absolutions", "flygon_ex") else self
 
     def setup_active_score(self, name):
         return {"Holon's Castform": 10, "Trapinch δ": 5, "Slugma": 7, "Nidoran ♀ δ": 5}.get(name, 1)
@@ -98,10 +101,7 @@ class FlygonEX(DeckProfile):
         # Cancel energy_left for recoverable copies. Pay the additional premium only if the
         # manual attachment was used or the remaining known hand can still supply one.
         points = float(settings.get("energy_left", self.settings["energy_left"]))
-        if side.energy_attached or any(
-            is_attachable_energy(name) and any(can_attach_to(name, pokemon) for pokemon in side.pokemon)
-            for name in side.known_hand
-        ):
+        if side.energy_attached or any(side.legal_attachments()):
             points += float(settings.get("emerge_charge_bonus", self.settings["emerge_charge_bonus"]))
         return points * recoverable
 
@@ -117,3 +117,21 @@ class FlygonEX(DeckProfile):
         if side.deck_top:
             points += 0.3 * self.card_value(side.deck_top[0], side, position)
         return points
+
+
+class FlygonPriority(FlygonEX):
+    def discard_candidates(self, source, position, side) -> tuple[str, ...]:
+        if source != "Holon Mentor":
+            return ()
+        # Emerge Charge only recovers actual Energy cards. Never rely on a future
+        # search, evolution or hidden draw to replace the last legal attachment.
+        protected = side.last_attachment()
+        candidates = tuple(name for name in dict.fromkeys(side.known_hand) if name != protected)
+        energies = [name for name in candidates if card_db()[name].is_energy]
+        if energies:
+            return (min(energies, key=lambda name: self.card_value(name, side, position)),)
+        if "Windstorm" in candidates:
+            return ("Windstorm",)
+        # With no priority card, search all remaining discards except the protected
+        # attachment. If it is the only possible discard, the engine must use it.
+        return candidates if protected else ()

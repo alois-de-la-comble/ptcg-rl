@@ -173,8 +173,8 @@ Noted on 05/12/2026, to do only once an agent plays well. None is started.
 
 **Choices worth knowing.**
 - **Games in flight.** Workers keep their games running across updates, so no game is cut short. Each step keeps the log-probability of the policy that played it. The cost is staleness: with `workers × games_in_flight` games in flight, a game spans about `workers × games_in_flight × 90 / decisions_per_iteration` updates. The defaults (8 × 64 games, 65,536 decisions) give about 0.7. The log prints it as "lag".
-- **Greedy is expensive as a training opponent.** On the M5 with 8 workers, pure self-play collects about 22,000 decisions per second. With greedy (`plan_depth=0`) in 5 % of the games it drops to 12,600, and at 15 % to 6,100. The default is 5 %. Evaluation tracks progress against greedy anyway.
-- **Evaluation** plays its most likely option, as against a human, on fixed seeds from `eval_seed`. The default is 400 games against `greedy:plan_depth=0` every 50 iterations (checkpoints every 20). A full-strength `greedy` costs about 3 s per game for its side, so evaluate against it rarely (`--eval-opponent greedy`).
+- **Greedy is expensive as a training opponent.** On the M5 with 8 workers, pure self-play collects about 22,000 decisions per second. With greedy (`plan_depth=0`) in 5 % of the games it drops to 12,600, and at 15 % to 6,100. The default is now 80% self-play and 20% past snapshots.
+- **Evaluation.** Every 50 iterations each ordered matchup gets 400 argmax games against the champion. Each deal is played twice with the policies swapped. At 55% of the points or higher the challenger becomes champion and resets plateau patience. Draws earn half a point. Fixed opponents remain available with `--eval-opponent`.
 
 **Running it on the Ubuntu machine.** The step-by-step guide, from installing the driver to playing against the result, is [training-on-ubuntu.md](training-on-ubuntu.md).
 
@@ -206,7 +206,7 @@ Two speed-ups are not implemented yet. Collecting the next batch while the GPU u
 
 **What it is** (`ptcg_rl/rl/clone.py`, `scripts/clone.py`):
 - `record`: the teacher plays itself, and every decision is kept with the teacher's answer and that player's result, discounted by γ per later decision as PPO's targets are. Shards of 100 games go to `runs/<data>/shard_XXXXX.npz`. A stopped recording keeps its shards and continues. Teacher seeds start at 2 × 10¹⁵, away from training and evaluation seeds.
-- `fit`: cross-entropy on the teacher's answer, plus the value loss, with Adam and a cosine learning rate. One game in 20 is held out to measure agreement on games the network never saw. It ends with evaluation games against `greedy:plan_depth=0`.
+- `fit`: cross-entropy on the teacher's answer, plus the value loss, with Adam and a cosine learning rate. One game in 20 is held out to measure agreement on games the network never saw. Optional evaluation games require a positive `--eval-games`.
 - `scripts/train_ppo.py --init runs/clone/latest.pt`: PPO starts from the clone (its network sizes replace `--width` and `--layers`) and adds `anchor_weight × KL(clone ‖ current)` to the loss. The weight starts at 0.5 (`--anchor`) and falls linearly to 0 over 200 iterations (`--anchor-iterations`). After that the anchor's forward pass is skipped. `--resume` finds the anchor in the checkpoint.
 
 ### Planning depth for the teacher
@@ -224,7 +224,7 @@ do
     --teacher "greedy:plan_depth=$depth" --games 100 --shard-games 10 \
     --data "runs/flygon-d$depth-games"
   uv run python scripts/clone.py fit --data "runs/flygon-d$depth-games" \
-    --run "runs/flygon-d$depth-clone" --eval-opponent greedy:plan_depth=1
+    --run "runs/flygon-d$depth-clone" --eval-games 400 --eval-opponent greedy:plan_depth=1
 done
 ```
 
