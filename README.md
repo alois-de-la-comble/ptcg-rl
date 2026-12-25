@@ -8,29 +8,11 @@
 
 <a href="https://alois-de-la-comble.github.io/ptcg-rl/"><img alt="Read the docs" src="https://img.shields.io/badge/Read_the_docs-%E2%86%92-ffcb05?style=for-the-badge&labelColor=3c5aa6&logo=bookstack&logoColor=white" height="40"></a>
 
-[🧩 Puzzles](#five-puzzles-to-play) · [Walkthrough](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.html) · [How the AI learns](https://alois-de-la-comble.github.io/ptcg-rl/ppo.html) · [Model zoo](#model-zoo) · [What's next](#whats-next) · [Contribute](#contributing)
+[Walkthrough](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.html) · [How the AI learns](https://alois-de-la-comble.github.io/ptcg-rl/ppo.html) · [Model zoo](#model-zoo) · [What's next](#whats-next) · [Contribute](#contributing)
 
 </div>
 
 ![A game of the Absolutions mirror in the browser: the board on the left, your choices on the right](docs/images/play.jpg)
-
-## Five puzzles to play
-
-**Cursed Eyes lets you move three damage counters. Where would you put them?** Take over five decisions from the Absolutions mirror. After each choice, Professor Oak reveals which move did best in simulation. On three of these five puzzles, the network’s first choice was a different move.
-
-From the repository root, use [uv](https://docs.astral.sh/uv/) to play the v1 pack in your browser without downloading the model.
-
-```bash
-uv run python scripts/play.py --puzzles docs/examples/absolutions-v1.json
-```
-
-**How are positions chosen?** For each game, the generator looks for the largest gap between the best move’s estimated value and the average value under the network’s policy. It then simulates 128 games per move and requires a lead of more than 0.15 in mean outcome (+1 for a win, 0 for a draw, −1 for a loss). [Try the turn 12 puzzle and see the calculation](https://alois-de-la-comble.github.io/ptcg-rl/puzzles.html#example).
-
-To generate and open five more puzzles, supply the path to your PyTorch checkpoint.
-
-```bash
-uv run create puzzles --checkpoint runs/ppo/latest.pt
-```
 
 ## Why this project
 
@@ -44,6 +26,7 @@ uv run create puzzles --checkpoint runs/ppo/latest.pt
 
 - 🎮 **An immersive interface, quick to play.** The real card images on a full board, the opponent's moves replayed one by one (pause with Space, skip with Esc). You can play a lot of games in very little time.
 - 🧓 **Professor Oak's advice.** When you play against a trained model, it judges each of your moves. If it thinks a move is a mistake, Professor Oak steps in, tells you what the model would have played, and lets you take your move back. You can take back as many moves as you like, so you can replay a turn until you understand it.
+- 🧩 **[Five puzzles from the Absolutions mirror](https://alois-de-la-comble.github.io/ptcg-rl/puzzles.html).** Pick a move and Professor Oak shows you which one did best in simulation. You can also generate puzzles from your own checkpoint.
 - 🧪 **A playground for machine learning ideas.** A faithful simulator of the 2007 rules, tested card by card, where every player (a random one, a hand-written heuristic, a neural network, you) plays through the same interface and sees only what a player at the table sees. Plug in a new network, a new reward or a new training method, and measure it against the others in a match.
 - 🤖 **Trained models, ready to play.** Pick a model from the [zoo](#model-zoo) in the Opponent menu. Releases include the models. When running from source, the game downloads each one on first use. Trained a better one? [Publishing it](docs/publishing-models.md) takes three commands, and puts your name next to it.
 

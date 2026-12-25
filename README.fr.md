@@ -8,29 +8,11 @@
 
 <a href="https://alois-de-la-comble.github.io/ptcg-rl/index.fr.html"><img alt="Lire la documentation en français" src="https://img.shields.io/badge/Docs_en_fran%C3%A7ais-%E2%86%92-ffcb05?style=for-the-badge&labelColor=3c5aa6&logo=bookstack&logoColor=white" height="40"></a>
 
-[🧩 Puzzles](#cinq-puzzles-à-jouer) · [Visite guidée](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.fr.html) · [Comment l’IA apprend](https://alois-de-la-comble.github.io/ptcg-rl/ppo.fr.html) · [Catalogue de modèles](#catalogue-de-modèles) · [La suite du projet](#la-suite-du-projet) · [Contribuer](#contribuer)
+[Visite guidée](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.fr.html) · [Comment l’IA apprend](https://alois-de-la-comble.github.io/ptcg-rl/ppo.fr.html) · [Catalogue de modèles](#catalogue-de-modèles) · [La suite du projet](#la-suite-du-projet) · [Contribuer](#contribuer)
 
 </div>
 
 ![Un match miroir Absolutions dans le navigateur, avec le plateau à gauche et vos choix à droite](docs/images/play.jpg)
-
-## Cinq puzzles à jouer
-
-**Vous pouvez déplacer trois marqueurs de dégâts avec Cursed Eyes. Quelle cible choisissez-vous ?** Prenez la main sur cinq décisions du miroir Absolutions. À chaque réponse, le Professeur Chen révèle le coup qui a obtenu le meilleur résultat en simulation. Dans trois de ces cinq puzzles, le réseau aurait spontanément préféré un autre coup.
-
-Depuis la racine du dépôt avec [uv](https://docs.astral.sh/uv/), lancez la série de la v1 dans le navigateur, sans télécharger le modèle.
-
-```bash
-uv run python scripts/play.py --puzzles docs/examples/absolutions-v1.json
-```
-
-**Comment choisit-on les positions ?** Dans chaque partie, le générateur cherche où l’écart entre la valeur estimée du meilleur coup et la moyenne pondérée par la politique du réseau est le plus grand. Il simule ensuite 128 fins de partie par coup et exige plus de 0,15 d’avance en résultat moyen (+1 pour une victoire, 0 pour un nul, −1 pour une défaite). [Essayez le puzzle du tour 12 et découvrez le calcul](https://alois-de-la-comble.github.io/ptcg-rl/puzzles.fr.html#example).
-
-Pour créer et ouvrir cinq autres puzzles, indiquez le chemin de votre checkpoint PyTorch.
-
-```bash
-uv run create puzzles --checkpoint runs/ppo/latest.pt
-```
 
 ## Pourquoi ce projet
 
@@ -44,6 +26,7 @@ uv run create puzzles --checkpoint runs/ppo/latest.pt
 
 - 🎮 **Une interface immersive pour jouer rapidement.** Le plateau complet affiche les vraies images des cartes et rejoue les actions adverses une par une (Espace pour mettre en pause, Échap pour passer l’animation). Vous pouvez enchaîner les parties en peu de temps.
 - 🧓 **Les conseils du Professeur Chen.** Lorsque vous affrontez un modèle entraîné, il évalue chacun de vos coups. S’il juge un coup mauvais, le Professeur Chen intervient, vous montre ce que le modèle aurait joué et vous permet de revenir en arrière. Vous pouvez annuler autant de coups que vous le souhaitez pour rejouer un tour jusqu’à le comprendre.
+- 🧩 **[Cinq puzzles du miroir Absolutions](https://alois-de-la-comble.github.io/ptcg-rl/puzzles.fr.html).** Choisissez un coup et le Professeur Chen vous montre celui qui a obtenu le meilleur résultat en simulation. Vous pouvez aussi créer des puzzles à partir de votre propre checkpoint.
 - 🧪 **Un terrain d’expérimentation pour l’apprentissage automatique.** Le simulateur applique fidèlement les règles de 2007, testées carte par carte. Tous les joueurs (agent aléatoire, heuristique écrite à la main, réseau neuronal, vous) passent par la même interface et accèdent uniquement aux informations visibles à la table. Ajoutez un réseau, une récompense ou une méthode d’entraînement, puis évaluez votre approche en la faisant jouer contre les autres.
 - 🤖 **Des modèles entraînés prêts à jouer.** Choisissez un modèle du [catalogue](#catalogue-de-modèles) dans le menu **Opponent**. Les archives distribuées incluent les modèles. Si vous lancez le jeu depuis le code source, il télécharge chaque modèle à sa première utilisation. Vous avez entraîné un meilleur modèle ? [Publiez-le](docs/publishing-models.fr.md) en trois commandes pour qu’il apparaisse avec votre nom.
 
