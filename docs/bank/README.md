@@ -8,6 +8,10 @@ Use `--bank-preferences` on its own for the new experiment. Keep `--bank` for th
 
 The example assumes iteration 5,450 and adds 1,000 iterations. Adjust `--iterations` for a different starting iteration. For a resumed bank-3 run, repeat only the `uv run python scripts/train.py` line. The first launch creates a new directory and stops if it already exists.
 
+**Older checkpoints.** Copy the PyTorch file to `latest.pt` as shown below. With `--resume`, network weights are required. If Adam state, the scaler or past opponents are missing, only the missing components start fresh. If the saved anchor file is missing while the KL penalty is active, training reports it and continues without the penalty.
+
+TensorBoard continues at the saved iteration + 1. **Without an `iteration` field, it starts at 1 with the loaded weights.** In that case, use `--iterations 1000` for 1,000 additional updates for both bank-3 and its control. Keep that target when resuming later. New `iteration_XXXXXX.pt` files retain the counter. Earlier curves stay in their original directory.
+
 ```bash
 set -o pipefail
 read -r -p "Path to the original healthy latest.pt? " checkpoint &&
@@ -59,7 +63,7 @@ Run these Bash commands from the repository root. Start each run from a separate
 set -o pipefail
 read -r -p "Path to the original healthy latest.pt? " checkpoint &&
 test -s "$checkpoint" &&
-uv run python -c "import sys, torch; c = torch.load(sys.argv[1], map_location='cpu', weights_only=False); print(c['iteration']); print(c['train_config'])" "$checkpoint"
+uv run python -c "import sys, torch; c = torch.load(sys.argv[1], map_location='cpu', weights_only=False); print(c.get('iteration', 0)); print(c.get('train_config', {}))" "$checkpoint"
 ```
 
 The launch blocks below use `$checkpoint` from this prompt. Run one experiment at a time to compare timings.

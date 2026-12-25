@@ -212,6 +212,48 @@ def test_training_writes_metrics_and_a_playable_checkpoint(tmp_path):
     assert json.loads((run / "metrics.jsonl").read_text().splitlines()[-1])["iteration"] == 3
 
 
+def test_resume_requires_network_weights_before_writing_anything(tmp_path):
+    run = tmp_path / "run"
+    config = TrainConfig(run_dir=str(run), iterations=1, workers=0, device="cpu")
+    with pytest.raises(FileNotFoundError, match="latest.pt"):
+        train(config, resume=True)
+    assert not run.exists()
+
+    run.mkdir()
+    torch.save({"iteration": 770}, run / "latest.pt")
+    with pytest.raises(ValueError, match="missing network weights"):
+        train(config, resume=True)
+    assert list(run.iterdir()) == [run / "latest.pt"]
+
+
+@pytest.mark.parametrize("iteration", [None, 770])
+def test_resume_old_network_without_training_state(tmp_path, iteration, capsys):
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
+    source = PolicyValueNet(SMALL).checkpoint()
+    if iteration is not None:
+        source["iteration"] = iteration
+    torch.save(source, tmp_path / "latest.pt")
+    start = (iteration or 0) + 1
+    config = TrainConfig(
+        run_dir=str(tmp_path), iterations=start, workers=0, games_in_flight=2, decisions_per_iteration=100,
+        ppo=PPOConfig(minibatch=128, epochs=1, learning_rate=0.0), eval_opponents=(), device="cpu",
+        mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}),
+    )
+    train(config, resume=True)
+    log = capsys.readouterr().out
+    assert "fresh Adam" in log
+    assert ("no saved iteration" in log) == (iteration is None)
+    saved = torch.load(tmp_path / "latest.pt", map_location="cpu", weights_only=True)
+    assert saved["iteration"] == start and saved["optimizer"]["state"] and not saved["snapshots"]
+    # A zero learning rate lets us verify the loaded weights after a real PPO update.
+    assert all(torch.equal(value, saved["state"][name]) for name, value in source["state"].items())
+    lightweight = torch.load(tmp_path / f"iteration_{start:06d}.pt", map_location="cpu", weights_only=True)
+    assert lightweight["iteration"] == start and "optimizer" not in lightweight
+    events = EventAccumulator(str(tmp_path)).Reload()
+    assert [event.step for event in events.Scalars("ppo/approx_kl")] == [start]
+
+
 def test_training_writes_tensorboard_curves_and_restarts_them_on_resume(tmp_path):
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
@@ -222,7 +264,9 @@ def test_training_writes_tensorboard_curves_and_restarts_them_on_resume(tmp_path
     )
     train(config)
     config.iterations = 3
+    config.net = NetConfig()  # a fresh CLI invocation doesn't repeat the original dimensions
     train(config, resume=True)
+    assert config.net == SMALL
     events = EventAccumulator(str(tmp_path / "run"))
     events.Reload()
     tags = set(events.Tags()["scalars"])

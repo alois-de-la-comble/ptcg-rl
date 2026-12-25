@@ -8,6 +8,10 @@ Pour la nouvelle expérience, utilisez `--bank-preferences` seul. Gardez `--bank
 
 L’exemple part de l’itération 5 450 et ajoute 1 000 itérations. Ajustez `--iterations` si vous démarrez ailleurs. Pour reprendre bank-3, relancez uniquement la ligne `uv run python scripts/train.py`. Le premier lancement crée un répertoire et s’arrête si celui-ci existe déjà.
 
+**Ancien checkpoint.** Copiez le fichier PyTorch dans `latest.pt` comme ci-dessous. Avec `--resume`, les poids sont obligatoires. Si l’état d’Adam, le scaler ou les adversaires historiques manquent, seuls les éléments absents repartent à neuf. Si le fichier d’ancrage enregistré est introuvable pendant la période d’ancrage, le programme le signale et continue sans pénalité KL.
+
+TensorBoard reprend à l’itération enregistrée + 1. **Sans champ `iteration`, il commence à 1 avec les poids chargés.** Dans ce cas, utilisez `--iterations 1000` pour 1 000 mises à jour supplémentaires, pour bank-3 et pour le témoin. Gardez cette cible lors des reprises. Les nouveaux fichiers `iteration_XXXXXX.pt` conservent le compteur. Les courbes antérieures restent dans leur répertoire d’origine.
+
 ```bash
 set -o pipefail
 read -r -p "Path to the original healthy latest.pt? " checkpoint &&
@@ -59,7 +63,7 @@ Exécutez ces commandes Bash à la racine du dépôt. Pour chaque expérience, u
 set -o pipefail
 read -r -p "Path to the original healthy latest.pt? " checkpoint &&
 test -s "$checkpoint" &&
-uv run python -c "import sys, torch; c = torch.load(sys.argv[1], map_location='cpu', weights_only=False); print(c['iteration']); print(c['train_config'])" "$checkpoint"
+uv run python -c "import sys, torch; c = torch.load(sys.argv[1], map_location='cpu', weights_only=False); print(c.get('iteration', 0)); print(c.get('train_config', {}))" "$checkpoint"
 ```
 
 Les blocs de lancement ci-dessous utilisent la variable `$checkpoint` définie à cette étape. Lancez une expérience à la fois pour comparer les durées.

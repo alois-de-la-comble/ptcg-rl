@@ -225,7 +225,7 @@ Then, on your own computer, forward its port through SSH and open http://127.0.0
 ssh -L 8000:127.0.0.1:8000 -L 6006:127.0.0.1:6006 <user>@<ubuntu-machine>
 ```
 
-**On your own computer.** Copy a checkpoint over and play it there. `iteration_XXXXXX.pt` files hold only the network (a few MB); `latest.pt` also holds the optimizer and past copies.
+**On your own computer.** Copy a checkpoint over and play it there. `iteration_XXXXXX.pt` files hold the network (a few MB) and, for recent saves, the iteration number. `latest.pt` also holds the optimizer and past copies.
 
 ```bash
 scp <user>@<ubuntu-machine>:ptcg-rl/runs/warm/iteration_001000.pt .
