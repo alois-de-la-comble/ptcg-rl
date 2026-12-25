@@ -39,6 +39,7 @@ def published(tmp_path_factory):
         ])
         export_model.main()
         entry = hub.Manifest.read().get("tiny")
+    assert b"pkg.torch.onnx.stack_trace" not in (root / "models/tiny" / hub.GRAPH).read_bytes()
     assert set(api.upload_folder.call_args.kwargs["allow_patterns"]) == {*hub.FILES, hub.GRAPH}
     assert entry.revision == "pinned" and not hub.problems(hub.Manifest((entry,)))
     return root, entry

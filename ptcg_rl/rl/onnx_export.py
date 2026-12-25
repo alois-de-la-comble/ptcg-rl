@@ -61,14 +61,17 @@ def export_graph(net: PolicyValueNet, path: Path) -> None:
         name: {1: torch.export.Dim.DYNAMIC} if name.startswith(("token_", "option_")) else {}
         for name in Batch.__slots__
     }
-    torch.onnx.export(
+    program = torch.onnx.export(
         _ForPlay(net).eval(),
         kwargs={"batch": to_tensors(example)},
-        f=path,
         input_names=list(Batch.__slots__),
         output_names=["logits", "value"],
         dynamic_shapes={"batch": shapes},
         dynamo=True,
-        external_data=False,
     )
+    # PyTorch embeds absolute paths from the export machine in per-node stack traces.
+    for scope in (program.model.graph, *program.model.functions.values()):
+        for node in scope.all_nodes():
+            node.metadata_props.pop("pkg.torch.onnx.stack_trace", None)
+    program.save(path, external_data=False)
     check_graph(net, path)
