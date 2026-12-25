@@ -653,27 +653,27 @@ uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</co
           <li>advantages, targets</li></ul></div>
         <div class="uml"><h5>Collectors / _Worker <small>rl/workers.py</small></h5><ul>
           <li>N processus, chacun avec un Pipe</li>
-          <li>_Worker.nets: {nom: réseau CPU}</li>
-          <li>_Worker.games: GameBatch(64)</li>
+          <li>_Worker.nets: {nom: réseau CPU ou None}</li>
+          <li>_Worker.batches: list[GameBatch]</li>
           <li>run(task) → résultats, dans l’ordre des processus</li></ul></div>
       </div>
       <div class="flowv">
         <div class="stage"><b>Processus principal → processus de collecte</b><code>CollectTask(iteration, weights, decisions, pool, added)</code> contient les poids courants (environ 3 Mo), le nombre de décisions à enregistrer, les noms des copies du réseau qui peuvent servir d’adversaire et les états des seules nouvelles copies.</div>
         <div class="arrow">↓</div>
-        <div class="stage"><b>Chaque processus de collecte</b>Charge les poids, puis enchaîne <code>requests()</code>, une passe avant par réseau sur toutes ses parties en pause (groupées par nom, réseau courant ou copie), puis <code>answer()</code>. Il répète l’opération jusqu’à avoir enregistré sa part. Après GAE sur chaque trajectoire, <code>compact()</code> convertit les données en int16/float16.</div>
+        <div class="stage"><b>Chaque processus de collecte</b>Regroupe les observations de <code>requests()</code> par réseau, obtient les probabilités et les valeurs du serveur ou de sa copie locale, tire les coups et appelle <code>answer()</code>. Après GAE sur chaque trajectoire, <code>compact()</code> convertit les données en int16/float16.</div>
         <div class="arrow">↓</div>
         <div class="stage"><b>Processus de collecte → processus principal</b><code>(Rollout, game summaries, mean step age)</code> passe par le pipe après sérialisation avec pickle. Le processus principal concatène les résultats, complète les dimensions, fait la mise à jour sur GPU et démarre l’itération suivante.</div>
       </div>
       <h4>Où exécuter le réseau pendant les parties ?</h4>
       <div class="ways">
-        <div class="way"><b>Un serveur d’inférence central</b>Les processus de collecte jouent les parties et transmettent chaque observation au processus GPU, qui regroupe les requêtes de tous les processus (IMPALA, SEED RL). Cela convient aux gros réseaux et coûte un aller-retour par décision.</div>
-        <div class="way chosen"><b>Une copie CPU par processus de collecte</b>Le réseau est petit (0,7 million de paramètres) et une passe avant sur 64 observations prend quelques millisecondes sur un cœur. Les échanges se limitent à un envoi des poids et un retour des données par itération. Le GPU sert uniquement à la mise à jour.</div>
+        <div class="way chosen"><b>Serveur central par défaut sur CUDA</b>Avec au moins un processus de collecte, le processus principal regroupe les demandes par réseau sur le GPU. Chaque processus peut avancer un demi-lot de parties pendant que l’autre attend sa réponse. Le réseau courant et les copies utilisées comme adversaires occupent de la mémoire GPU.</div>
+        <div class="way"><b>Une copie CPU par processus</b>Utilisez <code>--no-gpu-inference</code> pour éviter les échanges à chaque décision tout en gardant les mises à jour PPO sur CUDA. L’inférence reste locale sur CPU et avec <code>--workers 0</code>. Sur MPS, le serveur s’active avec <code>--device mps --gpu-inference</code>.</div>
       </div>
       <h4>Détails de fonctionnement</h4>
       <ul>
         <li><b><code>spawn</code> sur toutes les plateformes.</b> Windows ne fournit pas <code>fork</code>. Dupliquer un processus qui a déjà lancé des threads PyTorch peut provoquer un interblocage. Avec <code>spawn</code>, le même code se comporte de la même façon sous Linux, macOS et Windows.</li>
         <li><b><code>torch.set_num_threads(1)</code> par processus de collecte.</b> Huit processus lançant chacun huit threads de calcul se disputeraient les huit cœurs.</li>
-        <li><b>Des graines distinctes.</b> La partie n du processus w utilise la graine <code>seed·10¹² + w·10⁹ + n</code>. Les graines d’évaluation commencent à 10¹⁵ et celles du professeur pour le clonage à 2·10¹⁵.</li>
+        <li><b>Graines de collecte.</b> Le premier lot du processus w commence à <code>seed·10¹² + w·10⁹</code>. Avec le serveur et plusieurs parties simultanées, le deuxième lot commence 500 millions de graines plus loin. Changer de mode change donc les parties.</li>
         <li><b>Les parties continuent entre deux itérations.</b> Le <code>GameBatch</code> d’un processus est créé une seule fois. Une partie en pause à la fin de la collecte reprend à la suivante avec les nouveaux poids. Chaque pas garde la log-probabilité du réseau qui l’a choisi, nécessaire au calcul du ratio.</li>
         <li><b>Les erreurs remontent.</b> Un processus de collecte qui lève une exception envoie <code>("error", repr(error))</code> avant de s’arrêter. Le processus principal échoue avec le message reçu au lieu d’attendre indéfiniment sur le pipe.</li>
         <li><b><code>workers=0</code></b> exécute le même code de collecte dans le processus principal. Les tests et le débogueur exécutent donc le même code que les processus de collecte.</li>
@@ -797,10 +797,10 @@ loss = loss + anchor_weight * anchor_kl</code></pre>
     <div class="card"><h4>Évaluer sur des parties dupliquées</h4><p>Pour comparer deux agents, jouez chaque graine deux fois en inversant leurs places, comme au bridge en duplicate. Les deux agents obtiennent les mêmes mains de départ et les mêmes Récompenses. Une distribution chanceuse aide ainsi les deux autant. Aujourd’hui, <code>play_match</code> alterne les places sur des graines consécutives, ce qui donne des distributions différentes. AIVAT (Burch et al., 2018) va plus loin et utilise une valeur pour soustraire la part de hasard de chaque événement lors de l’évaluation d’agents de poker.</p></div>
   </div>
 
-  <h3>Matériel · Collecte sur CPU et entraînement sur GPU</h3>
-  <p>Sur un cœur CPU, la collecte atteint environ 6 700 décisions par seconde avec le réseau lui aussi sur le CPU. La mise à jour effectue un gros calcul sur un lot volumineux, une tâche adaptée au GPU. Sur un ordinateur Windows doté d’un GPU NVIDIA, la boucle se répartit ainsi.</p>
+  <h3>Matériel · Simulation sur CPU, réseau sur CUDA</h3>
+  <p>Avec <code>--device auto</code>, PyTorch sélectionne CUDA si disponible. Voici comment le travail se répartit avec un GPU NVIDIA et plusieurs processus de collecte.</p>
   <ul>
-    <li>Plusieurs processus de collecte jouent les parties, chacun avec une copie CPU du réseau rafraîchie après chaque mise à jour.</li>
+    <li>Les processus de collecte simulent les parties sur CPU. Le processus principal exécute le réseau pour eux sur le GPU.</li>
     <li>Le processus principal rassemble leurs pas et calcule la mise à jour sur le GPU avec la version CUDA de PyTorch.</li>
     <li>Windows démarre les processus de collecte en relançant Python. Chaque script a besoin de la garde <code>if __name__ == "__main__":</code>. Fixez <code>PYTHONHASHSEED</code> si vous voulez rejouer les parties à l’identique.</li>
   </ul>

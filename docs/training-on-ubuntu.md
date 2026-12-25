@@ -128,7 +128,7 @@ it     2   66012 dec   690 games  collect   5.1s  update   4.2s  ent 0.752  kl 0
 ```
 
 - `collect` + `update` is the time per iteration. 1,000 iterations take 1,000 times that.
-- The first line printed says `update on cuda`. If it says `cpu`, PyTorch doesn't see the GPU (step 3).
+- With CUDA and workers enabled, look for `update on cuda` and `workers' inference on cuda` at startup. If the update runs on CPU, check step 3. Add `--no-gpu-inference` for CPU inference while keeping updates on CUDA.
 - If `collect` is much longer than `update`, try a few more `--workers`. If the whole machine is struggling, use fewer.
 
 Delete the smoke run afterwards with `rm -r runs/smoke`.

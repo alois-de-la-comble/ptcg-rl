@@ -5,8 +5,8 @@
     uv run python scripts/train.py --run runs/warm --init runs/clone/latest.pt   # warm start (scripts/clone.py)
     uv run python scripts/train.py --run runs/smoke --workers 2 --iterations 3 --decisions 4096 --eval-games 40
 
-Collection runs in --workers CPU processes (one per physical core is a good start); the update runs on
-the GPU if there is one (--device auto). Then play the result:
+CPU workers play games (one per physical core is a good start). With CUDA, --device auto runs both
+worker inference and the PPO update on the GPU. Then play the result:
 
     uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt
 """
@@ -34,7 +34,8 @@ def main() -> None:
     parser.add_argument("--games-in-flight", type=int, default=defaults.games_in_flight, help="games per worker at once")
     parser.add_argument("--decisions", type=int, default=defaults.decisions_per_iteration, help="decisions per iteration")
     parser.add_argument("--device", default=defaults.device, help="auto, cuda, cpu or mps")
-    parser.add_argument("--gpu-inference", action="store_true", help="the workers' forward passes on --device, batched across workers")
+    parser.add_argument("--gpu-inference", action=argparse.BooleanOptionalAction, default=defaults.gpu_inference,
+                        help="batch worker inference on --device (automatic on CUDA with workers > 0)")
     parser.add_argument("--seed", type=int, default=defaults.seed)
     parser.add_argument("--reproducible", action="store_true", help="fixed share of decisions per worker: same seed, same games (slower)")
     parser.add_argument("--no-amp", action="store_true", help="full precision (fp32) for the update on the GPU")

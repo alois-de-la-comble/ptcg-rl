@@ -128,7 +128,7 @@ it     2   66012 dec   690 games  collect   5.1s  update   4.2s  ent 0.752  kl 0
 ```
 
 - La somme de `collect` et `update` donne la durée d’une itération. Multipliez-la par 1 000 pour estimer la durée de 1 000 itérations.
-- La première ligne doit indiquer `update on cuda`. Si elle indique `cpu`, PyTorch ne voit pas le GPU (étape 3).
+- Avec CUDA et des processus de collecte, cherchez `update on cuda` et `workers' inference on cuda` au démarrage. Si la mise à jour utilise le CPU, vérifiez l’étape 3. Pour garder la mise à jour sur CUDA et faire l’inférence sur CPU, ajoutez `--no-gpu-inference`.
 - Si `collect` dure beaucoup plus longtemps que `update`, augmentez un peu `--workers`. Si toute la machine ralentit, réduisez cette valeur.
 
 Une fois l’essai terminé, supprimez-le avec `rm -r runs/smoke`.

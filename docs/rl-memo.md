@@ -142,7 +142,7 @@ Options gained `attack` (the attack's name; `card` is the card it's printed on),
 **Throughput** (`scripts/bench_rl.py`, untrained network, self-play, one process on the M5):
 - CPU, 128 games at once: about 6,700 learner decisions per second (38 games per second), with the network about half the time.
 - MPS is slower at this size: 3,900 decisions per second at 128 games, 5,800 at 256. Transfers and per-call overhead outweigh the compute.
-- So collection should run on CPU worker processes, and only the PPO update needs the GPU.
+- This measurement led to the original CPU inference design. Section 13 describes the current CUDA default.
 - 10⁸ decisions is about 4 hours of one process, before the update and with no greedy opponents (greedy costs seconds per game).
 
 **Next:** the PPO trainer (section 8), then the warm start from greedy (section 9).
@@ -290,7 +290,7 @@ Trained networks are shared through the Hugging Face Hub, and `data/models.json`
 - The main process, idle while the workers collect, holds the networks (current and snapshots) on the update's device. Each worker sends its collated batch; the main process merges the batches of every worker into one forward pass per network (`encode.merge`) and sends back the log-probabilities and values. The worker samples with its own seeded generator, as before.
 - Each worker splits its games into two halves and keeps one waiting for the device while it plays the moves of the other.
 - Replies go through one sending thread per worker. Sent from the main thread, a reply bigger than the pipe's buffer deadlocked with a worker sending its next request (found with 128 games per worker on macOS).
-- Greedy and the other agents still think on the workers' CPUs. Off by default; `--gpu-inference` turns it on with a GPU `--device` and `--workers > 0`.
+- Greedy stays on CPU. With CUDA and at least one worker, the server runs by default. Use `--no-gpu-inference` for CPU inference. On MPS, use `--device mps --gpu-inference` to enable the server.
 
 **Measured on the M5** (8 workers, `scripts/bench_collect.py`, decisions per second over 3 iterations of 131,072):
 
@@ -304,4 +304,4 @@ On the Mac it is a wash: the main process waits for MPS about 17 ms per forward 
 
 **Staleness.** More games in flight batch the device better but make the steps older: 8 workers × 128 games for 65,536 decisions per iteration gives a lag of about 1.4 updates (0.7 with 64 games). Raise `--decisions` with `--games-in-flight`.
 
-**Additional Absolutions mirror measurement.** Collection took about 16.5 seconds per iteration instead of 18 in the reported setup, saving 1.5 seconds or 8.3% of collection time. The end-to-end speedup remains unmeasured. The server and its sender queues live in `ptcg_rl/rl/inference.py`. CPU collection remains the default. Compare both modes with matching `scripts/bench_collect.py` settings. Splitting games into two batches changes the seed sequence.
+**Additional Absolutions mirror measurement.** Collection took about 16.5 seconds per iteration instead of 18 in the reported setup, saving 1.5 seconds or 8.3% of collection time. The end-to-end speedup remains unmeasured. The server and its sender queues live in `ptcg_rl/rl/inference.py`. Compare both modes with matching `scripts/bench_collect.py` settings. Splitting games into two batches changes the seed sequence.

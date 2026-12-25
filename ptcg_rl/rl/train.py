@@ -50,9 +50,8 @@ class TrainConfig:
     eval_opponents: tuple[str, ...] = ("greedy:plan_depth=0",)
     eval_seed: int = 10**15  # far from the training seeds
     device: str = "auto"
-    # Run the workers' forward passes on `device` in this process, batched across workers, instead of
-    # on a CPU copy in each worker (workers.py). Only with a GPU device and workers > 0.
-    gpu_inference: bool = False
+    # None batches worker inference on CUDA automatically. MPS still requires an explicit opt-in.
+    gpu_inference: bool | None = None
     seed: int = 0
     # True: each worker records a fixed share of the decisions, so a run with the same seed replays the
     # same games. False (faster): the workers fill one shared count, and who plays how much depends on timing.
@@ -63,6 +62,13 @@ class TrainConfig:
     init: str | None = None
     anchor_weight: float = 0.5
     anchor_iterations: int = 200
+
+    def inference_device(self, device: torch.device) -> torch.device | None:
+        """None keeps inference local to each CPU worker."""
+        if self.workers <= 0 or device.type == "cpu":
+            return None
+        enabled = device.type == "cuda" if self.gpu_inference is None else self.gpu_inference
+        return device if enabled else None
 
     def anchor_at(self, iteration: int) -> float:
         if self.init is None or self.anchor_iterations <= 0:
@@ -108,13 +114,13 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         lam=config.ppo.lam,
         draw_reward=config.ppo.draw_reward,
     )
+    inference_device = config.inference_device(device)
     print(
         f"{parameter_count(net) / 1e6:.2f}M parameters, update on {device}, "
         f"{config.workers} workers × {config.games_in_flight} games, {config.decisions_per_iteration} decisions per iteration"
-        + (f", workers' inference on {device}" if config.gpu_inference else "")
+        f", workers' inference on {inference_device or 'cpu'}"
     )
     board = Board(run, first_step=start)
-    inference_device = device if config.gpu_inference and device.type != "cpu" and config.workers > 0 else None
     if config.gpu_inference and inference_device is None:
         print("--gpu-inference needs a GPU device and workers > 0: the workers run the network on their CPU")
     with Collectors(config.workers, collect_config, inference_device) as collectors, open(run / "metrics.jsonl", "a") as metrics_file, closing(board):

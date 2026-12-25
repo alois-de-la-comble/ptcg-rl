@@ -652,27 +652,27 @@ uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</co
           <li>advantages, targets</li></ul></div>
         <div class="uml"><h5>Collectors / _Worker <small>rl/workers.py</small></h5><ul>
           <li>N processes, one Pipe each</li>
-          <li>_Worker.nets: {name: CPU net}</li>
-          <li>_Worker.games: GameBatch(64)</li>
+          <li>_Worker.nets: {name: CPU net or None}</li>
+          <li>_Worker.batches: list[GameBatch]</li>
           <li>run(task) → results, worker order</li></ul></div>
       </div>
       <div class="flowv">
         <div class="stage"><b>Main process → every worker</b><code>CollectTask(iteration, weights, decisions, pool, added)</code>: the current weights (about 3 MB), how many decisions to record, the names of the snapshots that may be drawn as opponents, and the states of new snapshots only.</div>
         <div class="arrow">↓</div>
-        <div class="stage"><b>Each worker</b>Loads the weights, then loops: <code>requests()</code>, one forward pass per network for all its paused games (grouped by learner name: current, or a snapshot), <code>answer()</code>, until it has recorded its share. Then GAE per trajectory and <code>compact()</code> to int16/float16.</div>
+        <div class="stage"><b>Each worker</b>Groups observations from <code>requests()</code> by network, gets probabilities and values from the server or its local copy, samples moves and calls <code>answer()</code>. After GAE per trajectory, <code>compact()</code> converts the data to int16/float16.</div>
         <div class="arrow">↓</div>
         <div class="stage"><b>Worker → main process</b><code>(Rollout, game summaries, mean step age)</code>, pickled through the pipe. Main concatenates, pads, updates on the GPU, and starts the next iteration.</div>
       </div>
       <h4>Where to run the network while playing</h4>
       <div class="ways">
-        <div class="way"><b>A central inference server</b>Workers only run games and send each observation to the GPU process, which batches requests from all workers (IMPALA, SEED RL). The right call for big networks; a round trip per decision.</div>
-        <div class="way chosen"><b>A CPU copy in each worker</b>The network is small (0.7M parameters), and one forward pass over 64 observations takes milliseconds on one core. No per-decision traffic: weights go out once per iteration, data comes back once. The GPU only does the update.</div>
+        <div class="way chosen"><b>Central server by default on CUDA</b>With at least one worker, the main process batches requests by network on the GPU. Each worker can advance one half of its games while the other half waits for a reply. The current network and opponent snapshots take up GPU memory.</div>
+        <div class="way"><b>A CPU copy in each worker</b>Use <code>--no-gpu-inference</code> to avoid per-decision traffic while keeping PPO updates on CUDA. Inference stays local on CPU and with <code>--workers 0</code>. On MPS, enable the server with <code>--device mps --gpu-inference</code>.</div>
       </div>
       <h4>Details worth knowing</h4>
       <ul>
         <li><b><code>spawn</code> on every platform.</b> Windows has no <code>fork</code>, and forking a process that already started PyTorch threads can deadlock. With <code>spawn</code>, the same code behaves the same on Linux, macOS and Windows.</li>
         <li><b><code>torch.set_num_threads(1)</code> per worker.</b> Eight workers each starting eight math threads would fight over eight cores.</li>
-        <li><b>Seeds never overlap.</b> Worker w's game n plays seed <code>seed·10¹² + w·10⁹ + n</code>; evaluation starts at 10¹⁵ and the cloning teacher's games at 2·10¹⁵.</li>
+        <li><b>Collection seeds.</b> Worker w starts at <code>seed·10¹² + w·10⁹</code>. With the server and several games in flight, its second batch starts 500 million seeds later. Switching modes changes the games.</li>
         <li><b>Games outlive iterations.</b> The <code>GameBatch</code> of a worker is created once; games paused at the end of one collection resume at the next with the new weights. Each step keeps the log-probability under the network that actually chose it, which is what the ratio needs.</li>
         <li><b>Errors come back.</b> A worker that raises sends <code>("error", repr(error))</code> before dying, so the main process fails with the message instead of waiting forever on a pipe.</li>
         <li><b><code>workers=0</code></b> runs the same worker code in the main process: tests and a debugger see exactly what the processes run.</li>
@@ -796,10 +796,10 @@ loss = loss + anchor_weight * anchor_kl</code></pre>
     <div class="card"><h4>Duplicate games for measuring</h4><p>When comparing two agents, play each seed twice with the seats swapped, as in duplicate bridge. Both agents get the same starting hands and prizes, so a lucky deal helps both equally. Today <code>play_match</code> swaps seats on consecutive seeds, so the deals differ. AIVAT (Burch et al., 2018) goes further, using a value to subtract the luck of each chance event when evaluating poker agents.</p></div>
   </div>
 
-  <h3>Hardware: collect on CPUs, train on the GPU</h3>
-  <p>On one CPU core, collection runs at about 6,700 decisions per second with the network on the CPU too. The update, on the other hand, is a big computation on a large batch, which is what GPUs are good at. So the plan for a Windows computer with an NVIDIA GPU:</p>
+  <h3>Hardware · CPU simulation and CUDA inference</h3>
+  <p>With <code>--device auto</code>, training selects CUDA when available. Here is how an NVIDIA GPU and the CPU workers share the work.</p>
   <ul>
-    <li>Several worker processes play games, each with a CPU copy of the network, refreshed after each update.</li>
+    <li>CPU workers run the games. The main process runs the network for them on the GPU.</li>
     <li>The main process gathers their steps and runs the update on the GPU (with PyTorch's CUDA build).</li>
     <li>Windows starts worker processes by launching Python again. Every script needs its <code>if __name__ == "__main__":</code> guard, and <code>PYTHONHASHSEED</code> must be fixed if exact replays matter.</li>
   </ul>

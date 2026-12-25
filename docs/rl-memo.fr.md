@@ -149,7 +149,7 @@ Les options ont gagné `attack` (le nom de l’attaque, tandis que `card` désig
 
 - CPU, 128 parties simultanées → environ 6 700 décisions de l’agent en apprentissage par seconde (38 parties par seconde), le réseau occupant environ la moitié du temps.
 - MPS est plus lent à cette taille, avec 3 900 décisions par seconde à 128 parties et 5 800 à 256. Les transferts et les coûts fixes par appel dépassent le temps de calcul.
-- La collecte doit donc s’exécuter sur des processus CPU. Seule la mise à jour PPO nécessite le GPU.
+- Cette mesure a motivé la première version avec inférence locale sur CPU. La section 13 décrit le mode CUDA actuel.
 - 10⁸ décisions représentent environ 4 heures sur un processus, hors mise à jour et sans adversaire greedy, dont le coût se compte en secondes par partie.
 
 **Suite.** Mettre en place l’entraînement PPO (section 8), puis l’initialisation à partir de greedy (section 9).
@@ -308,7 +308,7 @@ Les réseaux entraînés sont partagés sur le Hugging Face Hub. `data/models.js
 - Le processus principal, inactif pendant la collecte, héberge les réseaux (politique courante et instantanés) sur le dispositif de la mise à jour. Chaque processus de collecte envoie son lot. Le processus principal fusionne les lots dans une propagation avant par réseau (`encode.merge`) et renvoie les log-probabilités et les valeurs. Chaque processus échantillonne avec son propre générateur initialisé par graine, comme auparavant.
 - Chaque processus répartit ses parties en deux moitiés. L’une attend la réponse du GPU pendant que le processus joue les coups de l’autre.
 - Les réponses passent par un thread d’envoi par processus de collecte. L’envoi depuis le thread principal d’une réponse plus grande que le tampon du canal bloquait les deux côtés si le processus envoyait en même temps sa requête suivante. Le problème a été observé avec 128 parties par processus sous macOS.
-- Greedy et les autres agents continuent leurs calculs sur les CPU des processus de collecte. La fonctionnalité est désactivée par défaut. `--gpu-inference` l’active avec un `--device` GPU et `--workers > 0`.
+- Greedy reste sur CPU. Avec CUDA et au moins un processus de collecte, le serveur est actif par défaut. Utilisez `--no-gpu-inference` pour garder l’inférence sur CPU. Avec MPS, utilisez `--device mps --gpu-inference` pour activer le serveur.
 
 **Mesures sur le M5** (8 processus, `scripts/bench_collect.py`, décisions par seconde sur 3 itérations de 131 072).
 
@@ -322,4 +322,4 @@ Sur le Mac, le bilan est mitigé. Le processus principal attend MPS environ 17 m
 
 **Âge des données.** Davantage de parties en cours donnent de meilleurs lots au GPU, mais vieillissent les étapes. Avec 8 processus × 128 parties pour 65 536 décisions par itération, le décalage est d’environ 1,4 mise à jour (0,7 avec 64 parties). Augmenter `--decisions` en même temps que `--games-in-flight`.
 
-**Mesure complémentaire sur le miroir Absolutions.** La collecte est passée d’environ 18 à 16,5 secondes par itération dans la configuration testée, soit 1,5 seconde ou 8,3 % de temps de collecte en moins. Le gain sur une itération complète reste à mesurer. Le serveur et ses files d’envoi sont isolés dans `ptcg_rl/rl/inference.py`. Le mode CPU reste le défaut. Comparez les deux modes avec les mêmes paramètres de `scripts/bench_collect.py`. Les deux demi-lots changent la suite des graines.
+**Mesure complémentaire sur le miroir Absolutions.** La collecte est passée d’environ 18 à 16,5 secondes par itération dans la configuration testée, soit 1,5 seconde ou 8,3 % de temps de collecte en moins. Le gain sur une itération complète reste à mesurer. Le serveur et ses files d’envoi sont isolés dans `ptcg_rl/rl/inference.py`. Comparez les deux modes avec les mêmes paramètres de `scripts/bench_collect.py`. Les deux demi-lots changent la suite des graines.

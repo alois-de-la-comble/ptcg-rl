@@ -14,11 +14,25 @@ from ptcg_rl.rl.network import NetConfig, PolicyValueNet  # noqa: E402
 from ptcg_rl.rl.policy import PolicyAgent, act_on_requests  # noqa: E402
 from ptcg_rl.rl.ppo import PPOConfig, update  # noqa: E402
 from ptcg_rl.rl.rollout import concat, gae, minibatch, rollout_from_episodes  # noqa: E402
-from ptcg_rl.rl.train import TrainConfig, train  # noqa: E402
+from ptcg_rl.rl.train import TrainConfig, pick_device, train  # noqa: E402
 from ptcg_rl.rl.vocab import DECISION_KINDS  # noqa: E402
 from ptcg_rl.rl.workers import CollectConfig, Collectors, CollectTask, EvaluateTask, OpponentMix  # noqa: E402
 
 SMALL = NetConfig(width=32, layers=1, heads=2)
+
+
+def test_worker_inference_defaults_to_cuda_only(monkeypatch):
+    config = TrainConfig()
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert config.inference_device(pick_device(config.device)) == torch.device("cuda")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert config.inference_device(pick_device(config.device)) is None
+    assert config.inference_device(torch.device("cuda:1")) == torch.device("cuda:1")
+    assert config.inference_device(torch.device("mps")) is None
+    assert TrainConfig(gpu_inference=False).inference_device(torch.device("cuda")) is None
+    assert TrainConfig(gpu_inference=True).inference_device(torch.device("mps")) == torch.device("mps")
+    assert TrainConfig(gpu_inference=True).inference_device(torch.device("cpu")) is None
+    assert TrainConfig(workers=0).inference_device(torch.device("cuda")) is None
 
 
 def test_gae_blends_td_errors_and_the_final_result():
