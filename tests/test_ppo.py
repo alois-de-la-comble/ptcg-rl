@@ -154,7 +154,7 @@ def test_workers_served_by_the_main_process_record_the_current_policy():
     torch.manual_seed(0)
     net = PolicyValueNet(SMALL).eval()
     with Collectors(2, config, inference_device="cpu") as collectors:
-        results = collectors.run(CollectTask(1, net.state_dict(), 400, [], {}))
+        results = collectors.run(CollectTask(1, net.state_dict(), 200, [], {}, shared=False))
         assert collectors.server.served["forwards"] > 0 and collectors.server.served["rows"] >= 400
     rollout = concat([rollout for rollout, _, _ in results])
     assert len(rollout) >= 400
@@ -171,7 +171,7 @@ def test_served_workers_play_snapshots_agents_and_evaluations():
     with Collectors(2, config, inference_device="cpu") as collectors:
         results = collectors.run(CollectTask(1, state, 300, ["snapshot:1"], {"snapshot:1": state}))
         opponents = {summary.opponent for _, summaries, _ in results for summary in summaries}
-        assert opponents <= {"self", "snapshot", "random"} and sum(len(rollout) for rollout, _, _ in results) >= 300
+        assert opponents <= {"self", "snapshot", "random"} and sum(len(rollout) for rollout, _, _ in results if rollout is not None) >= 300
         # The pool moves on: the server keeps snapshot:1 while games against it still run, then drops it.
         iteration = 2
         collectors.run(CollectTask(iteration, state, 50, ["snapshot:2"], {"snapshot:2": state}))
@@ -227,17 +227,27 @@ def test_resume_requires_network_weights_before_writing_anything(tmp_path):
 
 
 @pytest.mark.parametrize("iteration", [None, 770])
-def test_resume_old_network_without_training_state(tmp_path, iteration, capsys):
+def test_resume_old_network_without_training_state(tmp_path, iteration, capsys, monkeypatch):
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
+    from ptcg_rl.rl import train as trainer
+
     source = PolicyValueNet(SMALL).checkpoint()
+    original_update = trainer.update
+
+    def check_weights(net, *args, **kwargs):
+        loaded = net.state_dict()
+        assert all(torch.equal(value, loaded[name]) for name, value in source["state"].items())
+        return original_update(net, *args, **kwargs)
+
+    monkeypatch.setattr(trainer, "update", check_weights)
     if iteration is not None:
         source["iteration"] = iteration
     torch.save(source, tmp_path / "latest.pt")
     start = (iteration or 0) + 1
     config = TrainConfig(
         run_dir=str(tmp_path), iterations=start, workers=0, games_in_flight=2, decisions_per_iteration=100,
-        ppo=PPOConfig(minibatch=128, epochs=1, learning_rate=0.0), eval_opponents=(), device="cpu",
+        ppo=PPOConfig(minibatch=128, epochs=1), eval_opponents=(), device="cpu",
         mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}),
     )
     train(config, resume=True)
@@ -246,8 +256,6 @@ def test_resume_old_network_without_training_state(tmp_path, iteration, capsys):
     assert ("no saved iteration" in log) == (iteration is None)
     saved = torch.load(tmp_path / "latest.pt", map_location="cpu", weights_only=True)
     assert saved["iteration"] == start and saved["optimizer"]["state"] and not saved["snapshots"]
-    # A zero learning rate lets us verify the loaded weights after a real PPO update.
-    assert all(torch.equal(value, saved["state"][name]) for name, value in source["state"].items())
     lightweight = torch.load(tmp_path / f"iteration_{start:06d}.pt", map_location="cpu", weights_only=True)
     assert lightweight["iteration"] == start and "optimizer" not in lightweight
     events = EventAccumulator(str(tmp_path)).Reload()
