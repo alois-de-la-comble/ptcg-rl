@@ -83,7 +83,7 @@ def restore_checkpoint(checkpoint: dict, net: PolicyValueNet, optimizer, scaler,
     return {name: adapt_state(state, vocab, fresh) for name, state in snapshots.items()}
 
 
-def save_checkpoint(run: Path, net: PolicyValueNet, optimizer, scaler, iteration: int, snapshots: dict, config: TrainConfig, schedule) -> None:
+def save_checkpoint(run: Path, net: PolicyValueNet, optimizer, scaler, iteration: int, snapshots: dict, config: TrainConfig, schedule, champion) -> None:
     network = net.checkpoint() | {"iteration": iteration}
     checkpoint = network | {
         "optimizer": optimizer.state_dict(),
@@ -91,6 +91,7 @@ def save_checkpoint(run: Path, net: PolicyValueNet, optimizer, scaler, iteration
         "snapshots": snapshots,
         "train_config": asdict(config),
         "scheduler": schedule.state_dict(),
+        "champion": vars(champion) if champion else None,
     }
     torch.save(checkpoint, run / "latest.tmp")
     (run / "latest.tmp").replace(run / "latest.pt")

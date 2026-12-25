@@ -62,6 +62,8 @@ Les modèles ci-dessous sont répertoriés dans [`data/models.json`](data/models
 | [`alois-destiny-mirror-v1`](https://huggingface.co/aloisDeLaComble/ptcg-rl-models/tree/787f3adb4bc029fafa34fd7551db969488871733/alois-destiny-mirror-v1) | [aloisDeLaComble](https://huggingface.co/aloisDeLaComble) | Absolutions contre Absolutions | Premier essai. Après clonage de greedy, 5 450 itérations de PPO et deux baisses manuelles du taux d’apprentissage sur plateau. 83 % de victoires contre greedy sur 2 000 parties. |
 <!-- model-zoo:end -->
 
+Pour comparer le nouveau PPO au modèle de `main`, suivez le [protocole Absolutions en miroir](configs/absolutions-mirror.fr.md).
+
 Pour entraîner un modèle sur plusieurs matchups, consultez l’[exemple de configuration](configs/README.fr.md) pour le clonage, PPO et l’évaluation.
 
 Deux adversaires jouent tous les decks sans téléchargement. `random` choisit un coup légal au hasard et `greedy` joue selon une **heuristique** codée à la main avec un joueur du JCC Pokémon. Le premier objectif pour un modèle entraîné est de battre `greedy` dans plus de 60 % des parties. `alois-destiny-mirror-v1` atteint 83 %.

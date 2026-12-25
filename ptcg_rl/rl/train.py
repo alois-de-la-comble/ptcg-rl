@@ -2,7 +2,7 @@
 
 A run lives in one directory:
 - `metrics.jsonl`: one line per iteration (losses, KL, clip fraction, win rates in training games, timings);
-- `evaluations.jsonl`: win rate against fixed opponents on fixed seeds, the network playing its most
+- `evaluations.jsonl`: paired champion duels or benchmarks against fixed opponents, the network playing its most
   likely option, as it does against a human;
 - `latest.pt` and `iteration_XXXXXX.pt`: checkpoints. Each one is also an agent:
   `policy:checkpoint=runs/<name>/latest.pt`.
@@ -22,8 +22,9 @@ import torch
 
 from .board import Board
 from .checkpoints import cpu_state, load_anchor, load_checkpoint, restore_checkpoint, save_checkpoint
-from .network import NetConfig, PolicyValueNet, parameter_count
-from .matchups import DEFAULT_EVAL_OPPONENTS, Matchup, check_matchups, evaluations, parse_matchups, save_matchups
+from .champion import Champion
+from .matchups import PPO_EVAL_OPPONENTS, Matchup, check_matchups, evaluations, parse_matchups, save_matchups
+from .network import NetConfig, PolicyValueNet, adapt_state, parameter_count
 from .ppo import PPOConfig, make_scaler, update
 from .rollout import concat
 from .schedule import LearningRate, ScheduleConfig
@@ -46,7 +47,7 @@ class TrainConfig:
     snapshot_every: int = 10  # iterations between two snapshots added to the opponent pool
     max_snapshots: int = 20
     checkpoint_every: int = 20  # a stopped run loses at most this many iterations
-    # Evaluation games are mostly greedy's thinking: every 20 iterations they took 10 to 25 % of the time.
+    champion_threshold: float = 0.55
     eval_every: int = 50
     eval_games: int = 400  # in total, split among the workers
     eval_opponents: tuple[str, ...] | None = None
@@ -73,6 +74,37 @@ class TrainConfig:
             return None
         enabled = device.type == "cuda" if self.gpu_inference is None else self.gpu_inference
         return device if enabled else None
+
+    def evaluation_rows(self) -> tuple[Matchup, ...]:
+        """Resolve per-row and global opponents without changing clone evaluation or PPO self-play."""
+        defaults = PPO_EVAL_OPPONENTS if self.eval_opponents is None else self.eval_opponents
+        rows = []
+        for row in self.matchups or (Matchup(),):
+            opponents = defaults if row.eval_opponents is None else row.eval_opponents
+            rows.append(replace(row, mix=row.mix or self.mix, eval_opponents=opponents))
+        return tuple(rows)
+
+    def champion_matchups(self) -> list[tuple[str, str]]:
+        """Validate PPO evaluation settings before recording games and again after resume."""
+        if not 0.5 < self.champion_threshold <= 1:
+            raise ValueError("train.champion_threshold must be above 0.5 and at most 1")
+        effective = self.evaluation_rows()
+        rows = [row for row in effective if row.eval_opponents]
+        if self.scheduler and self.scheduler.kind == "plateau" and (not self.eval_games or not rows):
+            raise ValueError("PPO plateau requires evaluation games against at least one opponent")
+        if not self.eval_games or not any("champion" in row.eval_opponents for row in rows):
+            return []
+        if any(row.eval_opponents != ("champion",) for row in rows):
+            raise ValueError("Use champion alone or select fixed evaluation opponents for all evaluated matchups")
+        pairs = [row.decks for row in rows]
+        # Legacy recipes may only train one direction. Respect explicit opt-outs.
+        missing = [pair[::-1] for pair in pairs if pair[::-1] not in pairs]
+        if any(row.decks in missing for row in effective):
+            raise ValueError("Champion duels require both directions of each cross-deck matchup")
+        pairs.extend(missing)
+        if self.eval_games % 2 and any(a == b for a, b in pairs):
+            raise ValueError("Champion mirrors require an even train.eval_games budget")
+        return pairs
 
     def anchor_at(self, iteration: int) -> float:
         if self.init is None or self.anchor_iterations <= 0:
@@ -108,15 +140,11 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
     if config.mix is None:
         config.mix = OpponentMix(**saved.get("mix", {}))
     if config.eval_opponents is None:
-        config.eval_opponents = tuple(saved.get("eval_opponents", DEFAULT_EVAL_OPPONENTS))
-    effective = tuple(
-        replace(row, mix=row.mix or config.mix, eval_opponents=config.eval_opponents if row.eval_opponents is None else row.eval_opponents)
-        for row in config.matchups
-    )
+        config.eval_opponents = tuple(saved.get("eval_opponents", PPO_EVAL_OPPONENTS))
+    effective = config.evaluation_rows()
     if config.scheduler is None:
         config.scheduler = ScheduleConfig(**saved.get("scheduler", {}))
-    if config.scheduler.kind == "plateau" and (not config.eval_games or not evaluations(effective, config.eval_opponents)):
-        raise ValueError("PPO plateau requires evaluation games against at least one opponent")
+    duels = config.champion_matchups()
     net = PolicyValueNet(config.net).to(device)
     if anchor is not None:
         net.load_state_dict(anchor.state_dict())
@@ -127,8 +155,21 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         snapshots = restore_checkpoint(checkpoint, net, optimizer, scaler, config.ppo.learning_rate)
         print(f"resuming {run}/latest.pt at iteration {start} with {len(snapshots)} snapshots")
     run.mkdir(parents=True, exist_ok=True)
-    schedule = LearningRate(optimizer, config.scheduler, config.iterations, mode="max")
-    if checkpoint is not None and saved.get("scheduler") == asdict(config.scheduler):
+    prior = checkpoint.get("champion") if checkpoint is not None else None
+    champion = None
+    if duels:
+        if prior is None:
+            champion = Champion(cpu_state(net), start - 1, config.eval_seed)
+        else:
+            champion = Champion(adapt_state(prior["weights"], checkpoint.get("vocab"), cpu_state(net)), prior["iteration"], prior["next_seed"])
+        _export_champion(run, net, champion)
+    # The champion iteration is monotone. Only a promotion improves it, even after the
+    # score drops back towards 50% against the newly frozen opponent.
+    options = replace(config.scheduler, threshold=0, threshold_mode="abs") if champion else config.scheduler
+    schedule = LearningRate(optimizer, options, config.iterations, mode="max")
+    if champion:
+        schedule.observe(champion.iteration)
+    if checkpoint is not None and saved.get("scheduler") == asdict(config.scheduler) and bool(prior) == bool(champion):
         schedule.resume(start - 1, checkpoint.get("scheduler"))
     save_matchups(run, effective)
     (run / "config.json").write_text(json.dumps(asdict(config), indent=2))
@@ -204,17 +245,25 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                     snapshots.pop(next(iter(snapshots)))
             evaluate = iteration % config.eval_every == 0 or iteration == config.iterations
             save = iteration % config.checkpoint_every == 0 or evaluate
-            # Keep the pre-evaluation checkpoint for fixed schedules. Plateau needs the score first.
             schedule.step(iteration)
-            if save and schedule.plateau is None:
-                save_checkpoint(run, net, optimizer, scaler, iteration, snapshots, config, schedule)
+            # Fixed benchmarks with constant/cosine LR can still save before evaluation.
+            save_first = champion is None and schedule.plateau is None
+            if save and save_first:
+                save_checkpoint(run, net, optimizer, scaler, iteration, snapshots, config, schedule, champion)
             if config.eval_games and evaluate:
-                score = _evaluate(run, collectors, net, iteration, config, board)
-                if score is not None:
-                    record["eval_mean_win_rate"] = score
-                    schedule.observe(score)
-            if save and schedule.plateau is not None:
-                save_checkpoint(run, net, optimizer, scaler, iteration, snapshots, config, schedule)
+                if champion:
+                    record.update(champion.challenge(run, collectors, board, cpu_state(net), iteration,
+                                                     duels, config.eval_games, config.champion_threshold))
+                    schedule.observe(champion.iteration)
+                else:
+                    score = _evaluate(run, collectors, net, iteration, config, board)
+                    if score is not None:
+                        record["eval_mean_win_rate"] = score
+                        schedule.observe(score)
+            if save and not save_first:
+                save_checkpoint(run, net, optimizer, scaler, iteration, snapshots, config, schedule, champion)
+                if champion and record.get("champion_promoted"):
+                    _export_champion(run, net, champion)
             record["next_learning_rate"] = schedule.rate
             metrics_file.write(json.dumps(record) + "\n")
             metrics_file.flush()
@@ -247,11 +296,17 @@ def _line(record: dict) -> str:
     )
 
 
+def _export_champion(run: Path, net: PolicyValueNet, champion: Champion) -> None:
+    checkpoint = net.checkpoint() | {"state": champion.weights, "iteration": champion.iteration}
+    torch.save(checkpoint, run / "champion.tmp")
+    (run / "champion.tmp").replace(run / "champion.pt")
+
+
 def _evaluate(run: Path, collectors: Collectors, net, iteration: int, config: TrainConfig, board: Board) -> float | None:
     rates = defaultdict(list)
     weights = cpu_state(net)
     with open(run / "evaluations.jsonl", "a") as file:
-        for matchup, opponent in evaluations(config.matchups, config.eval_opponents):
+        for matchup, opponent in evaluations(config.evaluation_rows(), config.eval_opponents):
             record = {"iteration": iteration} | evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games, matchup)
             file.write(json.dumps(record) + "\n")
             board.evaluation(iteration, record)

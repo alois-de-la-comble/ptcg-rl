@@ -52,6 +52,7 @@ def _stage_flags(parser, stage: str, *, prefix: bool):
         option("eval-every", type=int, help="evaluate every N epochs and at the end (0 for final epoch only)")
         return
 
+    option("champion-threshold", type=float, help="minimum paired score for promotion (default 0.55)")
     option("init", help="checkpoint used for the warm start")
     option("resume", action=argparse.BooleanOptionalAction, help="continue from the PPO checkpoint")
     option("anchor", "anchor_weight", type=float)

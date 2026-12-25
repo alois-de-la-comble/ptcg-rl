@@ -131,6 +131,11 @@ class InferenceServer:
 
     # ------------------------------------------------------------------ inference server
 
+    def load_champion(self, weights: dict) -> None:
+        if "champion" not in self.nets:
+            self.nets["champion"] = PolicyValueNet(self.config).to(self.device).eval()
+        self.nets["champion"].load_state_dict(weights)
+
     def _load(self, task, collect: bool) -> None:
         """The task's networks on the device: current weights, new snapshots; drop snapshots no game needs."""
         self.nets[CURRENT].load_state_dict(task.weights)

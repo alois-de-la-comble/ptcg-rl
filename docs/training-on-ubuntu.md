@@ -109,7 +109,7 @@ uv run python scripts/clone.py record --data runs/greedy-games --games 10000 --w
 uv run python scripts/clone.py fit --data runs/greedy-games --run runs/clone --workers 8
 ```
 
-It prints one line per epoch, then plays 400 evaluation games against `greedy:plan_depth=0`.
+It prints one line per epoch. To also benchmark the clone against Greedy, add `--eval-games 400 --eval-opponent greedy:plan_depth=0`.
 
 - **"agrees"** is how often the network's most likely option is greedy's, on games it never trained on. On the Mac, with 4,000 games of the weaker greedy, it reached 69 %. Expect about as much or more here.
 - **The evaluation** gave 39 % on the Mac. Anything clearly above 0 % means the clone plays real games.
@@ -143,13 +143,13 @@ In tmux:
 uv run python scripts/train_ppo.py --run runs/warm --init runs/clone/latest.pt --workers 8 --iterations 1000 2>&1 | tee -a runs/warm.log
 ```
 
-- **What happens.** Each iteration plays about 65,000 decisions (about 600 games) and then updates the network once. Opponents: 75 % itself, 20 % its past copies, 5 % `greedy:plan_depth=0`. It saves a checkpoint every 20 iterations, and every 50 it plays 400 evaluation games against `greedy:plan_depth=0`.
+- **What happens.** Each update uses about 65,000 decisions with 80% self-play and 20% past snapshots once available. The trainer saves a checkpoint every 20 iterations. Every 50 iterations it plays 400 games per matchup against the champion. The policies swap seats on each deal. A score of at least 55% promotes the challenger. Draws earn half a point.
 - **The anchor.** For the first 200 iterations, the loss also pays for drifting away from the clone, less and less (the `anchor` and `kl` at the end of each line). After that, only wins and losses count.
 - **Stopping and continuing.** `Ctrl+C` stops it. To continue from the last checkpoint (at most 20 iterations lost), repeat the command with `--resume` in place of `--init runs/clone/latest.pt`. To train longer, give a larger `--iterations` with `--resume`.
 
 How long to train is the open question. A reasonable plan:
 - 1,000 iterations (65M decisions, a few hours), then look at the evaluations.
-- If the win rate against `greedy:plan_depth=0` is still rising, continue to 3,000 or more with `--resume --iterations 3000`.
+- If challengers still regularly replace the champion, consider extending the run with `--resume --iterations 3000`.
 - About 10⁹ decisions (15,000 iterations, 1.5 to 3 days) is the order of magnitude expected to beat the heuristic. That is not guaranteed.
 
 ## 8. Watching it train
@@ -188,10 +188,10 @@ Type a pattern in "Filter tags" to see a few charts together, for example `eval|
 | `ent` (entropy) | slowly falling | collapsing toward 0 early |
 | `lag` | below 1 | above 2: lower `--games-in-flight` |
 
-**The evaluations**, the number that counts:
+**Evaluations.** Check the scores and promotions in the log.
 
 ```bash
-grep "eval vs" runs/warm.log
+grep "vs champion" runs/warm.log
 ```
 
 All results are also in `runs/warm/metrics.jsonl` (one line per iteration) and `runs/warm/evaluations.jsonl`.
@@ -204,7 +204,7 @@ watch -n 10 nvidia-smi
 
 The memory used should stay roughly flat. Steady growth over the first hour would mean a leak worth reporting.
 
-**Against the full greedy**, now and then. Training evaluates against the weaker greedy because the full one is 5 times slower. To check a checkpoint against the full one (2,000 games, about 10 to 20 minutes):
+**Against the full greedy.** This separate benchmark compares checkpoints on the same 2,000 games.
 
 ```bash
 OMP_NUM_THREADS=1 uv run python scripts/simulate.py --agents policy:checkpoint=runs/warm/latest.pt greedy --games 2000 --workers 8 --first-seed 3000000000000000

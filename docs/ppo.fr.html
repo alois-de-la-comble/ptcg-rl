@@ -610,7 +610,7 @@ optimizer.step()                                              # the training ste
       <text x="472" y="92" text-anchor="middle" class="s">4 époques sur mini-lots</text><text x="472" y="108" text-anchor="middle" class="s">avec la perte bornée</text><text x="472" y="124" text-anchor="middle" class="s">de la section 7</text>
       <rect x="580" y="40" width="170" height="110" rx="12" class="box"/>
       <text x="665" y="68" text-anchor="middle" class="t">4 · Évaluation</text>
-      <text x="665" y="92" text-anchor="middle" class="s">Après quelques mises</text><text x="665" y="108" text-anchor="middle" class="s">à jour, jouer greedy et</text><text x="665" y="124" text-anchor="middle" class="s">sauvegarder le réseau</text>
+      <text x="665" y="92" text-anchor="middle" class="s">Jouer contre</text><text x="665" y="108" text-anchor="middle" class="s">le champion et</text><text x="665" y="124" text-anchor="middle" class="s">sauvegarder le réseau</text>
       <line x1="177" y1="95" x2="197" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
       <line x1="367" y1="95" x2="387" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
       <line x1="557" y1="95" x2="577" y2="95" style="stroke: var(--muted); stroke-width: 1.5" marker-end="url(#arrow)"/>
@@ -699,7 +699,7 @@ uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</co
 
   <h3>Quoi surveiller pendant l’entraînement</h3>
   <div class="grid g2">
-    <div class="card"><h4>Taux de victoire contre greedy</h4><p>La mesure principale. Rejouez les mêmes graines à chaque évaluation pour contrôler l’effet du hasard. Une graine fixe tous les mélanges et lancers de pièce d’une partie. La marge est de ±2,2 points sur 2 000 parties.</p></div>
+    <div class="card"><h4>Score face au champion</h4><p>Chaque donne se joue deux fois en échangeant les réseaux. Le clone est le premier champion. Avec au moins 55 % des points, le challenger le remplace et remet la patience du planificateur plateau à zéro. Un nul vaut un demi-point.</p></div>
     <div class="card"><h4>Divergence KL</h4><p>Mesure l’écart entre deux politiques sur les mêmes observations. Elle vaut 0 si elles sont identiques. Entre l’ancienne et la nouvelle politique après une mise à jour, une valeur d’environ 0,01 à 0,02 convient. Une valeur bien supérieure indique des pas trop grands.</p></div>
     <div class="card"><h4>Fraction hors bande</h4><p>Part des décisions dont le ratio sort de la bande ±ε, environ 0,1 à 0,3. Près de 0, les pas pourraient être plus grands. Près de 1, ils sont trop grands.</p></div>
     <div class="card"><h4>Variance expliquée</h4><p>Mesure la qualité de la prédiction des cibles par la valeur. À 0, elle fait aussi bien que la moyenne constante et à 1, elle est parfaite. Cette mesure devrait monter pendant les premières heures.</p></div>
@@ -715,7 +715,7 @@ uv run python scripts/play.py --agent policy:checkpoint=runs/first/latest.pt</co
   <div class="grid g2">
     <div class="card"><span class="icon">🚫</span><h4>Probabilité nulle pour les options illégales</h4><p>Le masque les fixe à −∞ avant le softmax pour le choix en jeu, le calcul du log p lors de la mise à jour et l’entropie. Dans l’entropie, on code 0 × log 0 comme 0, car NaN fausserait le pas d’entraînement (voir <code>masked_fill</code>, section 7).</p></div>
     <div class="card"><span class="icon">👥</span><h4>Une trajectoire par joueur</h4><p>En autojeu, les décisions des deux joueurs servent à l’entraînement sous forme de deux trajectoires de résultats opposés. Les décisions adverses relèvent de l’environnement entre deux de vos décisions et sont enregistrées dans la trajectoire adverse.</p></div>
-    <div class="card"><span class="icon">🧊</span><h4>Adversaires à politique fixe</h4><p>Contre une ancienne copie du réseau ou contre greedy, on enregistre uniquement votre côté (<code>Learner(record=False)</code> pour la copie). Ajouter des copies passées au mélange évite de tourner en rond quand A bat B, B bat C et C bat A.</p></div>
+    <div class="card"><span class="icon">🧊</span><h4>Adversaires à politique fixe</h4><p>Dans les 20 % de parties contre une ancienne copie du réseau, on enregistre uniquement votre côté (<code>Learner(record=False)</code> pour la copie). Ajouter des copies passées au mélange évite de tourner en rond quand A bat B, B bat C et C bat A.</p></div>
     <div class="card"><span class="icon">⚖️</span><h4>Avantages normalisés et gradients plafonnés</h4><p>Dans chaque mini-lot, les avantages sont centrés et réduits à une moyenne de 0 et un écart-type de 1. La norme du gradient est plafonnée à 0,5. Ces deux mesures évitent un pas démesuré sur un lot atypique.</p></div>
     <div class="card"><span class="icon">⏱️</span><h4>Une petite pénalité pour le nul</h4><p>Une partie qui atteint 200 tours se termine par un nul. Avec une récompense de 0, un agent en difficulté pourrait apprendre à faire durer la partie. Avec −0,1, il a intérêt à tenter de s’en sortir.</p></div>
     <div class="card"><span class="icon">🎒</span><h4>Un démarrage par imitation, puis un ancrage décroissant</h4><p>On entraîne d’abord la politique à imiter les choix de greedy pour commencer l’autojeu avec une politique déjà capable de jouer. On ajoute ensuite une pénalité fondée sur la divergence KL à partir de cette politique d’imitation et on la réduit à zéro au début de l’entraînement. Ensuite, seules les victoires et les défaites comptent. L’agent est libre de s’éloigner du style de greedy. <a href="#warm">Voir la mise en pratique.</a></p></div>
@@ -786,7 +786,7 @@ loss = loss + anchor_weight * anchor_kl</code></pre>
         <li><b>Taux d’apprentissage sur une courbe cosinus</b> de 0,001 à 0 sur 8 époques (<code>LambdaLR</code>), mini-lots de 1 024 et norme du gradient plafonnée à 1,0.</li>
         <li><b>La valeur s’entraîne elle aussi</b> sur le résultat vu du côté du joueur qui décide, actualisé comme les cibles de PPO (résultat × γ<sup>décisions restantes</sup>). Elle apprend V<sup>greedy</sup>, la valeur du jeu de greedy. Cette approximation de la future valeur PPO donne au critique un meilleur départ que des poids aléatoires tant que l’ancrage garde la politique proche de greedy.</li>
         <li><b>L’enregistrement peut reprendre après interruption.</b> Les parties de greedy sont écrites dans des fichiers <code>.npz</code> numérotés de 100 parties chacun. Chaque fichier est d’abord enregistré sous un nom temporaire, puis renommé une fois complet. À la reprise, seules les parties des fichiers manquants sont jouées.</li>
-        <li><b>Le checkpoint peut servir d’agent</b> (<code>policy:checkpoint=runs/clone/latest.pt</code>). Il est évalué contre greedy à la fin du clonage et sert de point de départ à PPO avec <code>--init</code>. Le checkpoint fournit les dimensions du réseau.</li>
+        <li><b>Le checkpoint peut servir d’agent</b> (<code>policy:checkpoint=runs/clone/latest.pt</code>). Il devient le premier champion et sert de point de départ à PPO avec <code>--init</code>. Le checkpoint fournit les dimensions du réseau.</li>
       </ul>
     </div>
   </details>

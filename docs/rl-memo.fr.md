@@ -182,8 +182,8 @@ Notées le 05/12/2026 et à reprendre une fois qu’un agent joue bien. Aucune n
 **Choix d’implémentation.**
 
 - **Parties en cours.** Les processus conservent leurs parties en cours d’une mise à jour à l’autre, pour les jouer jusqu’au bout. Chaque étape conserve la log-probabilité de la politique qui l’a jouée. Les données vieillissent en conséquence. Avec `workers × games_in_flight` parties en cours, une partie s’étend sur environ `workers × games_in_flight × 90 / decisions_per_iteration` mises à jour. Les réglages par défaut (8 × 64 parties, 65 536 décisions) donnent environ 0,7. Le journal l’affiche sous « lag ».
-- **Greedy coûte cher comme adversaire d’entraînement.** Sur le M5 avec 8 processus, l’autojeu pur collecte environ 22 000 décisions par seconde. Avec greedy (`plan_depth=0`) dans 5 % des parties, le débit descend à 12 600, puis à 6 100 à 15 %. Le réglage par défaut est 5 %. L’évaluation suit de toute façon les progrès contre greedy.
-- **Évaluation.** L’agent joue son option la plus probable, comme contre un humain, sur les graines fixes issues de `eval_seed`. Par défaut, 400 parties contre `greedy:plan_depth=0` sont jouées toutes les 50 itérations, avec un point de contrôle toutes les 20. Un `greedy` à pleine puissance coûte environ 3 s par partie pour son camp, d’où une évaluation occasionnelle avec `--eval-opponent greedy`.
+- **Greedy coûte cher comme adversaire d’entraînement.** Sur le M5 avec 8 processus, l’autojeu pur collecte environ 22 000 décisions par seconde. Avec greedy (`plan_depth=0`) dans 5 % des parties, le débit descend à 12 600, puis à 6 100 à 15 %. Le réglage par défaut est désormais de 80 % d’autojeu et 20 % de snapshots.
+- **Évaluation.** Toutes les 50 itérations, chaque matchup ordonné reçoit 400 parties en argmax face au champion. Chaque donne est jouée deux fois en échangeant les réseaux. À partir de 55 % des points, le challenger devient champion et remet la patience du scheduler plateau à zéro. Un nul vaut un demi-point. Les adversaires fixes restent disponibles avec `--eval-opponent`.
 
 **Exécution sur la machine Ubuntu.** Le [guide d’entraînement sous Ubuntu](training-on-ubuntu.fr.md) détaille les étapes depuis l’installation du pilote jusqu’à la partie contre l’agent obtenu.
 
@@ -218,7 +218,7 @@ Deux accélérations restent à implémenter. Collecter le lot suivant pendant l
 **Implémentation** (`ptcg_rl/rl/clone.py`, `scripts/clone.py`).
 
 - `record` fait jouer l’enseignant contre lui-même et conserve chaque décision, sa réponse et le résultat du joueur, actualisé par γ pour chaque décision ultérieure comme dans les cibles de PPO. Les fichiers de 100 parties sont écrits dans `runs/<data>/shard_XXXXX.npz`. Un enregistrement interrompu reprend en conservant ceux déjà écrits. Les graines de l’enseignant commencent à 2 × 10¹⁵, loin des graines d’entraînement et d’évaluation.
-- `fit` optimise l’entropie croisée sur les réponses de l’enseignant et la perte de valeur, avec Adam et un taux d’apprentissage selon une courbe cosinus. Une partie sur 20 est mise de côté pour mesurer l’accord sur des parties inédites pour le réseau. Des parties d’évaluation contre `greedy:plan_depth=0` terminent l’entraînement.
+- `fit` optimise l’entropie croisée sur les réponses de l’enseignant et la perte de valeur, avec Adam et un taux d’apprentissage selon une courbe cosinus. Une partie sur 20 est mise de côté pour mesurer l’accord sur des parties inédites pour le réseau. Pour jouer des parties d’évaluation, donnez une valeur positive à `--eval-games`.
 - `scripts/train_ppo.py --init runs/clone/latest.pt` initialise PPO avec le clone (les dimensions de son réseau remplacent `--width` et `--layers`) et ajoute `anchor_weight × KL(clone ‖ current)` à la perte. Le poids part de 0,5 (`--anchor`) et décroît linéairement jusqu’à 0 sur 200 itérations (`--anchor-iterations`). Après cela, la propagation avant de l’ancre est omise. `--resume` retrouve l’ancre dans le point de contrôle.
 
 ### Profondeur de planification de l’enseignant
@@ -236,7 +236,7 @@ do
     --teacher "greedy:plan_depth=$depth" --games 100 --shard-games 10 \
     --data "runs/flygon-d$depth-games"
   uv run python scripts/clone.py fit --data "runs/flygon-d$depth-games" \
-    --run "runs/flygon-d$depth-clone" --eval-opponent greedy:plan_depth=1
+    --run "runs/flygon-d$depth-clone" --eval-games 400 --eval-opponent greedy:plan_depth=1
 done
 ```
 

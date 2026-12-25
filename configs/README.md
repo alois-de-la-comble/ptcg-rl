@@ -2,6 +2,8 @@
 
 **English** / [Français](README.fr.md)
 
+To compare the new PPO recipe with the published `main` model, follow the [Absolutions mirror protocol](absolutions-mirror.md).
+
 Use **the same [absolutions-flygon.json](absolutions-flygon.json) file** with all three scripts. From the repository root, run the entire experiment with one command.
 
 ```bash
@@ -43,7 +45,7 @@ For a CPU pipeline check, use a separate directory.
 uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json --smoke --run runs/af-smoke
 ```
 
-The smoke preset uses 12 games so that the default seeds cover all four ordered matchups after game zero is held out. It uses three recording workers, one game per shard, width 32, one layer, one clone epoch, one PPO iteration (16 games in flight, 2,048 target decisions, one epoch, minibatches of 256) and two evaluation games per matchup per stage. These budgets check the pipeline only.
+The smoke preset uses 12 games so that the default seeds cover all four ordered matchups after game zero is held out. It uses three recording workers, one game per shard, width 32, one layer, one clone epoch, one PPO iteration (16 games in flight, 2,048 target decisions, one epoch, minibatches of 256) and two evaluation games per matchup in PPO. These budgets check the pipeline only.
 
 ## Learning rates
 
@@ -53,11 +55,19 @@ Set `clone.learning_rate` and `train.ppo.learning_rate` independently. Choose `c
 | --- | --- | --- |
 | `constant` | Fixed LR | Fixed LR |
 | `cosine` | From initial LR to `min_lr` over all minibatches | From initial LR to `min_lr` over all iterations. Extending `iterations` recomputes the curve at the resumed iteration. |
-| `plateau` | Minimize held-out policy cross-entropy after each epoch | Maximize mean win rate after each evaluation, including the final one. Requires evaluation games and at least one opponent. |
+| `plateau` | Minimize held-out policy cross-entropy after each epoch | Track champion promotions. With fixed opponents, track mean win rate. |
 
-PPO averages exact wins divided by games across opponents within each matchup, then gives each evaluated matchup equal weight. This keeps the score independent of training weights and the number of opponents per matchup. A draw counts as zero wins. The score is logged as `eval_mean_win_rate`. Both stages log `learning_rate` at the start of the epoch or iteration and `next_learning_rate` after the scheduler runs.
+### Champion duels
 
-The preset exposes PyTorch's `ReduceLROnPlateau` defaults. They have not been tuned on these games. The first measurement establishes a baseline. With `patience=10`, the 11th consecutive measurement without improvement multiplies the LR by `factor=0.1`. At the default 50-iteration evaluation interval, the earliest reduction on a regular evaluation is iteration 600. With only 8 clone epochs, use a shorter patience for a reduction to affect fitting.
+With `train.eval_opponents=["champion"]`, the initial policy becomes the iteration 0 champion. The first duel runs at iteration 50, then every 50 iterations and at the final iteration. Both networks use argmax. Each deal is played twice with the same decks in the same seats and the policies swapped. Each duel uses fresh seeds starting from `eval_seed`. Mirrors require an even game count. If a recipe only lists one cross-deck direction, evaluation adds the reverse with the same budget. To exclude a pairing, disable both directions.
+
+The score is (wins + 0.5 × draws) / games. Every ordered matchup gets the same budget. With four matchups of 400 games, promotion takes at least 880 points out of 1,600. The fixed, inclusive `train.champion_threshold=0.55` uses no statistical test. Set it with `--champion-threshold` or the launcher's `--train-champion-threshold`. Promotion replaces `ppo/champion.pt` and resets patience. PPO continues training the current policy. `latest.pt` also contains the champion, its promotion iteration and the next evaluation seed.
+
+The scheduler tracks the champion iteration. With `patience=10`, the 11th consecutive evaluation without promotion multiplies the LR by `factor=0.1`, first possible at iteration 550. Both are untuned PyTorch defaults. `scheduler.threshold` and `threshold_mode` apply only to cloning and fixed evaluations.
+
+For a fixed benchmark, replace the champion with a list of agents, e.g. `--eval-opponent greedy:plan_depth=0` in `train_ppo.py`. The first measurement establishes the baseline. The score `eval_mean_win_rate` averages win rates by opponent and then by matchup. A draw counts as zero wins. Both stages log `learning_rate` and `next_learning_rate` before and after the scheduler runs.
+
+With fixed opponents, the first possible reduction with the same settings is at iteration 600.
 
 - `threshold_mode="rel"` and `threshold=0.0001` require a relative improvement strictly greater than 0.01%. Choose `"abs"` for an absolute difference in loss or win rate.
 - `cooldown=0` skips no measurements after a reduction. `min_lr=0` sets the floor. `eps=1e-8` suppresses changes no larger than that amount.
@@ -89,8 +99,8 @@ Both seats use `greedy:plan_depth=1`, the current greedy default. All decisions 
 Device selection is automatic (CUDA when available, otherwise CPU). Set `clone.device` and `train.device` to choose devices explicitly.
 
 - **Recording and fit** use 8 workers for recording and evaluation, shards of 100 games, 8 clone epochs, width 128, 3 layers, minibatches of 1,024 and a cosine learning rate starting at 0.001.
-- **PPO** starts from `clone/latest.pt` and inherits its matchup list. Its learning rate starts at 0.0003. The KL anchor starts at 0.5 and fades to zero over 200 iterations. The budget is 1,000 iterations targeting 65,536 decisions each. Opponents are 75% self-play, 20% past snapshots and 5% `greedy:plan_depth=0`. Until the first snapshot, self-play receives 95%. Both seats train in self-play.
-- **Evaluation** plays 400 games against `greedy:plan_depth=0` for each ordered pair after cloning and every 50 PPO iterations. Compare each row separately in `clone/evaluations.jsonl` and `ppo/evaluations.jsonl`. Check the resolved opponent mix in `ppo/matchups.json`.
+- **PPO** starts from `clone/latest.pt` and inherits its matchup list. Its learning rate starts at 0.0003. The KL anchor starts at 0.5 and fades to zero over 200 iterations. The budget is 1,000 iterations targeting 65,536 decisions each. Training uses 80% self-play and 20% past snapshots. Until the first snapshot, all games use self-play. Both seats train in self-play.
+- **Evaluation** uses held-out decisions during cloning without extra games. PPO logs per-matchup duels in `ppo/evaluations.jsonl` and the overall score in `ppo/metrics.jsonl`.
 
 ## Tracking matchups in TensorBoard
 
@@ -100,9 +110,11 @@ Run `uv run tensorboard --logdir runs` and filter tags by `absolutions:absolutio
 | --- | --- |
 | `clone/accuracy/<matchup>` | Fraction of held-out decisions where the network's top action matches the teacher, after each epoch |
 | `clone/decisions/<matchup>` | Number of held-out decisions behind that accuracy |
-| `eval/win_rate/<matchup>/<opponent>` | Fraction of games won against a fixed opponent at each clone or PPO evaluation |
+| `eval/win_rate/<matchup>/<opponent>` | Fraction of games won |
+| `eval/score/<matchup>/champion` | Per-matchup score with half credit for draws |
+| `eval/champion_score`, `eval/champion_promoted`, `eval/champion_iteration` | Global score, promotion flag and iteration of the champion faced |
 
-By default, `clone.eval_every` is `0` and only the final epoch gets a win rate. Set it to a positive interval in epochs with `--clone-eval-every N` on the launcher or `--eval-every N` on `clone.py fit`. The last epoch is always evaluated once unless evaluation is disabled with `clone.eval_games=0` or empty opponent lists. Each evaluation reuses the same seeds. With four matchups, one opponent and 400 games per pair, evaluating every epoch costs 12,800 games over eight epochs versus 1,600 for the final epoch alone. The clone scheduler still uses held-out policy loss.
+Cloning skips evaluation games by default. With `clone.eval_games=400` and `clone.eval_every=0`, only the final epoch gets a win rate. Set it to a positive interval in epochs with `--clone-eval-every N` on the launcher or `--eval-every N` on `clone.py fit`. The last epoch is always evaluated once unless evaluation is disabled with `clone.eval_games=0` or empty opponent lists. Each evaluation reuses the same seeds. With four matchups, one opponent and 400 games per pair, evaluating every epoch costs 12,800 games over eight epochs versus 1,600 for the final epoch alone. The clone scheduler still uses held-out policy loss.
 
 Clone validation groups decisions by the ordered matchup drawn for the recorded game. When both seats use the same teacher, both players' decisions count toward that row. Each decision counts once in the overall `clone/accuracy`. The breakdown reuses the validation pass, including when `clone.eval_games` is zero. It requires the original `record.json` for mixed recordings. A matchup with no validation decisions has no accuracy point. The default smoke run holds out only game zero.
 
@@ -131,8 +143,8 @@ Give each ordered matchup one teacher and one PPO mix. For a specialist, set `"t
 | `weight` | Positive relative weight per game, default `1`. Both recording and PPO draw one row per new game. Weights of 2 and 1 give probabilities of 2/3 and 1/3. Actual game counts fluctuate and longer games contribute more decisions. |
 | `teacher` | Agent to imitate, default `greedy`. Use e.g. `greedy:plan_depth=2` to set the planning depth. |
 | `opponent` | Recording opponent, defaults to the teacher. Identical agent specs record both players. With different specs only the teacher's actions become labels. |
-| `mix` | PPO opponent weights for this row. Omit the whole field to inherit global CLI settings, initially 75% self-play, 20% past snapshots and 5% `greedy:plan_depth=0`. Within an explicit mix, omitted categories have zero weight. For pure self-play use `{"self_play": 1}`. Until the first snapshot its share goes to self-play. Self-play trains both seats. |
-| `eval_opponents` | Agent specs for clone and PPO evaluations. Defaults to the stage's `--eval-opponent` options. Use `[]` to skip this row. Each distinct ordered matchup and opponent gets its own `--eval-games` budget per evaluation, rounded up to a multiple of the worker count. |
+| `mix` | PPO opponent weights for this row. Omit the whole field to inherit global CLI settings, initially 80% self-play and 20% past snapshots. Within an explicit mix, omitted categories have zero weight. For pure self-play use `{"self_play": 1}`. Until the first snapshot its share goes to self-play. Self-play trains both seats. |
+| `eval_opponents` | Agent specs for clone and PPO evaluations. Defaults to the stage's `--eval-opponent` options. Use `[]` to skip this row. Each distinct ordered matchup and opponent gets its own `--eval-games` budget per evaluation, rounded up to a multiple of the worker count only for fixed agents. |
 
 The example's equal weights illustrate the format. They have not been tuned. With no list or checkpoint, the original Absolutions mirror remains the default.
 

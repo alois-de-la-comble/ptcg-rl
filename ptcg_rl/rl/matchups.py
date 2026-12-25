@@ -14,7 +14,8 @@ from ptcg_rl.engine.decks import MIRROR, parse_matchup
 
 from .hub import Manifest
 
-DEFAULT_EVAL_OPPONENTS = ("greedy:plan_depth=0",)
+DEFAULT_EVAL_OPPONENTS = ("greedy:plan_depth=0",)  # opt-in clone benchmarks
+PPO_EVAL_OPPONENTS = ("champion",)
 
 
 def _weight(value: float) -> bool:
@@ -39,10 +40,9 @@ def _check_agent(spec: str, deck: str, against: str) -> None:
 class OpponentMix:
     """Relative weights of PPO opponents. With no snapshot yet, its share goes to self-play."""
 
-    self_play: float = 0.75
+    self_play: float = 0.8
     snapshots: float = 0.2
-    # On an M5, a 5% share of greedy slowed collection by a factor of 1.7, a 15% share by 3.6.
-    agents: dict[str, float] = field(default_factory=lambda: {"greedy:plan_depth=0": 0.05})
+    agents: dict[str, float] = field(default_factory=dict)
 
     def check(self, deck: str, against: str) -> None:
         if not isinstance(self.agents, dict):
@@ -86,7 +86,8 @@ class Matchup:
                 raise ValueError("eval_opponents must be a list of agent specs")
             self.eval_opponents = tuple(self.eval_opponents)
             for spec in self.eval_opponents:
-                _check_agent(spec, against, deck)
+                if spec != "champion":
+                    _check_agent(spec, against, deck)
 
 
 def check_matchups(rows: tuple[Matchup, ...]) -> None:

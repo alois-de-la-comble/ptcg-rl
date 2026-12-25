@@ -207,7 +207,7 @@ class CloneConfig:
     max_grad_norm: float = 1.0
     validation_every: int = 20  # one game in 20 is kept aside to measure how well the network generalizes
     workers: int = 8  # for evaluation games
-    eval_games: int = 400
+    eval_games: int = 0
     eval_opponents: tuple[str, ...] = DEFAULT_EVAL_OPPONENTS
     eval_seed: int = 10**15
     device: str = "auto"

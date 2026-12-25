@@ -2,6 +2,8 @@
 
 [English](README.md) / **Français**
 
+Pour comparer le nouveau PPO au modèle de `main`, suivez le [protocole Absolutions en miroir](absolutions-mirror.fr.md).
+
 Utilisez **le même fichier [absolutions-flygon.json](absolutions-flygon.json)** pour les trois scripts. Depuis la racine du dépôt, lancez toute l’expérience en une commande.
 
 ```bash
@@ -43,7 +45,7 @@ Utilisez un dossier distinct pour vérifier la chaîne sur CPU.
 uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json --smoke --run runs/af-smoke
 ```
 
-Le préréglage de vérification rapide utilise 12 parties. Avec les graines par défaut, les quatre matchups ordonnés restent représentés après la mise de côté de la partie numéro 0. Le préréglage utilise trois processus d’enregistrement, une partie par fichier, une largeur de 32, une couche, une époque de clonage et une seule itération PPO (16 parties en cours, une cible de 2 048 décisions, une époque, des mini-lots de 256), ainsi que deux parties d’évaluation par matchup et par étape. Ces budgets servent uniquement à vérifier la chaîne.
+Le préréglage de vérification rapide utilise 12 parties. Avec les graines par défaut, les quatre matchups ordonnés restent représentés après la mise de côté de la partie numéro 0. Le préréglage utilise trois processus d’enregistrement, une partie par fichier, une largeur de 32, une couche, une époque de clonage et une seule itération PPO (16 parties en cours, une cible de 2 048 décisions, une époque, des mini-lots de 256), ainsi que deux parties d’évaluation par matchup en PPO. Ces budgets servent uniquement à vérifier la chaîne.
 
 ## Taux d’apprentissage
 
@@ -53,11 +55,19 @@ Réglez `clone.learning_rate` et `train.ppo.learning_rate` indépendamment. Choi
 | --- | --- | --- |
 | `constant` | Taux fixe | Taux fixe |
 | `cosine` | Du taux initial à `min_lr` sur l’ensemble des mini-lots | Du taux initial à `min_lr` sur l’ensemble des itérations. Augmenter `iterations` recalcule la courbe au point de reprise. |
-| `plateau` | Minimise l’entropie croisée de la politique sur les données de validation après chaque époque. | Maximise le taux de victoire moyen après chaque évaluation, y compris la dernière. Nécessite des parties d’évaluation et au moins un adversaire. |
+| `plateau` | Minimise l’entropie croisée de la politique sur les données de validation après chaque époque. | Suit les promotions du champion. Avec des adversaires fixes, suit le taux de victoire moyen. |
 
-PPO calcule le taux de victoire exact contre chaque adversaire en divisant le nombre de victoires par le nombre de parties, puis fait la moyenne sur les adversaires de chaque matchup. Les matchups évalués ont ensuite tous le même poids. Le score est ainsi indépendant des poids d’entraînement et du nombre d’adversaires par matchup. Un nul compte pour zéro victoire. Le journal enregistre ce score sous `eval_mean_win_rate`. Les deux étapes enregistrent `learning_rate` au début de l’époque ou de l’itération et `next_learning_rate` après le passage du planificateur.
+### Duels contre le champion
 
-Le préréglage expose les valeurs par défaut de `ReduceLROnPlateau` de PyTorch. Elles n’ont pas été ajustées sur ces parties. La première mesure sert de référence. Avec `patience=10`, la 11e mesure consécutive sans amélioration multiplie le taux d’apprentissage par `factor=0.1`. À la fréquence d’évaluation par défaut de 50 itérations, la première baisse possible sur une évaluation périodique arrive à l’itération 600. Avec seulement 8 époques de clonage, réduisez la patience pour qu’une baisse ait un effet sur l’apprentissage.
+Avec `train.eval_opponents=["champion"]`, le réseau initial devient le champion de l’itération 0. Le premier duel se joue après 50 itérations, puis toutes les 50 et à la dernière. Le réseau courant et le champion jouent en argmax. Chaque donne est jouée deux fois avec les mêmes decks aux mêmes places et les réseaux inversés. Les graines se renouvellent à chaque duel à partir de `eval_seed`. Un miroir demande un nombre pair de parties. Si la recette ne contient qu’un sens du croisement, l’évaluation ajoute le retour avec le même budget. Pour exclure un croisement, désactivez les deux sens.
+
+Le score est (victoires + 0,5 × nuls) / parties. Chaque matchup ordonné a le même budget. Sur quatre matchups de 400 parties, il faut au moins 880 points sur 1 600. Le seuil fixe `train.champion_threshold=0.55` est inclusif et sans test statistique. Il se règle aussi avec `--champion-threshold` ou `--train-champion-threshold` sur le lanceur. Une promotion remplace `ppo/champion.pt` et remet la patience à zéro. PPO poursuit l’entraînement du réseau courant. `latest.pt` conserve aussi le champion, sa date de promotion et la prochaine graine à utiliser.
+
+Le scheduler suit l’itération du champion. Avec `patience=10`, la 11e évaluation consécutive sans promotion multiplie le taux par `factor=0.1`, au plus tôt à l’itération 550. Ces deux réglages viennent de PyTorch et restent non calibrés. `scheduler.threshold` et `threshold_mode` concernent le clonage et les évaluations fixes uniquement.
+
+Pour un benchmark fixe, remplacez le champion par une liste d’agents, par exemple `--eval-opponent greedy:plan_depth=0` dans `train_ppo.py`. Le premier résultat initialise la référence. Le score `eval_mean_win_rate` est la moyenne des taux de victoire par adversaire puis par matchup. Un nul vaut zéro victoire. Les deux étapes enregistrent `learning_rate` et `next_learning_rate` avant et après le passage du planificateur.
+
+Avec des adversaires fixes, la première baisse possible arrive à l’itération 600 pour les mêmes réglages.
 
 - `threshold_mode="rel"` et `threshold=0.0001` exigent une amélioration relative strictement supérieure à 0,01 %. Choisissez `"abs"` pour mesurer une différence absolue de perte ou de taux de victoire.
 - `cooldown=0` ne saute aucune mesure après une baisse. `min_lr=0` fixe le plancher. `eps=1e-8` ignore les variations inférieures ou égales à cette valeur.
@@ -89,8 +99,8 @@ Les deux joueurs utilisent `greedy:plan_depth=1`, la valeur par défaut actuelle
 Le périphérique est sélectionné automatiquement (CUDA si disponible, sinon CPU). Réglez `clone.device` et `train.device` pour choisir les périphériques explicitement.
 
 - **L’enregistrement et le clonage** utilisent 8 processus pour l’enregistrement et l’évaluation, des fichiers de 100 parties, 8 époques de clonage, une largeur de 128, 3 couches, des mini-lots de 1 024 et un taux d’apprentissage suivant une courbe cosinus à partir de 0,001.
-- **PPO** part de `clone/latest.pt` et reprend sa liste de matchups. Son taux d’apprentissage initial est de 0,0003. Le poids de l’ancrage KL part de 0,5 et descend à zéro sur 200 itérations. Le budget est de 1 000 itérations, avec une cible de 65 536 décisions par itération. Les adversaires se répartissent entre autojeu (75 %), anciennes copies du réseau (20 %) et `greedy:plan_depth=0` (5 %). Jusqu’à la première copie, l’autojeu reçoit 95 %. En autojeu, les deux côtés alimentent l’entraînement.
-- **L’évaluation** joue 400 parties contre `greedy:plan_depth=0` pour chaque paire ordonnée après le clonage, puis toutes les 50 itérations PPO. Comparez chaque ligne séparément dans `clone/evaluations.jsonl` et `ppo/evaluations.jsonl`. Vérifiez la répartition effective des adversaires dans `ppo/matchups.json`.
+- **PPO** part de `clone/latest.pt` et reprend sa liste de matchups. Son taux d’apprentissage initial est de 0,0003. Le poids de l’ancrage KL part de 0,5 et descend à zéro sur 200 itérations. Le budget est de 1 000 itérations, avec une cible de 65 536 décisions par itération. L’autojeu représente 80 % des parties et les snapshots 20 %. Avant le premier snapshot, toutes les parties se jouent en autojeu. Les deux côtés alimentent alors l’entraînement.
+- **Évaluation.** Le clonage utilise les décisions de validation sans jouer de parties supplémentaires. PPO journalise les duels par matchup dans `ppo/evaluations.jsonl` et le score global dans `ppo/metrics.jsonl`.
 
 ## Suivre les matchups dans TensorBoard
 
@@ -100,9 +110,11 @@ Lancez `uv run tensorboard --logdir runs` et filtrez les métriques sur `absolut
 | --- | --- |
 | `clone/accuracy/<matchup>` | Après chaque époque, proportion des décisions de validation où l’action la plus probable du réseau est celle de l’enseignant |
 | `clone/decisions/<matchup>` | Nombre de décisions de validation utilisées pour ce taux d’accord |
-| `eval/win_rate/<matchup>/<opponent>` | Part des parties gagnées contre un adversaire fixe à chaque évaluation du clonage ou de PPO |
+| `eval/win_rate/<matchup>/<opponent>` | Fraction des parties gagnées |
+| `eval/score/<matchup>/champion` | Score par matchup, nuls inclus pour moitié |
+| `eval/champion_score`, `eval/champion_promoted`, `eval/champion_iteration` | Score global, promotion et itération du champion affronté |
 
-Par défaut, `clone.eval_every` vaut `0` et le taux de victoire n’est mesuré qu’à la dernière époque. Pour évaluer toutes les N époques, passez un intervalle positif avec `--clone-eval-every N` sur le lanceur ou `--eval-every N` sur `clone.py fit`. La dernière époque est toujours évaluée une fois, sauf si l’évaluation est désactivée par `clone.eval_games=0` ou par des listes d’adversaires vides. Chaque évaluation réutilise les mêmes graines. Avec quatre matchups, un adversaire et 400 parties par paire, évaluer à chaque époque coûte 12 800 parties sur huit époques, contre 1 600 pour la dernière seule. Le planificateur du clonage continue à utiliser la perte de la politique sur la validation.
+Le clonage désactive les parties d’évaluation par défaut. Avec `clone.eval_games=400` et `clone.eval_every=0`, seule la dernière époque est évaluée. Pour évaluer toutes les N époques, passez un intervalle positif avec `--clone-eval-every N` sur le lanceur ou `--eval-every N` sur `clone.py fit`. La dernière époque est toujours évaluée une fois, sauf si l’évaluation est désactivée par `clone.eval_games=0` ou par des listes d’adversaires vides. Chaque évaluation réutilise les mêmes graines. Avec quatre matchups, un adversaire et 400 parties par paire, évaluer à chaque époque coûte 12 800 parties sur huit époques, contre 1 600 pour la dernière seule. Le planificateur du clonage continue à utiliser la perte de la politique sur la validation.
 
 Pendant la validation du clone, les décisions sont regroupées par matchup ordonné tiré lors de l’enregistrement de la partie. Quand les deux côtés utilisent le même enseignant, les décisions des deux joueurs comptent dans la même ligne. Chaque décision compte une seule fois dans le `clone/accuracy` global. La ventilation réutilise le passage sur la validation, même si `clone.eval_games` vaut zéro. Elle requiert le `record.json` original pour les enregistrements à plusieurs matchups. Un matchup sans décision de validation ne produit aucun point de taux d’accord. La vérification rapide par défaut met de côté uniquement la partie numéro 0.
 
@@ -131,8 +143,8 @@ Attribuez à chaque matchup ordonné un enseignant et une répartition d’adver
 | `weight` | Poids relatif positif par partie, `1` par défaut. L’enregistrement et PPO tirent une ligne à chaque nouvelle partie. Des poids de 2 et 1 donnent des probabilités de 2/3 et 1/3. Le nombre réel de parties par ligne fluctue et les parties plus longues fournissent davantage de décisions. |
 | `teacher` | Agent à imiter, `greedy` par défaut. Utilisez par exemple `greedy:plan_depth=2` pour régler sa profondeur de planification. |
 | `opponent` | Adversaire pendant l’enregistrement. Par défaut, on reprend l’enseignant. Deux agents spécifiés à l’identique entraînent l’enregistrement des deux joueurs. Si les spécifications diffèrent, seules les actions de l’enseignant servent de cibles. |
-| `mix` | Poids des adversaires PPO pour cette ligne. Si le champ est absent, la ligne hérite des réglages globaux de la ligne de commande, initialement 75 % d’autojeu, 20 % d’anciennes copies du réseau et 5 % de `greedy:plan_depth=0`. Dans un mélange explicite, les catégories omises reçoivent un poids nul. Pour de l’autojeu pur, utilisez `{"self_play": 1}`. Jusqu’à la première copie, la part des copies revient à l’autojeu. Celui-ci entraîne les deux côtés. |
-| `eval_opponents` | Spécifications des agents pour les évaluations du clonage et de PPO. Par défaut, le champ reprend les options `--eval-opponent` de l’étape. Utilisez `[]` pour sauter cette ligne. Chaque couple distinct de matchup ordonné et d’adversaire reçoit son propre budget `--eval-games` à chaque évaluation, arrondi au multiple supérieur du nombre de processus. |
+| `mix` | Poids des adversaires PPO pour cette ligne. Si le champ est absent, la ligne hérite des réglages globaux de la ligne de commande, initialement 80 % d’autojeu et 20 % d’anciennes copies du réseau. Dans un mélange explicite, les catégories omises reçoivent un poids nul. Pour de l’autojeu pur, utilisez `{"self_play": 1}`. Jusqu’à la première copie, la part des copies revient à l’autojeu. Celui-ci entraîne les deux côtés. |
+| `eval_opponents` | Spécifications des agents pour les évaluations du clonage et de PPO. Par défaut, le champ reprend les options `--eval-opponent` de l’étape. Utilisez `[]` pour sauter cette ligne. Chaque couple distinct de matchup ordonné et d’adversaire reçoit son propre budget `--eval-games` à chaque évaluation, arrondi au multiple supérieur du nombre de processus uniquement pour les adversaires fixes. |
 
 Les poids égaux de l’exemple illustrent le format. Ils n’ont pas été ajustés. Sans liste ni point de contrôle, le match miroir Absolutions d’origine reste le choix par défaut.
 

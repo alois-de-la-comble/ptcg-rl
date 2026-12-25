@@ -82,6 +82,16 @@ class EvaluateTask:
 
 
 @dataclass
+class DuelTask:
+    weights: dict
+    champion: dict
+    first_seed: int
+    deals: int  # total across all workers, two games per deal
+    workers: int
+    matchup: tuple[str, str]
+
+
+@dataclass
 class GameSummary:
     opponent: str  # "self", "snapshot" or the agent spec
     learner_result: float | None  # +1 / -1 / 0 for the current network, None in self-play
@@ -178,6 +188,52 @@ class _Worker:
         ages = [task.iteration - step.extras["iteration"] for episode in episodes for steps in episode.steps.values() for step in steps]
         return rollout, [_summary(episode) for episode in episodes], sum(ages) / max(1, len(ages))
 
+    def duel(self, task: DuelTask) -> list[tuple[int, float, float]]:
+        """Play each deal twice. Keep the decks in place and swap only the policies."""
+        start = task.deals * self.index // task.workers
+        stop = task.deals * (self.index + 1) // task.workers
+        if start == stop:
+            return []
+        if not self.remote:
+            self.nets[CURRENT].load_state_dict(task.weights)
+            if "champion" not in self.nets:
+                self.nets["champion"] = PolicyValueNet(self.config.net).eval()
+            self.nets["champion"].load_state_dict(task.champion)
+        challenger = Learner(CURRENT, record=False)
+        champion = Learner("champion", record=False)
+
+        def play(reverse: bool):
+            def seats(number: int):
+                # Alternate the seat of the first deck independently of the policy swap.
+                controllers = (champion, challenger) if reverse else (challenger, champion)
+                setup = GameSetup(controllers, task.matchup)
+                return setup.swapped() if (start + number) % 2 else setup
+
+            games = GameBatch(min(stop - start, self.config.games_in_flight), seats,
+                              first_seed=task.first_seed + start, games=stop - start)
+            outcomes = {}
+
+            def finished(ended):
+                for episode in ended:
+                    outcomes[episode.seed] = episode.outcome(episode.seats.index(challenger))
+
+            if self.remote:
+                play_remote(self.connection, self.generator, self.iteration, [games], lambda: True, finished, sample=False)
+            else:
+                while not games.done:
+                    finished(self._play_once(games, sample=False))
+            return outcomes
+
+        forward, backward = play(False), play(True)
+        return [(seed, forward[seed], backward[seed]) for seed in sorted(forward)]
+
+    def run(self, task):
+        if isinstance(task, CollectTask):
+            return self.collect(task)
+        if isinstance(task, DuelTask):
+            return self.duel(task)
+        return self.evaluate(task)
+
     def evaluate(self, task: EvaluateTask) -> list[tuple[int, float]]:
         """(seed, result for the network) of `task.games` games against `task.opponent`, argmax play."""
         if not self.remote:
@@ -259,7 +315,7 @@ def _worker_main(index: int, connection, config: CollectConfig, recorded) -> Non
         if task is None:
             return
         try:
-            result = worker.collect(task) if isinstance(task, CollectTask) else worker.evaluate(task)
+            result = worker.run(task)
         except BaseException as error:  # report to the main process instead of hanging it
             connection.send(("error", repr(error)))
             raise
@@ -297,8 +353,10 @@ class Collectors:
         if isinstance(task, CollectTask):
             self.recorded.value = 0
         if self.local is not None:
-            return [self.local.collect(task) if isinstance(task, CollectTask) else self.local.evaluate(task)]
+            return [self.local.run(task)]
         if self.server:
+            if isinstance(task, DuelTask):
+                self.server.load_champion(task.champion)
             return self.server.run(task, collect=isinstance(task, CollectTask))
         for connection in self.connections:
             connection.send(task)

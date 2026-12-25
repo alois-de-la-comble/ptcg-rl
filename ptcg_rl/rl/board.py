@@ -16,7 +16,8 @@ _GROUPS = {
     "ppo": ("policy_loss", "value_loss", "entropy", "approx_kl", "clip_fraction", "grad_norm", "explained_variance",
             "stopped_early", "gradient_steps", "skipped_steps", "anchor_kl", "anchor_weight", "learning_rate", "next_learning_rate"),
     "games": ("turns", "draw_share", "turn_limit_share", "policy_lag", "games", "decisions"),
-    "eval": ("eval_mean_win_rate",),
+    "eval": ("eval_mean_win_rate", "champion_iteration", "champion_score", "champion_threshold",
+             "champion_promoted", "champion_pairs"),
     "speed": ("collect_seconds", "update_seconds", "decisions_per_second"),
 }
 _GROUP_OF = {name: group for group, names in _GROUPS.items() for name in names}
@@ -53,11 +54,13 @@ class Board:
             self.writer.add_scalar("speed/decisions_per_second", record["decisions"] / seconds, step)
 
     def evaluation(self, step: int, record: dict) -> None:
-        """One evaluation: win rate against a fixed opponent on fixed seeds (the margin stays in the JSON lines)."""
+        """Per-matchup win rate and optional draw-adjusted score."""
         if self.writer is None:
             return
         tag = f"eval/win_rate/{record['matchup']}/{record['opponent']}"
         self.writer.add_scalar(tag, record["win_rate"], step)
+        if "score" in record:
+            self.writer.add_scalar(f"eval/score/{record['matchup']}/{record['opponent']}", record["score"], step)
         self.writer.flush()
 
     def scalars(self, step: int, group: str, values: dict) -> None:

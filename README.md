@@ -62,6 +62,8 @@ The models below are the ones listed in [`data/models.json`](data/models.json):
 | [`alois-destiny-mirror-v1`](https://huggingface.co/aloisDeLaComble/ptcg-rl-models/tree/787f3adb4bc029fafa34fd7551db969488871733/alois-destiny-mirror-v1) | [aloisDeLaComble](https://huggingface.co/aloisDeLaComble) | Absolutions vs. Absolutions | First try: PPO 5,450 iterations from the greedy clone with 2 reduce LR on plateau manually; 83% against greedy over 2,000 games |
 <!-- model-zoo:end -->
 
+To compare the new PPO recipe with the published `main` model, follow the [Absolutions mirror protocol](configs/absolutions-mirror.md).
+
 To train on several matchups, see the [example training configuration](configs/README.md) for cloning, PPO and evaluation.
 
 These opponents need no download and play every deck: `random`, which picks a legal move at random, and `greedy`, the **heuristic**, a player written by hand with a Pokémon TCG player. The first bar for a trained model is to beat `greedy` more than 60 % of the time: `alois-destiny-mirror-v1` beats it 83 % of the time.
