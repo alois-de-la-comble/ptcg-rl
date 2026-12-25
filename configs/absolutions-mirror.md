@@ -42,14 +42,25 @@ uv run python scripts/train_ppo.py --run runs/absolutions-mirror-champion/ppo --
 
 ## Compare with main
 
-The primary result is the iteration 5,450 policy. Report the champion separately and avoid picking the better of the two after seeing the results. The first call may download the reference from Hugging Face.
+The primary result is the mean score of the last ten checkpoints evaluated against the champion, regardless of promotion. At the planned end of training this covers iterations 5,000 through 5,450 in steps of 50. Each policy plays the same V1 reference separately. The first call may download V1 from Hugging Face.
 
 ```bash
 run=runs/absolutions-mirror-champion/ppo
-uv run python scripts/compare_absolutions.py "$run/iteration_005450.pt" | tee "$run/final-vs-main.json"
-uv run python scripts/compare_absolutions.py "$run/champion.pt" | tee "$run/champion-vs-main.json"
+uv run python scripts/compare_absolutions.py --run "$run" --last 10 --deals 1000 | tee "$run/last10-vs-main.json"
 ```
 
-Both commands use the same 2,000 deals from seed `4000000000000000`, separate from training and promotions. Swap policies on each deal for 4,000 games per model. The proposed budget is configurable with `--deals`. The script reports candidate wins, draws, losses and mean score. The 95% interval uses per-deal averages and a normal approximation (±1.96 standard errors).
+The script freezes the selection at launch using `metrics.jsonl`. It requires ten completed evaluations and their `iteration_*.pt` files. Reduce `--last` for an earlier check. Add `--all-saves` to count intermediate saves toward the ten. Selected iterations and progress go to stderr.
+
+The default `--run` budget is a proposed, uncalibrated choice. All ten policies share 1,000 deals from seed `4000000000000000`, separate from training and promotions. Swap policies on each deal for 20,000 games overall. Adjust with `--deals`, `--first-seed` and `--workers` (default 8).
+
+- `score` is the equally weighted mean, with 1 point per win, 0.5 per draw and 0 per loss. `checkpoints` lists individual results by iteration.
+- `checkpoint_score_std` is the sample standard deviation across the ten scores (divisor 9). The minimum and maximum show sensitivity to checkpoint selection. All scores use a 0 to 1 scale.
+- For `paired_95pct_interval`, average both games and all ten policies **within each deal**, then compute the mean ± 1.96 standard errors across the 1,000 deals (normal approximation clipped to [0, 1]).
+
+To report the champion separately on the same deals, use the command below. Single-file mode retains its default of 2,000 deals if you omit `--deals`.
+
+```bash
+uv run python scripts/compare_absolutions.py "$run/champion.pt" --deals 1000 | tee "$run/champion-vs-main.json"
+```
 
 An interval entirely below 50% indicates a regression against the reference. An interval spanning 50% leaves the question open. To establish non-inferiority, set an acceptable loss before examining scores. The interval only captures deal variability. A single training run cannot measure variation across training runs or isolate the effect of the opponent mix.

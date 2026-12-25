@@ -42,14 +42,25 @@ uv run python scripts/train_ppo.py --run runs/absolutions-mirror-champion/ppo --
 
 ## Comparer à main
 
-Le résultat principal est celui de l’itération 5 450. Mesurer aussi le champion séparément, sans sélectionner le meilleur des deux après coup. Le premier lancement peut télécharger la référence depuis Hugging Face.
+Le résultat principal est la moyenne des dix derniers checkpoints évalués contre le champion, qu’ils aient été promus ou non. À la fin du run prévu, cela couvre les itérations 5 000 à 5 450 par pas de 50. Chaque réseau affronte séparément la même référence V1. Le premier lancement peut la télécharger depuis Hugging Face.
 
 ```bash
 run=runs/absolutions-mirror-champion/ppo
-uv run python scripts/compare_absolutions.py "$run/iteration_005450.pt" | tee "$run/final-vs-main.json"
-uv run python scripts/compare_absolutions.py "$run/champion.pt" | tee "$run/champion-vs-main.json"
+uv run python scripts/compare_absolutions.py --run "$run" --last 10 --deals 1000 | tee "$run/last10-vs-main.json"
 ```
 
-Les deux commandes utilisent les mêmes 2 000 donnes à partir de la graine `4000000000000000`, hors entraînement et promotions. Chaque donne est jouée deux fois en échangeant les réseaux, soit 4 000 parties par modèle. Ce budget proposé est configurable avec `--deals`. Le script rapporte les victoires, nuls et défaites du candidat et son score moyen. L’intervalle à 95 % utilise la moyenne par donne et l’approximation normale (±1,96 erreur standard).
+Le script fige la sélection au lancement à partir de `metrics.jsonl`. Il faut dix évaluations terminées et leurs fichiers `iteration_*.pt`. Pour un contrôle intermédiaire, réduire `--last`. Avec `--all-saves`, les sauvegardes intermédiaires comptent aussi dans les dix. Les itérations et la progression s’affichent sur la sortie d’erreur.
+
+Le budget par défaut de `--run` est une proposition non calibrée. Les dix réseaux partagent 1 000 donnes à partir de la graine `4000000000000000`, hors entraînement et promotions. Chaque donne est jouée deux fois en échangeant les réseaux, soit 20 000 parties au total. Ajuster avec `--deals`, `--first-seed` et `--workers` (8 par défaut).
+
+- `score` est la moyenne à poids égaux, avec 1 point par victoire, 0,5 par nul et 0 par défaite. `checkpoints` détaille les résultats par itération.
+- `checkpoint_score_std` est l’écart-type empirique entre les dix scores (diviseur 9). Le minimum et le maximum indiquent la sensibilité au choix du checkpoint. Tous les scores sont sur une échelle de 0 à 1.
+- Pour `paired_95pct_interval`, on moyenne les deux parties et les dix réseaux **par donne**, puis on calcule la moyenne ± 1,96 erreur standard sur les 1 000 donnes (approximation normale, bornée à [0, 1]).
+
+Pour mesurer séparément le champion, utiliser la commande ci-dessous avec les mêmes donnes. Le mode fichier seul conserve son défaut de 2 000 donnes si on omet `--deals`.
+
+```bash
+uv run python scripts/compare_absolutions.py "$run/champion.pt" --deals 1000 | tee "$run/champion-vs-main.json"
+```
 
 Un intervalle entièrement sous 50 % indique une dégradation face à la référence. Un intervalle qui recouvre 50 % laisse la question ouverte. Pour conclure à une non-infériorité, fixer une perte acceptable avant de regarder les scores. L’intervalle ne couvre que la variabilité des donnes. Un seul entraînement ne mesure ni la variance entre entraînements ni l’effet isolé du changement d’adversaires.
