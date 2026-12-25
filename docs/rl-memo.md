@@ -313,7 +313,7 @@ Trained networks are shared through the Hugging Face Hub, and `data/models.json`
 
 **Why.** A profile of one worker in pure self-play on the M5 split its time like this: the network's forward pass 46 %, encoding 27 %, the engine 13 %, `observe` 8 %, collating 3 %. The engine alone takes 6 to 8 µs per decision, so porting it to Rust or C++ would gain at most a few percent while the network runs on the workers' CPUs. Moving the network off those CPUs comes first; a faster engine and encoder only matter after that.
 
-**What it is** (`ptcg_rl/rl/workers.py`, `scripts/train.py --gpu-inference`, `scripts/bench_collect.py`):
+**What it is** (`ptcg_rl/rl/workers.py`, `scripts/train_ppo.py --gpu-inference`, `scripts/bench_collect.py`):
 - The main process, idle while the workers collect, holds the networks (current and snapshots) on the update's device. Each worker sends its collated batch; the main process merges the batches of every worker into one forward pass per network (`encode.merge`) and sends back the log-probabilities and values. The worker samples with its own seeded generator, as before.
 - Each worker splits its games into two halves and keeps one waiting for the device while it plays the moves of the other.
 - Replies go through one sending thread per worker. Sent from the main thread, a reply bigger than the pipe's buffer deadlocked with a worker sending its next request (found with 128 games per worker on macOS).
