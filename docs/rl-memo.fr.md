@@ -330,7 +330,7 @@ Les réseaux entraînés sont partagés sur le Hugging Face Hub. `data/models.js
 
 **Motivation.** Le profil d’un processus en autojeu pur sur le M5 attribue 46 % du temps à la propagation avant du réseau, 27 % à l’encodage, 13 % au moteur, 8 % à `observe` et 3 % à la constitution du lot. Le moteur seul prend 6 à 8 µs par décision. Un portage en Rust ou en C++ rapporterait donc quelques pourcents au maximum tant que le réseau tourne sur les CPU des processus de collecte. Le déplacer vers le GPU est prioritaire. L’accélération du moteur et de l’encodeur vient ensuite.
 
-**Implémentation** (`ptcg_rl/rl/workers.py`, `scripts/train.py --gpu-inference`, `scripts/bench_collect.py`).
+**Implémentation** (`ptcg_rl/rl/workers.py`, `scripts/train_ppo.py --gpu-inference`, `scripts/bench_collect.py`).
 
 - Le processus principal, inactif pendant la collecte, héberge les réseaux (politique courante et instantanés) sur le dispositif de la mise à jour. Chaque processus de collecte envoie son lot. Le processus principal fusionne les lots dans une propagation avant par réseau (`encode.merge`) et renvoie les log-probabilités et les valeurs. Chaque processus échantillonne avec son propre générateur initialisé par graine, comme auparavant.
 - Chaque processus répartit ses parties en deux moitiés. L’une attend la réponse du GPU pendant que le processus joue les coups de l’autre.
