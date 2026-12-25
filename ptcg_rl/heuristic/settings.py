@@ -14,6 +14,8 @@ TEXT_SETTINGS = {
     "free_retreat_promote": "1",  # promote a Pokémon that retreats for free into the planned attacker
     "evolve_before_ending": "1",  # prefer an evolution before a non-winning attack or pass if damage is preserved
     "always_attach": "all",  # the turn doesn't end while an energy can be attached, Castform and Voltorb included ("1": energy cards only, "0": off)
+    "fast_mentor_discard": "0",  # choose one discard by immediate value before searching for Basics
+    "priority_discards": "0",  # use the matchup profile's discard shortcut when available
     "always_supporter": "0",  # 1: the turn doesn't end while a Supporter can be played
 }
 

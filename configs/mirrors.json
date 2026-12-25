@@ -1,0 +1,45 @@
+{
+  "run": "runs/mirrors",
+  "greedy_teacher": {
+    "priority_discards": false,
+    "fast_mentor_discard": false
+  },
+  "decks": ["absolutions", "flygon_ex"],
+  "checkpoints": {
+    "absolutions": "policy:model=alois-destiny-mirror-v1",
+    "flygon_ex": null
+  },
+  "teacher": {
+    "agent": "greedy:plan_depth=0",
+    "record": {"games": 2500, "shard_games": 25, "workers": 8},
+    "clone": {"epochs": 8, "scheduler": {"kind": "cosine"}},
+    "train": {
+      "greedy_eval": {"priority_discards": false, "fast_mentor_discard": false},
+      "mix": {"self_play": 0.8, "snapshots": 0.2, "agents": {}},
+      "eval_opponents": ["champion"],
+      "champion_threshold": 0.55,
+      "iterations": 1000,
+      "scheduler": {"kind": "plateau"}
+    }
+  },
+  "distill": {
+    "batch_size": 32,
+    "record": {"games": 2500, "shard_games": 100, "workers": 8},
+    "clone": {"epochs": 8, "scheduler": {"kind": "cosine"}}
+  },
+  "train": {
+    "greedy_eval": {"priority_discards": false, "fast_mentor_discard": false},
+    "mix": {"self_play": 0.8, "snapshots": 0.2, "agents": {}},
+    "eval_opponents": ["champion"],
+    "champion_threshold": 0.55,
+    "iterations": 1000,
+    "decisions_per_iteration": 65536,
+    "scheduler": {"kind": "plateau"},
+    "eval_initial": false,
+    "eval_every": 50,
+    "eval_games": 400,
+    "anchor_weight": 0.5,
+    "anchor_iterations": 200,
+    "ppo": {"anchor_mirrors_only": true}
+  }
+}

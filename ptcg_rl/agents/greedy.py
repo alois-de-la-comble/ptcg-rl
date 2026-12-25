@@ -94,9 +94,25 @@ class GreedyAgent(Agent):
             return [-abs(int(option["label"]) - target) for option in options]
         if kind in ("discard", "search"):
             search = DISCARD_SEARCHES.get(decision["source"])
+            if kind == "discard" and search and (discards := search.selected_discards(position, self.evaluate)):
+                if len(discards) == 1:
+                    return [float(option["card"] == discards[0]) for option in options]
+                if not search.enabled(position):
+                    return self._subset_scores(position, decision, [i for i, opt in enumerate(options) if opt["card"] in discards])
             if search and search.enabled(position):
                 return search.scores(position, decision, observation["me"]["limbo"], self.end_of_turn_value)
         return self._scores(position, decision)
+
+    def _subset_scores(self, position: Position, decision: dict, indices: list[int]) -> list[float]:
+        """Filter before planning, then return scores in the engine's original option order."""
+        options = decision["options"]
+        subset = [options[i] for i in indices]
+        scores = [-math.inf] * len(options)
+        if not subset:
+            return scores
+        for i, score in zip(indices, self._scores(position, decision | {"options": subset}), strict=True):
+            scores[i] = score
+        return scores
 
     def _scores(self, position: Position, decision: dict) -> list[float]:
         kind, options = decision["kind"], decision["options"]
@@ -305,7 +321,11 @@ class GreedyAgent(Agent):
         if option_kind == "play_trainer":
             # For discard/search effects, compare complete continuations exactly as at the live choices.
             # Inside an existing plan the planner uses immediate Φ to avoid recursively starting new plans.
-            score = self.end_of_turn_value if card in DISCARD_SEARCHES and DISCARD_SEARCHES[card].enabled(position) else self.evaluate
+            search = DISCARD_SEARCHES.get(card)
+            if search and search.preselect(position):
+                played = forward.prepare_trainer(position, card)
+                return search.trainer(played, played.me, self.end_of_turn_value, discard_score=self.evaluate)
+            score = self.end_of_turn_value if search and search.enabled(position) else self.evaluate
             return forward.play_trainer(position, card, score)
         if option_kind == "retreat":
             return [(1.0, forward.retreat(position, target[1]))]

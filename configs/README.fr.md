@@ -2,9 +2,11 @@
 
 [English](README.md) / **Français**
 
-Pour comparer le nouveau PPO au modèle de `main`, suivez le [protocole Absolutions en miroir](absolutions-mirror.fr.md).
+Pour entraîner ou réutiliser les spécialistes des miroirs et les distiller avant PPO sur toutes les paires, voir le [guide des miroirs](mirrors.fr.md).
 
 Utilisez **le même fichier [absolutions-flygon.json](absolutions-flygon.json)** pour les trois scripts. Depuis la racine du dépôt, lancez toute l’expérience en une commande.
+Pour comparer le nouveau PPO au modèle de `main`, suivez le [protocole Absolutions en miroir](absolutions-mirror.fr.md).
+
 
 ```bash
 uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json
@@ -26,6 +28,8 @@ uv run python scripts/train_ppo.py    --config configs/absolutions-flygon.json
 | `train` | `train_ppo.py` | `train.run_dir` vaut `ppo/` par défaut et `train.init` vaut `clone/latest.pt` |
 
 Le lanceur enregistre la configuration complète après résolution dans `<run>/config.json`. Passez ce fichier à n’importe laquelle des commandes pour reproduire les réglages. Les fichiers dans `games/`, `clone/` et `ppo/` décrivent chacun leur étape. Gardez le point de contrôle du clone à disposition pour l’ancrage de PPO. Réglez `train.init` sur un point de contrôle externe pour démarrer PPO à partir d’un autre modèle, ou sur `null` en JSON pour partir d’un réseau neuf. Dans les deux cas, le lanceur saute l’enregistrement et le clonage. Pour un réseau neuf, réglez `train.net`. Si vous partez d’un point de contrôle, il fournit les dimensions du réseau.
+
+`record.shard_games` fixe le nombre maximal de parties par lot. Le programme écrit `ceil(record.games / record.shard_games)` lots et affiche les deux nombres au démarrage. Par exemple, 10 000 parties à raison de 50 par lot produisent 200 fichiers. Utilisez un nouveau répertoire d’enregistrement si vous changez la taille des lots.
 
 ## Consulter ou surcharger la configuration
 
@@ -82,6 +86,19 @@ uv run python scripts/train_end_to_end.py --config runs/absolutions-flygon/confi
 ```
 
 Les deux commandes visent 2 000 itérations au total. Vous pouvez aussi utiliser `scripts/train_ppo.py --run runs/absolutions-flygon/ppo --resume --iterations 2000` pour reprendre les derniers réglages de l’étape. Un point de contrôle manquant provoque une erreur. Relancer le lanceur sans option de reprise réutilise les fichiers d’enregistrement achevés et s’arrête si un point de contrôle existe déjà à l’emplacement visé. Pour recommencer un clonage interrompu, passez les mêmes données à `clone.py fit` et indiquez un nouveau dossier de sortie.
+
+## Réglages de Greedy
+
+Les deux blocs sont indépendants. Cet exemple active les deux options pour collecter les parties et seulement la défausse prioritaire pour évaluer PPO.
+
+```json
+{
+  "greedy_teacher": {"priority_discards": true, "fast_mentor_discard": true},
+  "train": {"greedy_eval": {"priority_discards": true, "fast_mentor_discard": false}}
+}
+```
+
+Tous les booléens valent `false` par défaut. `greedy_teacher` concerne les enseignants Greedy et leur adversaire implicite en autojeu. `train.greedy_eval` concerne les adversaires Greedy de l’évaluation PPO, y compris les listes par matchup. Les réglages explicites d’un agent comme `greedy:priority_discards=0` sont prioritaires. Le mélange d’entraînement PPO et l’évaluation du clone gardent leurs propres agents. Modifier la référence d’évaluation peut modifier le score utilisé par le scheduler plateau. Choisir un dossier distinct pour comparer les variantes. Voir les [règles de jeu](../docs/heuristic.fr.md#36-deux-options-indépendantes-pour-la-collecte).
 
 ## Échantillonnage et budgets
 

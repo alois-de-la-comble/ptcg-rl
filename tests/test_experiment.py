@@ -110,7 +110,7 @@ def test_cosine_uses_the_absolute_step_on_resume():
     assert schedule.rate == 0.002
 
 
-def test_pipeline_saves_recipe_and_plateau_survives_cli_resume(tmp_path, monkeypatch):
+def test_pipeline_saves_recipe_and_plateau_survives_cli_resume(tmp_path, monkeypatch, capsys):
     # An unreachable threshold forces a deterministic decrease after the initial measurement.
     schedule = {"kind": "plateau", "factor": 0.5, "patience": 0, "threshold_mode": "abs", "threshold": 100}
     source = tmp_path / "recipe.json"
@@ -118,7 +118,7 @@ def test_pipeline_saves_recipe_and_plateau_survives_cli_resume(tmp_path, monkeyp
     source.write_text(json.dumps({
         "run": str(run),
         "matchups": [{"matchup": "absolutions:absolutions", "teacher": "random"}],
-        "record": {"games": 4, "workers": 0},
+        "record": {"games": 4, "shard_games": 3, "workers": 0},
         "clone": {"net": {"width": 32, "layers": 1}, "epochs": 2, "workers": 0, "eval_games": 0,
                   "device": "cpu", "scheduler": schedule},
         "train": {"iterations": 2, "workers": 0, "games_in_flight": 2, "decisions_per_iteration": 60,
@@ -128,6 +128,8 @@ def test_pipeline_saves_recipe_and_plateau_survives_cli_resume(tmp_path, monkeyp
     }))
     monkeypatch.setattr(sys, "argv", ["train_end_to_end.py", "--config", str(source)])
     runpy.run_path(str(PRESET.parents[1] / "scripts/train_end_to_end.py"), run_name="__main__")
+    assert "4 games in 2 shards (up to 3 games per shard)" in capsys.readouterr().out
+    assert len(list((run / "games").glob("shard_*.npz"))) == 2
     restored = resolve(read_recipe(run / "config.json"), {}, pipeline=True)
     assert restored == resolve(read_recipe(source), {}, pipeline=True)
     assert json.loads((run / "clone/clone.jsonl").read_text().splitlines()[-1])["next_learning_rate"] == 0.0005
@@ -162,3 +164,117 @@ def test_plateau_metric_gives_each_matchup_equal_weight(tmp_path, monkeypatch):
     finally:
         board.close()
     assert score == 0.75  # first matchup (1/3 + 2/3)/2, second 3/3
+
+
+@pytest.mark.parametrize("priority", [False, True])
+@pytest.mark.parametrize("fast", [False, True])
+def test_greedy_teacher_switches_apply_only_to_collection(priority, fast, tmp_path):
+    from ptcg_rl.rl.matchups import load_matchups
+    from ptcg_rl.rl.mirrors import plan_mirrors
+
+    settings = {"priority_discards": priority, "fast_mentor_discard": fast}
+    suffix = "".join(f",{name}=1" for name, enabled in settings.items() if enabled)
+    raw = read_recipe(PRESET) | {"greedy_teacher": settings}
+    exp = resolve(raw, {}, pipeline=True)
+    path = tmp_path / "recipe.json"
+    path.write_text(json.dumps(raw))
+    assert load_matchups(path) == exp.record.matchups
+    assert all(row.teacher == row.opponent == f"greedy:plan_depth=1{suffix}" for row in exp.record.matchups)
+    assert exp.train.eval_opponents == ("champion",) and exp.clone.eval_games == 0
+    assert exp.train.mix.agents == {}
+    saved = resolve(json.loads(json.dumps(exp.to_dict())), {}, pipeline=True)
+    assert saved.record.matchups == exp.record.matchups
+
+    plan = plan_mirrors(read_recipe(PRESET.with_name("mirrors.json")) | {"greedy_teacher": settings})
+    assert plan.teachers["flygon_ex"].record.matchups[0].teacher == f"greedy:plan_depth=0{suffix}"
+    assert plan.distill.record.matchups[0].teacher == "policy:model=alois-destiny-mirror-v1"
+    assert all(row.teacher.startswith("policy:") for row in plan.distill.record.matchups)
+    # Plans saved before greedy_eval existed must keep the same identity when it is off.
+    assert "greedy_eval" not in plan.settings()["student"]["train"]
+
+
+def test_greedy_teacher_defaults_respect_explicit_specs_and_single_teacher():
+    settings = {"priority_discards": True, "fast_mentor_discard": True}
+    exp = resolve({"greedy_teacher": settings, "record": {"teacher": "greedy"}}, {})
+    assert exp.record.teacher == "greedy:priority_discards=1,fast_mentor_discard=1"
+    exp = resolve({"greedy_teacher": settings, "matchups": [
+        {"matchup": "absolutions:flygon_ex", "teacher": "greedy:fast_mentor_discard=0", "opponent": "greedy"},
+        {"matchup": "flygon_ex:flygon_ex", "teacher": "random"},
+    ]}, {})
+    cross, mirror = exp.record.matchups
+    assert cross.teacher == "greedy:fast_mentor_discard=0,priority_discards=1"
+    assert cross.opponent == "greedy"
+    assert mirror.teacher == mirror.opponent == "random"
+
+
+@pytest.mark.parametrize("bad", [None, {"priority_discards": 1}, {"fast_mentor_discard": 1}, {"priority_discards": "false"}, {"typo": False}])
+def test_greedy_teacher_requires_known_boolean_settings(bad):
+    with pytest.raises(ValueError, match="greedy_teacher"):
+        resolve({"greedy_teacher": bad}, {})
+
+
+def test_ppo_greedy_eval_applies_to_default_and_per_row_opponents_only(tmp_path, monkeypatch):
+    from ptcg_rl.rl import train as training
+    from ptcg_rl.rl.board import Board
+
+    raw = read_recipe(PRESET)
+    raw["train"]["eval_opponents"] = ["greedy:plan_depth=0"]
+    raw["matchups"][0]["eval_opponents"] = ["random", "greedy:priority_discards=0"]
+    raw["matchups"][1]["eval_opponents"] = []
+    raw["train"]["greedy_eval"] = {"priority_discards": True, "fast_mentor_discard": True}
+    exp = resolve(raw, {}, pipeline=True)
+    assert exp.record.matchups[0].teacher == "greedy:plan_depth=1"
+    assert exp.train.mix.agents == {}
+    assert exp.clone.matchups[0].eval_opponents == ("random", "greedy:priority_discards=0")
+    assert exp.clone.eval_opponents == ("greedy:plan_depth=0",)
+    calls = []
+
+    def evaluate(collectors, weights, opponent, seed, games, matchup):
+        calls.append((matchup, opponent))
+        return {"opponent": opponent, "matchup": ":".join(matchup), "games": games, "wins": games, "win_rate": 1.0}
+
+    monkeypatch.setattr(training, "evaluate_against", evaluate)
+    board = Board(tmp_path)
+    try:
+        training._evaluate(tmp_path, None, torch.nn.Linear(1, 1), 0, exp.train, board)
+    finally:
+        board.close()
+    assert calls == [
+        (("absolutions", "absolutions"), "random"),
+        (("absolutions", "absolutions"), "greedy:priority_discards=0,fast_mentor_discard=1"),
+        (("flygon_ex", "absolutions"), "greedy:plan_depth=0,priority_discards=1,fast_mentor_discard=1"),
+        (("flygon_ex", "flygon_ex"), "greedy:plan_depth=0,priority_discards=1,fast_mentor_discard=1"),
+    ]
+    restored = resolve(json.loads(json.dumps(exp.to_dict())), {}, pipeline=True)
+    assert restored.train.evaluation_rows() == exp.train.evaluation_rows()
+
+
+def test_mirror_teacher_and_student_choose_independent_ppo_evaluations():
+    from ptcg_rl.rl.mirrors import plan_mirrors
+
+    raw = read_recipe(PRESET.with_name("mirrors.json"))
+    raw["train"]["eval_opponents"] = raw["teacher"]["train"]["eval_opponents"] = ["greedy:plan_depth=0"]
+    raw["teacher"]["train"]["greedy_eval"]["priority_discards"] = True
+    raw["train"]["greedy_eval"]["fast_mentor_discard"] = True
+    plan = plan_mirrors(raw)
+    teacher = plan.teachers["flygon_ex"]
+    assert teacher.record.matchups[0].teacher == "greedy:plan_depth=0"
+    assert plan.settings()["student"]["train"]["greedy_eval"]["fast_mentor_discard"] is True
+    assert teacher.train.evaluation_rows()[0].eval_opponents == ("greedy:plan_depth=0,priority_discards=1",)
+    assert all(row.eval_opponents == ("greedy:plan_depth=0,fast_mentor_discard=1",) for row in plan.student.train.evaluation_rows())
+    with pytest.raises(ValueError, match="greedy_eval.fast_mentor_discard"):
+        resolve({"train": {"greedy_eval": {"fast_mentor_discard": 1}}}, {})
+
+
+def test_fast_mentor_eval_override_and_mirror_plan_compatibility():
+    from ptcg_rl.rl.mirrors import plan_mirrors
+
+    raw = read_recipe(PRESET.with_name("mirrors.json"))
+    raw["train"]["eval_opponents"] = ["greedy", "greedy:fast_mentor_discard=0"]
+    raw["train"]["greedy_eval"] = {"fast_mentor_discard": True}
+    plan = plan_mirrors(raw)
+    assert all(row.eval_opponents == ("greedy:fast_mentor_discard=1", "greedy:fast_mentor_discard=0")
+               for row in plan.student.train.evaluation_rows())
+    assert plan.settings()["student"]["train"]["greedy_eval"]["fast_mentor_discard"] is True
+    raw["train"]["greedy_eval"] = {"priority_discards": True}
+    assert "fast_mentor_discard" not in plan_mirrors(raw).settings()["student"]["train"]["greedy_eval"]

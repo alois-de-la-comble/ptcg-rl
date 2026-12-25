@@ -216,6 +216,28 @@ The turn planner follows one greedy path through up to `plan_depth` additional a
 
 Before the first search, the estimate treats unseen copies as available, bounded by deck size. Once prizes are known they are excluded. Each live pick conditions on the cards already taken, which are temporarily outside both hand and deck. Ties follow option order. The historical `mentor_discard=before_search` setting remains available. Earlier benchmark rows using `after_search` used sequential global Φ estimates and predate this change.
 
+### 3.6 Two independent collection options
+
+Both switches default to off. Set the booleans in `greedy_teacher` in the [recipe](../configs/README.md) for recording and in `train.greedy_eval` for PPO evaluation. Explicit settings on individual agent strings take precedence. Keep evaluation opponents fixed when comparing variants.
+
+| Variant | Agent |
+|---|---|
+| Baseline | `greedy` |
+| Prioritize discards only | `greedy:priority_discards=1` |
+| Preselect the Mentor discard only | `greedy:fast_mentor_discard=1` |
+| Both | `greedy:priority_discards=1,fast_mentor_discard=1` |
+
+**Holon Mentor discard priorities (`priority_discards`).** The following rules apply to simulated and live discards in both `mentor_discard` modes, only against Absolutions and Flygon ex. Pokémon selection is unchanged.
+
+- **Absolutions** prefers Windstorm when Giant Stump is absent, then Espeon ex.
+- **Flygon ex** prefers Energy cards recoverable by Emerge Charge, then Windstorm. Among eligible Energy cards it discards the one with the lowest Flygon profile value, breaking ties in hand order. Before the turn’s attachment, it preserves at least one currently legal attachment when possible, even in the ordinary search without Windstorm. Duplicate copies count separately. Attachable Holon Pokémon can supply that attachment but are excluded from priority Energy discards. Future draws and evolutions do not count.
+
+When neither priority applies, Greedy compares the remaining discards. The priorities are strategic hypotheses to test.
+
+**Discard preselection (`fast_mentor_discard`).** For Holon Mentor only, Greedy first applies any enabled matchup priorities. It then protects the last legal attachment for this turn and single copies of Evolutions in hand. If the two protections conflict, it keeps the attachment. If only single Evolutions remain eligible, it compares them. Duplicate copies remain eligible and a mandatory discard is always possible.
+
+Greedy picks the discard with the highest immediate Φ before fetching any Pokémon, breaking ties in hand order. It then searches all legal combinations of zero to three Pokémon for that discard alone. This applies to simulated and live choices and takes precedence over `mentor_discard=before_search`, which would fetch Pokémon one at a time. This shortcut can miss synergies that only appear after the search.
+
 ## 4. Opponent model
 
 **Their next turn** is simulated with the cards we know they have (`known_hand`). Each hidden card's chance of being an energy or a Supporter comes from `unseen_cards`, adjusted for their hand size.

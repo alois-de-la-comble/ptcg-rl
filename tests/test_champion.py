@@ -13,6 +13,7 @@ torch = pytest.importorskip("torch")
 from ptcg_rl.rl.champion import Champion  # noqa: E402
 from ptcg_rl.rl.experiment import read_recipe, resolve  # noqa: E402
 from ptcg_rl.rl.matchups import Matchup, OpponentMix  # noqa: E402
+from ptcg_rl.rl.mirrors import plan_mirrors  # noqa: E402
 from ptcg_rl.rl.network import NetConfig, PolicyValueNet  # noqa: E402
 from ptcg_rl.rl.ppo import PPOConfig  # noqa: E402
 from ptcg_rl.rl.schedule import ScheduleConfig  # noqa: E402
@@ -33,7 +34,10 @@ def test_new_recipes_use_neural_opponents_only_after_recording():
     assert [row.decks for row in mirror.record.matchups] == [(A, A)]
     assert mirror.train.eval_games == 400
     assert main.train.champion_matchups() == GRID
-    for exp in [main, mirror]:
+    mirrors = plan_mirrors(read_recipe(CONFIGS / "mirrors.json"))
+    assert mirrors.student.train.champion_matchups() == GRID
+    assert mirrors.teachers[B].train.champion_matchups() == [(B, B)]
+    for exp in [main, mirror, mirrors.student, mirrors.teachers[B]]:
         assert exp.clone.eval_games == 0
         assert exp.train.mix == OpponentMix(0.8, 0.2, {})
         assert exp.train.champion_threshold == 0.55
@@ -93,7 +97,7 @@ def test_threshold_inclusive_across_all_pairs_with_draws(tmp_path, draw, expecte
 def test_promotions_reset_patience_and_resume_preserves_frozen_champion(tmp_path, monkeypatch):
     cfg = TrainConfig(
         run_dir=str(tmp_path), iterations=3, workers=0, games_in_flight=2, decisions_per_iteration=80,
-        net=SMALL, ppo=PPOConfig(epochs=1), device="cpu", eval_every=1, eval_games=2,
+        net=SMALL, ppo=PPOConfig(epochs=1), device="cpu", eval_every=1, eval_games=2, eval_initial=True,
         scheduler=ScheduleConfig("plateau", patience=1, factor=0.5), snapshot_every=1, max_snapshots=1,
     )
     original = Collectors.run

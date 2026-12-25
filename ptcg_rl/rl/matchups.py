@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 import random
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from functools import cached_property
 from pathlib import Path
 
@@ -99,7 +99,34 @@ def check_matchups(rows: tuple[Matchup, ...]) -> None:
         raise ValueError("total matchup weight must be finite")
 
 
-def parse_matchups(rows: list | tuple) -> tuple[Matchup, ...]:
+@dataclass(frozen=True)
+class GreedyOptions:
+    """Defaults for one use of Greedy. An explicit setting on an agent takes precedence."""
+    priority_discards: bool = False
+    fast_mentor_discard: bool = False
+
+    @classmethod
+    def teacher(cls, recipe: dict) -> "GreedyOptions":
+        options = recipe.get("greedy_teacher", {})
+        if not isinstance(options, dict) or options.keys() - {option.name for option in fields(cls)}:
+            raise ValueError("greedy_teacher expects boolean options: priority_discards, fast_mentor_discard")
+        for key, value in options.items():
+            if type(value) is not bool:
+                raise ValueError(f"greedy_teacher.{key} must be a boolean")
+        return cls(**options)
+
+    def apply(self, spec: str) -> str:
+        # Keep the original identity for unmodified agents and old recordings.
+        if not isinstance(spec, str) or spec.partition(":")[0] != "greedy":
+            return spec
+        explicit = {item.partition("=")[0] for item in spec.partition(":")[2].split(",")}
+        for key, enabled in asdict(self).items():
+            if enabled and key not in explicit:
+                spec += ("," if ":" in spec else ":") + key + "=1"
+        return spec
+
+
+def parse_matchups(rows: list | tuple, *, greedy_teacher: GreedyOptions | None = None) -> tuple[Matchup, ...]:
     if not isinstance(rows, (tuple, list)) or not rows:
         raise ValueError("expected a non-empty list of matchups")
     result = []
@@ -107,6 +134,8 @@ def parse_matchups(rows: list | tuple) -> tuple[Matchup, ...]:
         if not isinstance(row, dict) or "matchup" not in row:
             raise ValueError(f"entry {index} needs a matchup")
         try:
+            if greedy_teacher is not None:
+                row = row | {"teacher": greedy_teacher.apply(row.get("teacher", Matchup.teacher))}
             if row.get("mix") is not None:
                 weights = {"self_play": 0, "snapshots": 0, "agents": {}} | row["mix"]
                 row = row | {"mix": OpponentMix(**weights)}
@@ -120,7 +149,9 @@ def parse_matchups(rows: list | tuple) -> tuple[Matchup, ...]:
 
 def load_matchups(path: str | Path) -> tuple[Matchup, ...]:
     raw = json.loads(Path(path).read_text())
-    return parse_matchups(raw["matchups"] if isinstance(raw, dict) and "matchups" in raw else raw)
+    if isinstance(raw, dict) and "matchups" in raw:
+        return parse_matchups(raw["matchups"], greedy_teacher=GreedyOptions.teacher(raw))
+    return parse_matchups(raw)
 
 
 def save_matchups(directory: Path, matchups: tuple[Matchup, ...]) -> None:

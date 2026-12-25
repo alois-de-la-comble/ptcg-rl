@@ -505,13 +505,14 @@ def test_discard_search_uses_combinations_even_when_no_single_pick_improves_phi(
 
 @pytest.mark.parametrize("mode", ["after_search", "before_search"])
 @pytest.mark.parametrize("source", ["turn_draw", "prize"])
-def test_mentor_can_discard_the_only_unknown_card(mode, source):
+@pytest.mark.parametrize("fast", ["0", "1"])
+def test_mentor_can_discard_the_only_unknown_card(mode, source, fast):
     from ptcg_rl.heuristic import forward, planner
 
     game = new_game()
     active(game, 0, "Absol ex")
     hand(game, 0, "Holon Mentor")
-    agent = GreedyAgent(settings={"mentor_discard": mode})
+    agent = GreedyAgent(settings={"mentor_discard": mode, "fast_mentor_discard": fast})
     if source == "turn_draw":
         # Flygon vs Absolutions, seed 816: planning turn 13 with only Mentor before drawing.
         active(game, 1, "Absol ex")

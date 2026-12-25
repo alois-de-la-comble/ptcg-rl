@@ -30,6 +30,8 @@ class Rollout:
     advantages: np.ndarray  # (N,) float32
     targets: np.ndarray  # (N,) float32, what the value should have said
 
+    mirrors: np.ndarray | None = None  # per decision, for optional mirror-only anchoring in PPO
+
     def __len__(self) -> int:
         return len(self.actions)
 
@@ -52,6 +54,7 @@ def gae(values: Sequence[float], result: float, gamma: float, lam: float) -> tup
 def rollout_from_episodes(episodes: Sequence[Episode], *, gamma: float, lam: float, draw_reward: float) -> Rollout | None:
     """Every recorded trajectory of `episodes`, with its advantages. None if nothing was recorded."""
     encoded, actions, log_probs, values, advantages, targets = [], [], [], [], [], []
+    mirrors = []
     for episode in episodes:
         for player, steps in episode.steps.items():
             trajectory_values = [step.extras["value"] for step in steps]
@@ -62,6 +65,7 @@ def rollout_from_episodes(episodes: Sequence[Episode], *, gamma: float, lam: flo
             values += trajectory_values
             advantages.append(advantage)
             targets.append(target)
+            mirrors.append(np.full(len(steps), episode.mirror, dtype=bool))
     if not encoded:
         return None
     return Rollout(
@@ -71,6 +75,7 @@ def rollout_from_episodes(episodes: Sequence[Episode], *, gamma: float, lam: flo
         values=np.asarray(values, dtype=np.float32),
         advantages=np.concatenate(advantages),
         targets=np.concatenate(targets),
+        mirrors=np.concatenate(mirrors),
     )
 
 
@@ -107,6 +112,7 @@ def concat(rollouts: Sequence[Rollout]) -> Rollout:
         arrays[field.name] = np.concatenate(parts)
     return Rollout(
         batch=Batch(**arrays),
+        mirrors=np.concatenate([r.mirrors for r in rollouts]) if rollouts[0].mirrors is not None else None,
         **{name: np.concatenate([getattr(rollout, name) for rollout in rollouts]) for name in ("actions", "log_probs", "values", "advantages", "targets")},
     )
 

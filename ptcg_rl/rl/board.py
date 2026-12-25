@@ -14,7 +14,7 @@ from pathlib import Path
 # Charts by group: the PPO update, the training games, speed. Names not listed go to "other/".
 _GROUPS = {
     "ppo": ("policy_loss", "value_loss", "entropy", "approx_kl", "clip_fraction", "grad_norm", "explained_variance",
-            "stopped_early", "gradient_steps", "skipped_steps", "anchor_kl", "anchor_weight", "learning_rate", "next_learning_rate"),
+            "stopped_early", "gradient_steps", "skipped_steps", "anchor_kl", "anchor_weight", "mirror_share", "learning_rate", "next_learning_rate"),
     "games": ("turns", "draw_share", "turn_limit_share", "policy_lag", "games", "decisions"),
     "eval": ("eval_mean_win_rate", "champion_iteration", "champion_score", "champion_threshold",
              "champion_promoted", "champion_pairs"),

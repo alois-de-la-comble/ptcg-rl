@@ -62,6 +62,9 @@ class Absolutions(DeckProfile):
         "Psychic Energy": 4,
     }
 
+    def against(self, opponent_deck: str) -> DeckProfile:
+        return AbsolutionsPriority() if opponent_deck in ("absolutions", "flygon_ex") else self
+
     def card_value(self, name: str, side: Side, position: Position) -> float:
         """Value of one card in `side`'s hand, given the board (docs/heuristic.md, table of 2.2)."""
         opponent = position.other(side)
@@ -129,6 +132,16 @@ class Absolutions(DeckProfile):
             power == "Evolutionary Swirl" and side.is_viewer and self._setting(position, "swirl_rule") == "1"
             and opponent_hand_holds_no_supporter(position.other(side), position)
         )
+
+
+class AbsolutionsPriority(Absolutions):
+    def discard_candidates(self, source: str, position: Position, side: Side) -> tuple[str, ...]:
+        if source == "Holon Mentor":
+            if "Windstorm" in side.known_hand and position.stadium != "Giant Stump":
+                return ("Windstorm",)
+            if "Espeon ex" in side.known_hand:
+                return ("Espeon ex",)
+        return ()
 
 
 def _losing_at_prizes(side: Side, position: Position) -> bool:

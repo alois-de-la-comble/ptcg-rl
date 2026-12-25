@@ -11,7 +11,7 @@ from typing import get_args, get_type_hints
 from ptcg_rl.engine.decks import parse_matchup
 
 from .clone import CloneConfig, RecordConfig
-from .matchups import PPO_EVAL_OPPONENTS, Matchup, OpponentMix, evaluations, parse_matchups
+from .matchups import PPO_EVAL_OPPONENTS, GreedyOptions, Matchup, OpponentMix, evaluations, parse_matchups
 from .schedule import ScheduleConfig
 from .train import TrainConfig
 
@@ -160,7 +160,7 @@ def _strip_derived_paths(raw: dict) -> dict:
 
 
 def resolve(raw: dict, overrides: dict, *, pipeline: bool = False) -> Experiment:
-    unknown = raw.keys() - {"run", "smoke", "matchups", *STAGES}
+    unknown = raw.keys() - {"run", "smoke", "matchups", "greedy_teacher", *STAGES}
     if unknown:
         raise ValueError(f"unknown experiment setting: {', '.join(sorted(unknown))}")
     smoke = overrides.get("smoke", raw.get("smoke", False))
@@ -183,7 +183,10 @@ def resolve(raw: dict, overrides: dict, *, pipeline: bool = False) -> Experiment
     resume = train.pop("resume", False)
     if type(resume) is not bool:
         raise ValueError("train.resume must be a boolean")
-    rows = parse_matchups(data["matchups"]) if "matchups" in data else None
+    switches = GreedyOptions.teacher(data)
+    rows = parse_matchups(data["matchups"], greedy_teacher=switches) if "matchups" in data else None
+    if not rows and switches != GreedyOptions():
+        record["teacher"] = switches.apply(record.get("teacher", RecordConfig.teacher))
     if rows and ("teacher" in record or "matchup" in record):
         raise ValueError("set teachers and decks in matchups, or use a single record.teacher and record.matchup")
     if run:

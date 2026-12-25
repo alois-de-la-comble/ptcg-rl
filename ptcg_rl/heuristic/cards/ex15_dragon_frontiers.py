@@ -28,7 +28,10 @@ def delta_mind(attacker, defending, stadium_owner):
     ]
 
 
-@discard_search("Holon Mentor", 3, plan=lambda position, side: side.hand_count >= 2, setting="mentor_discard")
+@discard_search(
+    "Holon Mentor", 3, plan=lambda position, side: side.hand_count >= 2,
+    setting="mentor_discard", preselect_setting="fast_mentor_discard",
+)
 def mentor_basic(name):
     definition = card_db()[name]
     return definition.is_basic_pokemon and definition.hp <= 100

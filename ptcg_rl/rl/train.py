@@ -23,7 +23,7 @@ import torch
 from .board import Board
 from .checkpoints import cpu_state, load_anchor, load_checkpoint, restore_checkpoint, save_checkpoint
 from .champion import Champion
-from .matchups import PPO_EVAL_OPPONENTS, Matchup, check_matchups, evaluations, parse_matchups, save_matchups
+from .matchups import PPO_EVAL_OPPONENTS, GreedyOptions, Matchup, check_matchups, evaluations, parse_matchups, save_matchups
 from .network import NetConfig, PolicyValueNet, adapt_state, parameter_count
 from .ppo import PPOConfig, make_scaler, update
 from .rollout import concat
@@ -48,9 +48,11 @@ class TrainConfig:
     max_snapshots: int = 20
     checkpoint_every: int = 20  # a stopped run loses at most this many iterations
     champion_threshold: float = 0.55
+    eval_initial: bool = False  # evaluate the starting policy without stepping the scheduler
     eval_every: int = 50
     eval_games: int = 400  # in total, split among the workers
     eval_opponents: tuple[str, ...] | None = None
+    greedy_eval: GreedyOptions | None = None  # defaults for PPO evaluation only, inherited on resume
     eval_seed: int = 10**15  # far from the training seeds
     device: str = "auto"
     # None batches worker inference on CUDA automatically. MPS still requires an explicit opt-in.
@@ -78,10 +80,11 @@ class TrainConfig:
     def evaluation_rows(self) -> tuple[Matchup, ...]:
         """Resolve per-row and global opponents without changing clone evaluation or PPO self-play."""
         defaults = PPO_EVAL_OPPONENTS if self.eval_opponents is None else self.eval_opponents
+        settings = self.greedy_eval or GreedyOptions()
         rows = []
         for row in self.matchups or (Matchup(),):
             opponents = defaults if row.eval_opponents is None else row.eval_opponents
-            rows.append(replace(row, mix=row.mix or self.mix, eval_opponents=opponents))
+            rows.append(replace(row, mix=row.mix or self.mix, eval_opponents=tuple(settings.apply(spec) for spec in opponents)))
         return tuple(rows)
 
     def champion_matchups(self) -> list[tuple[str, str]]:
@@ -141,6 +144,8 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         config.mix = OpponentMix(**saved.get("mix", {}))
     if config.eval_opponents is None:
         config.eval_opponents = tuple(saved.get("eval_opponents", PPO_EVAL_OPPONENTS))
+    if config.greedy_eval is None and saved.get("greedy_eval"):
+        config.greedy_eval = GreedyOptions(**saved["greedy_eval"])
     effective = config.evaluation_rows()
     if config.scheduler is None:
         config.scheduler = ScheduleConfig(**saved.get("scheduler", {}))
@@ -194,6 +199,8 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
     if config.gpu_inference and inference_device is None:
         print("--gpu-inference needs a GPU device and workers > 0: the workers run the network on their CPU")
     with Collectors(config.workers, collect_config, inference_device) as collectors, open(run / "metrics.jsonl", "a") as metrics_file, closing(board):
+        if config.eval_initial and config.eval_games and not resume and champion is None:
+            _evaluate(run, collectors, net, 0, config, board)
         sent_snapshots: set[str] = set()
         for iteration in range(start, config.iterations + 1):
             began = time.perf_counter()

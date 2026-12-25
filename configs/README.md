@@ -2,9 +2,11 @@
 
 **English** / [Français](README.fr.md)
 
-To compare the new PPO recipe with the published `main` model, follow the [Absolutions mirror protocol](absolutions-mirror.md).
+To train or reuse mirror specialists and distil them before all-pairs PPO, see [mirror training](mirrors.md).
 
 Use **the same [absolutions-flygon.json](absolutions-flygon.json) file** with all three scripts. From the repository root, run the entire experiment with one command.
+To compare the new PPO recipe with the published `main` model, follow the [Absolutions mirror protocol](absolutions-mirror.md).
+
 
 ```bash
 uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json
@@ -26,6 +28,8 @@ uv run python scripts/train_ppo.py    --config configs/absolutions-flygon.json
 | `train` | `train_ppo.py` | `train.run_dir` defaults to `ppo/`, `train.init` to `clone/latest.pt` |
 
 The launcher saves the complete resolved file at `<run>/config.json`. Pass this file to any command to reproduce the settings. The files inside `games/`, `clone/` and `ppo/` describe individual stages. Keep the clone checkpoint available for the PPO anchor. Set `train.init` to an external checkpoint to start PPO from another model, or to JSON `null` to train from scratch. Both cases skip recording and fitting in the launcher. For a fresh network, configure `train.net`. When starting from a checkpoint, the checkpoint determines the network dimensions.
+
+`record.shard_games` sets the maximum number of games per shard. The recorder writes `ceil(record.games / record.shard_games)` shards and reports both numbers at startup. For example, 10,000 games at 50 games per shard produce 200 files. Use a fresh recording directory when changing the shard size.
 
 ## Inspect or override the configuration
 
@@ -82,6 +86,19 @@ uv run python scripts/train_end_to_end.py --config runs/absolutions-flygon/confi
 ```
 
 Both commands target 2,000 total iterations. You can also use `scripts/train_ppo.py --run runs/absolutions-flygon/ppo --resume --iterations 2000` to reuse the last stage settings. A missing checkpoint is an error. Repeating the launcher without resume reuses completed recording shards and stops if a target checkpoint already exists. To restart an interrupted fit, point `clone.py fit` at the same data and a fresh output directory.
+
+## Greedy settings
+
+The two blocks are independent. This example enables both options for collection and only priority discards for PPO evaluation.
+
+```json
+{
+  "greedy_teacher": {"priority_discards": true, "fast_mentor_discard": true},
+  "train": {"greedy_eval": {"priority_discards": true, "fast_mentor_discard": false}}
+}
+```
+
+All switches default to `false`. `greedy_teacher` applies to Greedy teachers and their implicit self-play opponents. `train.greedy_eval` applies to Greedy PPO evaluation opponents, including per-matchup lists. Explicit agent settings such as `greedy:priority_discards=0` take precedence. PPO training mixes and clone evaluation retain their own agents. Changing the evaluation reference can change the score used by the plateau scheduler. Use a separate run directory when comparing variants. See the [play rules](../docs/heuristic.md#36-two-independent-collection-options).
 
 ## Sampling and budgets
 

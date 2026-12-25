@@ -39,6 +39,10 @@ class DeckProfile:
     def setup_bench_score(self, option: dict, options: list[dict], position: Position) -> float:
         return -1.0 if option["kind"] == "skip" else 1.0
 
+    def discard_candidates(self, source: str, position: Position, side: Side) -> tuple[str, ...]:
+        """Restrict the discard search for this matchup. Empty leaves all choices open."""
+        return ()
+
     def strict_trainers(self, position: Position) -> frozenset[str]:
         return frozenset()
 

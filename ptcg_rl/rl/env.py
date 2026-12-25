@@ -77,6 +77,7 @@ class Episode:
     end_reason: str
     turns: int
     steps: dict[int, list[Step]]  # recorded steps per seat, in order
+    mirror: bool = True
 
     def outcome(self, player: int, draw: float = 0.0) -> float:
         """+1 if `player` won, -1 if they lost, `draw` otherwise."""
@@ -176,6 +177,7 @@ class GameBatch:
                         game.end_reason,
                         game.turn,
                         slot.steps,
+                        mirror=game.decks[0].name == game.decks[1].name,
                     )
                 )
                 self.slots[index] = self._start()

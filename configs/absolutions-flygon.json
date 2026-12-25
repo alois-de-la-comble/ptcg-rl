@@ -1,5 +1,9 @@
 {
   "run": "runs/absolutions-flygon",
+  "greedy_teacher": {
+    "priority_discards": false,
+    "fast_mentor_discard": false
+  },
   "smoke": false,
   "matchups": [
     {"matchup": "absolutions:absolutions", "teacher": "greedy:plan_depth=1", "weight": 1},
@@ -33,6 +37,7 @@
     "eval_seed": 1000000000000000
   },
   "train": {
+    "greedy_eval": {"priority_discards": false, "fast_mentor_discard": false},
     "resume": false,
     "iterations": 1000,
     "workers": 8,
