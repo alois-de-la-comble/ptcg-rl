@@ -12,11 +12,13 @@ import sys
 import threading
 import webbrowser
 from contextlib import nullcontext
+from pathlib import Path
 
 from ptcg_rl import play_updates
 from ptcg_rl.agents import AGENTS, make_agent
 from ptcg_rl.web import Session, serve
 from ptcg_rl.web import images
+from ptcg_rl.web.puzzles import PuzzlePack
 
 
 def open_browser(url: str) -> None:
@@ -35,6 +37,7 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, help="listen on this port (default 8000, 0 for a free port)")
     parser.add_argument("--no-browser", action="store_true", help="start the server without opening a browser")
+    parser.add_argument("--puzzles", type=Path, help="open a pack saved by create puzzles")
     parser.add_argument("--seed", type=int, help="seed of the first game (random by default)")
     parser.add_argument("--seat", type=int, choices=(0, 1), default=0, help="your seat; who goes first is a coin flip")
     parser.add_argument(
@@ -51,6 +54,8 @@ def main() -> None:
         if not packaged or args.port is not None or error.errno != errno.EADDRINUSE:
             raise
         server = serve(session, args.host, 0)
+    if args.puzzles:
+        server.puzzles = PuzzlePack(args.puzzles)
     if packaged:
         server.enable_desktop(auto_exit=not args.no_browser)
     if updater:

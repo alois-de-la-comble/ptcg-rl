@@ -8,7 +8,7 @@
 
 <a href="https://alois-de-la-comble.github.io/ptcg-rl/index.fr.html"><img alt="Lire la documentation en français" src="https://img.shields.io/badge/Docs_en_fran%C3%A7ais-%E2%86%92-ffcb05?style=for-the-badge&labelColor=3c5aa6&logo=bookstack&logoColor=white" height="40"></a>
 
-[Visite guidée](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.fr.html) · [Comment l’IA apprend](https://alois-de-la-comble.github.io/ptcg-rl/ppo.fr.html) · [Catalogue de modèles](#catalogue-de-modèles) · [La suite du projet](#la-suite-du-projet) · [Contribuer](#contribuer)
+[Visite guidée](https://alois-de-la-comble.github.io/ptcg-rl/walkthrough.fr.html) · [Comment l’IA apprend](https://alois-de-la-comble.github.io/ptcg-rl/ppo.fr.html) · [Catalogue de modèles](#catalogue-de-modèles) · [Expériences archivées sur la banque](docs/bank/README.fr.md) · [La suite du projet](#la-suite-du-projet) · [Contribuer](#contribuer)
 
 </div>
 
@@ -48,6 +48,19 @@ uv run python scripts/play.py
 Le jeu s’ouvre automatiquement à l’adresse http://127.0.0.1:8000 par défaut. Ajoutez `--port 0` pour utiliser un port libre ou `--no-browser` pour désactiver l’ouverture du navigateur. Pour arrêter le serveur, appuyez sur Ctrl+C dans le terminal. Les images des cartes se téléchargent pendant votre première partie. Ensuite, le jeu fonctionne hors ligne.
 
 Pour partager le jeu avec des personnes qui n’ont pas Python, [créez une archive Windows, macOS ou Linux avec les modèles entraînés](docs/build-play.fr.md).
+
+## Cinq énigmes à partir d’un checkpoint
+
+La première commande génère une série pour le miroir Absolutions et ouvre le jeu. La seconde rouvre le fichier enregistré sans recalcul. Utilisez `--no-play` pour générer la série sans lancer le serveur, `--seed` pour changer les parties et `--out` pour conserver plusieurs séries.
+
+```bash
+uv run create puzzles --checkpoint runs/ppo/latest.pt
+uv run python scripts/play.py --puzzles runs/puzzles.json
+```
+
+Le professeur Chen compare tous les coups légaux par leur résultat moyen **Q** sur 128 parties par coup (`--rollouts`), avec les mêmes redistributions des cartes cachées et le réseau aux deux places. Une victoire vaut +1, une défaite −1 et un nul 0. Le professeur indique aussi le favori de la politique π s’il diffère. Seule la première réponse compte dans le score de l’onglet.
+
+Le générateur exclut les graines des 15 énigmes de test. Par partie, il retient la décision où le meilleur V après un coup dépasse le plus la moyenne pondérée par π. Il simule ensuite tous les coups et exige un écart de Q supérieur à 0,15 entre les deux premiers, la tolérance du jeu de test. Les 128 simulations reprennent aussi ce protocole. Les limites de 2 à 5 libellés distincts et de 3 lots de 10 parties sont des choix pratiques non calibrés. Ces estimations dépendent du modèle et du hasard.
 
 ## Catalogue de modèles
 

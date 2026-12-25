@@ -9,6 +9,7 @@
     POST /api/update  {run}      download the offered release for the next launch
     POST /api/new     {seed?, human?, agent?, deck?, agent_deck?}
     POST /api/play    {index, steps}   steps: the history length the page saw, to ignore double clicks
+    POST /api/puzzle  {number, choice?}   show a puzzle or grade a move, independent of the session
     POST /api/undo
     POST /api/load    {seed, history, human?, agent?, deck?, agent_deck?}
     GET  /api/tab                keep the desktop app alive while the tab is open
@@ -37,6 +38,7 @@ from ..engine import IllegalAction
 from ..play_updates import Updater
 from ..rl.hub import Manifest
 from . import images
+from .puzzles import PuzzlePack
 from .session import Session, card_catalogue, deck_names
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -90,6 +92,7 @@ class GameServer(ThreadingHTTPServer):
         self.session = session
         self.lock = threading.Lock()
         self.cards = card_catalogue()
+        self.puzzles: PuzzlePack | None = None
         self.updater: Updater | None = None
 
     def enable_desktop(self, *, auto_exit: bool) -> None:
@@ -127,6 +130,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json(self.server.session.export())
             elif url.path == "/api/options":
                 data = options()
+                if pack := self.server.puzzles:
+                    data["puzzles"] = {"count": len(pack.items), "checkpoint": pack.checkpoint}
                 if self.server.desktop:
                     data["desktopToken"] = self.server.desktop.token
                 self._send_json(data)
@@ -140,6 +145,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._update()
                 return
             body = self._read_json()
+            if url.path == "/api/puzzle" and self.server.puzzles:
+                self._send_json(self.server.puzzles.request(body["number"], body.get("choice")))
+                return
             if self.path == "/api/quit":
                 desktop = self.server.desktop
                 if not desktop or body.get("token") != desktop.token or not self._local_origin():

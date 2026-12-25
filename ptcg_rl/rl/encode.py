@@ -282,6 +282,33 @@ def collate(items: list[Encoded]) -> Batch:
     return batch
 
 
+def merge(batches: list[Batch]) -> Batch:
+    """One batch from several, padded to the most Pokémon tokens and options among them.
+
+    The inference server merges the batches of every worker into one forward pass (inference.py)."""
+    if len(batches) == 1:
+        return batches[0]
+    size = sum(len(batch.globals) for batch in batches)
+
+    def padded(name: str) -> np.ndarray:
+        arrays = [getattr(batch, name) for batch in batches]
+        width = max(array.shape[1] for array in arrays)
+        result = np.zeros((size, width, *arrays[0].shape[2:]), dtype=arrays[0].dtype)
+        start = 0
+        for array in arrays:
+            result[start : start + len(array), :array.shape[1]] = array
+            start += len(array)
+        return result
+
+    merged = Batch(
+        **{name: np.concatenate([getattr(batch, name) for batch in batches]) for name in ("zones", "globals", "decision")},
+        token_ints=padded("token_ints"), token_floats=padded("token_floats"),
+        token_energy=padded("token_energy"), token_mask=padded("token_mask"),
+        option_ints=padded("option_ints"), option_floats=padded("option_floats"), option_mask=padded("option_mask"),
+    )
+    return merged
+
+
 def upgrade_arrays(arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     """Batch arrays recorded by an earlier version of the encoder, in the current layout.
 

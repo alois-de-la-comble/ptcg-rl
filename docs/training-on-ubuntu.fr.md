@@ -226,7 +226,7 @@ Sur votre ordinateur, redirigez son port via SSH et ouvrez http://127.0.0.1:8000
 ssh -L 8000:127.0.0.1:8000 -L 6006:127.0.0.1:6006 <user>@<ubuntu-machine>
 ```
 
-**Sur votre ordinateur.** Copiez un checkpoint pour jouer localement. Les fichiers `iteration_XXXXXX.pt` contiennent uniquement le réseau (quelques Mo). Le fichier `latest.pt` inclut aussi l’optimiseur et les versions précédentes.
+**Sur votre ordinateur.** Copiez un checkpoint pour jouer localement. Les fichiers `iteration_XXXXXX.pt` contiennent le réseau (quelques Mo) et, pour les sauvegardes récentes, le numéro d’itération. Le fichier `latest.pt` inclut aussi l’optimiseur et les versions précédentes.
 
 ```bash
 scp <user>@<ubuntu-machine>:ptcg-rl/runs/warm/iteration_001000.pt .

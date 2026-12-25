@@ -356,3 +356,15 @@ button.primary { background: var(--accent); color: var(--accent-text); border-co
 @keyframes oak-in { from { transform: translateX(-60%); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (max-width: 700px) { .oak img { height: 40vh; } .oak-bubble { margin-bottom: 24vh; } }
 @media (prefers-reduced-motion: reduce) { .oak, .oak img, .oak-bubble { animation: none; } }
+
+/* Generated puzzles use the same board and move shortcuts as the game. */
+#puzzles:empty, .solving .controls, .solving #status { display: none; }
+#puzzles { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.solving #puzzles { width: 100%; }
+#puzzles [aria-current] { background: var(--accent); color: var(--accent-text); }
+#puzzles .checkpoint { margin-left: auto; overflow-wrap: anywhere; color: var(--muted); }
+.solving .oak-bubble { margin-bottom: min(22vh, 160px); max-height: 74vh; overflow-y: auto; }
+@media (max-width: 700px) {
+  .solving .oak img { position: absolute; left: 0; height: 32vh; }
+  .solving .oak-bubble { margin: 0 auto 30vh; max-height: 65vh; }
+}

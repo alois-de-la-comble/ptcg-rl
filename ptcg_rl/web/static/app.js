@@ -95,6 +95,15 @@ function percent(probability) {
 // The trained opponent thinks the human's last move is a blunder: Professor Oak says so before the
 // opponent replies. Resolves "undo" (back to that decision) or "dismiss" (go on).
 function askOak(warning) {
+  return oakDialog([
+    h("strong", {}, "Hold on! Are you sure?"),
+    warning.prompt ? h("p", { class: "oak-prompt" }, warning.prompt) : null,
+    h("p", {}, "You chose ", h("b", {}, warning.chosen), `. The model gives that move ${percent(warning.chosen_probability)}.`),
+    h("p", {}, "It would have played ", h("b", {}, warning.best), ` (${percent(warning.best_probability)}).`),
+  ], "Undo", "Dismiss").then(action => action === "primary" ? "undo" : "dismiss");
+}
+
+function oakDialog(message, primary, secondary) {
   return new Promise((resolve) => {
     const done = (answer) => {
       document.removeEventListener("keydown", onKey, true);
@@ -102,25 +111,22 @@ function askOak(warning) {
       resolve(answer);
     };
     const onKey = (event) => {
-      if (event.key !== "Escape" && event.key !== "u" && event.key !== "Enter") return;
-      event.preventDefault();
-      event.stopPropagation();
-      done(event.key === "Escape" ? "dismiss" : "undo");
+      if (event.key === "Escape" || (event.key === "u" && primary === "Undo")) {
+        event.preventDefault();
+        event.stopPropagation();
+        done(event.key === "Escape" ? "dismiss" : "primary");
+      }
     };
-    const undo = h("button", { class: "primary", onclick: () => done("undo") }, "Undo");
+    const button = h("button", { class: "primary", onclick: () => done("primary") }, primary);
     const overlay = h("div", { class: "oak", role: "alertdialog", "aria-label": "Professor Oak" },
       h("img", { src: "oak.png", alt: "Professor Oak" }),
-      h("div", { class: "oak-bubble" },
-        h("strong", {}, "Hold on! Are you sure?"),
-        warning.prompt ? h("p", { class: "oak-prompt" }, warning.prompt) : null,
-        h("p", {}, "You chose ", h("b", {}, warning.chosen), `. The model gives that move ${percent(warning.chosen_probability)}.`),
-        h("p", {}, "It would have played ", h("b", {}, warning.best), ` (${percent(warning.best_probability)}).`),
+      h("div", { class: "oak-bubble" }, message,
         h("div", { class: "row" },
-          h("button", { onclick: () => done("dismiss"), title: "Esc" }, "Dismiss"),
-          undo)));
+          h("button", { onclick: () => done("dismiss"), title: "Esc" }, secondary),
+          button)));
     document.addEventListener("keydown", onKey, true);
     document.body.append(overlay);
-    undo.focus();
+    button.focus();
   });
 }
 
@@ -379,6 +385,7 @@ function flyDamage(fromUid, toUid, amount) {
 }
 
 function choose(option) {
+  if (puzzles.current !== null) return puzzles.answer(option.index);
   act("/api/play", { index: option.index, steps: page.view.steps }, { markLog: true });
 }
 
@@ -671,7 +678,8 @@ function renderDecision() {
     return;
   }
   const options = visibleOptions();
-  const children = [h("h2", {}, "Your decision"), h("p", { class: "prompt" }, current.prompt || current.kind)];
+  const title = puzzles.current === null ? "Your decision" : `Puzzle ${puzzles.current + 1} · Choose the best move`;
+  const children = [h("h2", {}, title), h("p", { class: "prompt" }, current.prompt || current.kind)];
   if (page.filter) {
     const what = page.filter.card ?? (page.filter.position ? "this Pokémon" : "");
     children.push(h("div", { class: "filter-note" }, `Options for ${what}`,
@@ -1054,6 +1062,7 @@ function setup() {
     await loadOptions();
     if (page.options.desktopToken) setupDesktop(page.options.desktopToken);
     syncControls();
+    if (page.options.puzzles) await puzzles.show(0);
   } catch (error) {
     toast("Cannot reach the server: " + error.message);
   }

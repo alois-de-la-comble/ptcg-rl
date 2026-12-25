@@ -9,6 +9,7 @@
 <body>
   <header class="topbar">
     <span id="status" class="status"></span>
+    <nav id="puzzles" aria-label="Puzzles"></nav>
     <div class="controls">
       <label class="field" title="Your deck, for the next game"><span id="seat-label">You are P0</span> <select id="deck-input"></select></label>
       <label class="field" title="The opponent's deck, for the next game">vs <select id="agent-deck-input"></select></label>
@@ -65,6 +66,7 @@
   <div id="toast" class="toast" hidden></div>
   <div id="effects" class="effects" aria-hidden="true"></div>
 
+  <script src="puzzles.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

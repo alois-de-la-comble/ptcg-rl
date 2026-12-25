@@ -21,7 +21,8 @@ from pathlib import Path
 import torch
 
 from .board import Board
-from .network import NetConfig, PolicyValueNet, adapt_state, current_vocab, parameter_count
+from .checkpoints import cpu_state, load_anchor, load_checkpoint, restore_checkpoint, save_checkpoint
+from .network import NetConfig, PolicyValueNet, parameter_count
 from .ppo import PPOConfig, make_scaler, update
 from .rollout import concat
 from .workers import CollectConfig, Collectors, CollectTask, OpponentMix, evaluate_against
@@ -49,6 +50,9 @@ class TrainConfig:
     eval_opponents: tuple[str, ...] = ("greedy:plan_depth=0",)
     eval_seed: int = 10**15  # far from the training seeds
     device: str = "auto"
+    # Run the workers' forward passes on `device` in this process, batched across workers, instead of
+    # on a CPU copy in each worker (workers.py). Only with a GPU device and workers > 0.
+    gpu_inference: bool = False
     seed: int = 0
     # True: each worker records a fixed share of the decisions, so a run with the same seed replays the
     # same games. False (faster): the workers fill one shared count, and who plays how much depends on timing.
@@ -72,51 +76,27 @@ def pick_device(name: str) -> torch.device:
     return torch.device(name)
 
 
-def _cpu_state(net: PolicyValueNet) -> dict:
-    return {name: tensor.detach().to("cpu", copy=True) for name, tensor in net.state_dict().items()}
-
-
 def train(config: TrainConfig, *, resume: bool = False) -> None:
     run = Path(config.run_dir)
-    run.mkdir(parents=True, exist_ok=True)
+    checkpoint = load_checkpoint(run, config) if resume else None
+    start = checkpoint["iteration"] + 1 if checkpoint is not None else 1
+    if checkpoint is not None and start > config.iterations:
+        print(f"{run}/latest.pt already at iteration {start - 1}. Increase --iterations above {start - 1} to continue.")
+        return
+
     device = pick_device(config.device)
     torch.manual_seed(config.seed)
-
-    checkpoint = None
-    if resume and (run / "latest.pt").exists():
-        # On the CPU: snapshots go to the workers as they are, and load_state_dict moves the rest to `device`.
-        checkpoint = torch.load(run / "latest.pt", map_location="cpu", weights_only=False)
-        if config.init is None:  # a warm-started run resumes with its anchor without repeating --init
-            saved = checkpoint.get("train_config", {})
-            for name in ("init", "anchor_weight", "anchor_iterations"):
-                setattr(config, name, saved.get(name, getattr(config, name)))
-    anchor = None
-    if config.init is not None:
-        cloned = torch.load(config.init, map_location="cpu", weights_only=False)
-        config.net = NetConfig(**cloned["config"])
-        anchor = PolicyValueNet.from_checkpoint(cloned).to(device).eval()
-        for parameter in anchor.parameters():
-            parameter.requires_grad_(False)
+    anchor = load_anchor(config, device, start, resume=resume)
     net = PolicyValueNet(config.net).to(device)
     if anchor is not None:
         net.load_state_dict(anchor.state_dict())
     optimizer = torch.optim.Adam(net.parameters(), lr=config.ppo.learning_rate, eps=1e-5)
     scaler = make_scaler(config.ppo, device)
-    start, snapshots = 1, {}
+    snapshots = {}
     if checkpoint is not None:
-        vocab, fresh = checkpoint.get("vocab"), _cpu_state(net)  # snapshots stay on the CPU for the workers
-        net.load_state_dict(adapt_state(checkpoint["state"], vocab, fresh))
-        if vocab == current_vocab():
-            optimizer.load_state_dict(checkpoint["optimizer"])
-            for group in optimizer.param_groups:  # the state dict brings back the saved rate: --learning-rate wins
-                group["lr"] = config.ppo.learning_rate
-        else:  # Adam's moments are stored by parameter order and shape, which changed
-            print("the checkpoint predates data/vocab.json or has other vocabularies: Adam's moments start again")
-        if checkpoint.get("scaler") and scaler.is_enabled():
-            scaler.load_state_dict(checkpoint["scaler"])
-        start = checkpoint["iteration"] + 1
-        snapshots = {name: adapt_state(state, vocab, fresh) for name, state in checkpoint.get("snapshots", {}).items()}
-        print(f"resuming {run} at iteration {start}")
+        snapshots = restore_checkpoint(checkpoint, net, optimizer, scaler, config.ppo.learning_rate)
+        print(f"resuming {run}/latest.pt at iteration {start} with {len(snapshots)} snapshots")
+    run.mkdir(parents=True, exist_ok=True)
     (run / "config.json").write_text(json.dumps(asdict(config), indent=2))
 
     collect_config = CollectConfig(
@@ -131,9 +111,13 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
     print(
         f"{parameter_count(net) / 1e6:.2f}M parameters, update on {device}, "
         f"{config.workers} workers × {config.games_in_flight} games, {config.decisions_per_iteration} decisions per iteration"
+        + (f", workers' inference on {device}" if config.gpu_inference else "")
     )
     board = Board(run, first_step=start)
-    with Collectors(config.workers, collect_config) as collectors, open(run / "metrics.jsonl", "a") as metrics_file, closing(board):
+    inference_device = device if config.gpu_inference and device.type != "cpu" and config.workers > 0 else None
+    if config.gpu_inference and inference_device is None:
+        print("--gpu-inference needs a GPU device and workers > 0: the workers run the network on their CPU")
+    with Collectors(config.workers, collect_config, inference_device) as collectors, open(run / "metrics.jsonl", "a") as metrics_file, closing(board):
         sent_snapshots: set[str] = set()
         for iteration in range(start, config.iterations + 1):
             began = time.perf_counter()
@@ -141,7 +125,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
             sent_snapshots |= set(added)
             task = CollectTask(
                 iteration=iteration,
-                weights=_cpu_state(net),
+                weights=cpu_state(net),
                 decisions=math.ceil(config.decisions_per_iteration / (collectors.count if config.reproducible else 1)),
                 pool=list(snapshots),
                 added=added,
@@ -185,12 +169,12 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
             print(_line(record), flush=True)
 
             if iteration % config.snapshot_every == 0:
-                snapshots[f"snapshot:{iteration}"] = _cpu_state(net)
+                snapshots[f"snapshot:{iteration}"] = cpu_state(net)
                 while len(snapshots) > config.max_snapshots:
                     snapshots.pop(next(iter(snapshots)))
             last = iteration == config.iterations
             if iteration % config.checkpoint_every == 0 or iteration % config.eval_every == 0 or last:
-                _save(run, net, optimizer, scaler, iteration, snapshots, config)
+                save_checkpoint(run, net, optimizer, scaler, iteration, snapshots, config)
             if iteration % config.eval_every == 0 or last:
                 _evaluate(run, collectors, net, iteration, config, board)
 
@@ -222,21 +206,8 @@ def _line(record: dict) -> str:
     )
 
 
-def _save(run: Path, net, optimizer, scaler, iteration: int, snapshots: dict, config: TrainConfig) -> None:
-    checkpoint = net.checkpoint() | {
-        "optimizer": optimizer.state_dict(),
-        "scaler": scaler.state_dict() if scaler.is_enabled() else None,
-        "iteration": iteration,
-        "snapshots": snapshots,
-        "train_config": asdict(config),
-    }
-    torch.save(checkpoint, run / "latest.tmp")
-    (run / "latest.tmp").replace(run / "latest.pt")
-    torch.save(net.checkpoint(), run / f"iteration_{iteration:06d}.pt")  # small: network only
-
-
 def _evaluate(run: Path, collectors: Collectors, net, iteration: int, config: TrainConfig, board: Board) -> None:
-    weights = _cpu_state(net)
+    weights = cpu_state(net)
     with open(run / "evaluations.jsonl", "a") as file:
         for opponent in config.eval_opponents:
             record = {"iteration": iteration} | evaluate_against(collectors, weights, opponent, config.eval_seed, config.eval_games)

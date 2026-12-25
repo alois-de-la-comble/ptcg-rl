@@ -8,6 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from ptcg_rl.agents import make_agent  # noqa: E402
+from ptcg_rl.rl.encode import Batch, collate, merge  # noqa: E402
 from ptcg_rl.rl.env import GameBatch, Learner  # noqa: E402
 from ptcg_rl.rl.network import NetConfig, PolicyValueNet  # noqa: E402
 from ptcg_rl.rl.policy import PolicyAgent, act_on_requests  # noqa: E402
@@ -139,6 +140,50 @@ def test_workers_fill_one_shared_count_of_decisions():
         assert all(len(rollout) >= 150 for rollout, _, _ in results)
 
 
+def test_merged_batches_equal_one_collated_batch():
+    batch = GameBatch(6, lambda number: (Learner(), Learner()), first_seed=11, games=6)
+    encoded = [request.encoded for request in batch.requests()]
+    merged, whole = merge([collate(encoded[:2]), collate(encoded[2:3]), collate(encoded[3:])]), collate(encoded)
+    for name in Batch.__slots__:
+        assert np.array_equal(getattr(merged, name), getattr(whole, name)), name
+
+
+def test_workers_served_by_the_main_process_record_the_current_policy():
+    """Each reply reaches the request it answers: recorded log-probabilities are the network's own."""
+    config = CollectConfig(net=SMALL, mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}), games_in_flight=6)
+    torch.manual_seed(0)
+    net = PolicyValueNet(SMALL).eval()
+    with Collectors(2, config, inference_device="cpu") as collectors:
+        results = collectors.run(CollectTask(1, net.state_dict(), 400, [], {}))
+        assert collectors.server.served["forwards"] > 0 and collectors.server.served["rows"] >= 400
+    rollout = concat([rollout for rollout, _, _ in results])
+    assert len(rollout) >= 400
+    inputs, _ = minibatch(rollout, np.arange(len(rollout)), "cpu")
+    with torch.no_grad():
+        log_probs = torch.log_softmax(net(inputs).logits, dim=-1)
+    recomputed = log_probs.gather(1, torch.from_numpy(rollout.actions).unsqueeze(-1)).squeeze(-1).numpy()
+    assert np.allclose(recomputed, rollout.log_probs, atol=2e-2)  # the rollout keeps its numbers in float16
+
+
+def test_served_workers_play_snapshots_agents_and_evaluations():
+    config = CollectConfig(net=SMALL, mix=OpponentMix(self_play=0.4, snapshots=0.4, agents={"random": 0.2}), games_in_flight=4)
+    state = PolicyValueNet(SMALL).state_dict()
+    with Collectors(2, config, inference_device="cpu") as collectors:
+        results = collectors.run(CollectTask(1, state, 300, ["snapshot:1"], {"snapshot:1": state}))
+        opponents = {summary.opponent for _, summaries, _ in results for summary in summaries}
+        assert opponents <= {"self", "snapshot", "random"} and sum(len(rollout) for rollout, _, _ in results) >= 300
+        # The pool moves on: the server keeps snapshot:1 while games against it still run, then drops it.
+        iteration = 2
+        collectors.run(CollectTask(iteration, state, 50, ["snapshot:2"], {"snapshot:2": state}))
+        while "snapshot:1" in collectors.server.playing:
+            iteration += 1
+            collectors.run(CollectTask(iteration, state, 50, ["snapshot:2"], {}))
+        collectors.run(CollectTask(iteration + 1, state, 10, ["snapshot:2"], {}))
+        assert set(collectors.server.nets) == {"current", "snapshot:2"}
+        chunks = collectors.run(EvaluateTask(state, "random", first_seed=500, games=3))
+        assert sorted(seed for chunk in chunks for seed, _ in chunk) == [500, 501, 502, 503, 504, 505]
+
+
 def test_training_writes_metrics_and_a_playable_checkpoint(tmp_path):
     config = TrainConfig(
         run_dir=str(tmp_path / "run"),
@@ -167,6 +212,48 @@ def test_training_writes_metrics_and_a_playable_checkpoint(tmp_path):
     assert json.loads((run / "metrics.jsonl").read_text().splitlines()[-1])["iteration"] == 3
 
 
+def test_resume_requires_network_weights_before_writing_anything(tmp_path):
+    run = tmp_path / "run"
+    config = TrainConfig(run_dir=str(run), iterations=1, workers=0, device="cpu")
+    with pytest.raises(FileNotFoundError, match="latest.pt"):
+        train(config, resume=True)
+    assert not run.exists()
+
+    run.mkdir()
+    torch.save({"iteration": 770}, run / "latest.pt")
+    with pytest.raises(ValueError, match="missing network weights"):
+        train(config, resume=True)
+    assert list(run.iterdir()) == [run / "latest.pt"]
+
+
+@pytest.mark.parametrize("iteration", [None, 770])
+def test_resume_old_network_without_training_state(tmp_path, iteration, capsys):
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
+    source = PolicyValueNet(SMALL).checkpoint()
+    if iteration is not None:
+        source["iteration"] = iteration
+    torch.save(source, tmp_path / "latest.pt")
+    start = (iteration or 0) + 1
+    config = TrainConfig(
+        run_dir=str(tmp_path), iterations=start, workers=0, games_in_flight=2, decisions_per_iteration=100,
+        ppo=PPOConfig(minibatch=128, epochs=1, learning_rate=0.0), eval_opponents=(), device="cpu",
+        mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}),
+    )
+    train(config, resume=True)
+    log = capsys.readouterr().out
+    assert "fresh Adam" in log
+    assert ("no saved iteration" in log) == (iteration is None)
+    saved = torch.load(tmp_path / "latest.pt", map_location="cpu", weights_only=True)
+    assert saved["iteration"] == start and saved["optimizer"]["state"] and not saved["snapshots"]
+    # A zero learning rate lets us verify the loaded weights after a real PPO update.
+    assert all(torch.equal(value, saved["state"][name]) for name, value in source["state"].items())
+    lightweight = torch.load(tmp_path / f"iteration_{start:06d}.pt", map_location="cpu", weights_only=True)
+    assert lightweight["iteration"] == start and "optimizer" not in lightweight
+    events = EventAccumulator(str(tmp_path)).Reload()
+    assert [event.step for event in events.Scalars("ppo/approx_kl")] == [start]
+
+
 def test_training_writes_tensorboard_curves_and_restarts_them_on_resume(tmp_path):
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
@@ -177,7 +264,9 @@ def test_training_writes_tensorboard_curves_and_restarts_them_on_resume(tmp_path
     )
     train(config)
     config.iterations = 3
+    config.net = NetConfig()  # a fresh CLI invocation doesn't repeat the original dimensions
     train(config, resume=True)
+    assert config.net == SMALL
     events = EventAccumulator(str(tmp_path / "run"))
     events.Reload()
     tags = set(events.Tags()["scalars"])

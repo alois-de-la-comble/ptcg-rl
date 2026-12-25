@@ -25,15 +25,16 @@ def main() -> None:
     defaults, ppo, net, mix = TrainConfig(), PPOConfig(), NetConfig(), OpponentMix()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", default=defaults.run_dir, help="directory of the run (metrics, checkpoints)")
-    parser.add_argument("--resume", action="store_true", help="continue from <run>/latest.pt")
-    parser.add_argument("--init", help="start from a cloned network (scripts/clone.py fit); its sizes replace --width and --layers")
+    parser.add_argument("--resume", action="store_true", help="load <run>/latest.pt and restore available PPO state (step 1 if iteration is missing)")
+    parser.add_argument("--init", help="start at iteration 1 from network weights with fresh Adam, or locate the KL anchor on resume")
     parser.add_argument("--anchor", type=float, default=defaults.anchor_weight, help="weight of KL(cloned || current) at the start (with --init)")
     parser.add_argument("--anchor-iterations", type=int, default=defaults.anchor_iterations, help="iterations for the anchor to fade to 0")
-    parser.add_argument("--iterations", type=int, default=defaults.iterations)
+    parser.add_argument("--iterations", type=int, default=defaults.iterations, help="total target iteration, including completed iterations")
     parser.add_argument("--workers", type=int, default=defaults.workers, help="collection processes (0: in this process)")
     parser.add_argument("--games-in-flight", type=int, default=defaults.games_in_flight, help="games per worker at once")
     parser.add_argument("--decisions", type=int, default=defaults.decisions_per_iteration, help="decisions per iteration")
     parser.add_argument("--device", default=defaults.device, help="auto, cuda, cpu or mps")
+    parser.add_argument("--gpu-inference", action="store_true", help="the workers' forward passes on --device, batched across workers")
     parser.add_argument("--seed", type=int, default=defaults.seed)
     parser.add_argument("--reproducible", action="store_true", help="fixed share of decisions per worker: same seed, same games (slower)")
     parser.add_argument("--no-amp", action="store_true", help="full precision (fp32) for the update on the GPU")
@@ -72,6 +73,7 @@ def main() -> None:
         eval_games=args.eval_games,
         eval_opponents=tuple(args.eval_opponent or defaults.eval_opponents),
         device=args.device,
+        gpu_inference=args.gpu_inference,
         seed=args.seed,
         reproducible=args.reproducible,
         init=args.init,

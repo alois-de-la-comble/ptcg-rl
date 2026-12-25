@@ -50,6 +50,20 @@ DOCS = [
         "fr": ("Apprendre en jouant avec PPO", "Comment un réseau apprend à jouer à partir des victoires et des défaites. Suivez l’entraînement pas à pas et comparez PPO, Deep Monte Carlo et AlphaZero."),
     },
     {
+        "file": "advanced-rl.html",
+        "kind": "learn",
+        "icon": "🔬",
+        "en": ("Advanced concepts of reinforcement learning", "Training data, hidden information, rewards, critic diagnostics, rollout bias and self-play evaluation, with examples from the card game."),
+        "fr": ("Notions avancées d’apprentissage par renforcement", "Données d’entraînement, information cachée, récompenses, diagnostic du critique, biais des simulations et évaluation en autojeu, avec des exemples du jeu."),
+    },
+    {
+        "file": "bank.html",
+        "kind": "notes",
+        "icon": "🎯",
+        "en": ("Archived experiment · The bank of hard positions", "How training finds mistakes and tests alternative moves on fresh deals. Compare replaying hard positions with teaching one verified preference after PPO."),
+        "fr": ("Expérience archivée · La banque de positions difficiles", "Comment repérer les erreurs et tester d’autres coups sur de nouvelles donnes. Comparez le rejeu de positions difficiles et l’apprentissage d’une préférence vérifiée après PPO."),
+    },
+    {
         "file": "training-on-ubuntu.md",
         "kind": "do",
         "icon": "🖥️",
@@ -69,6 +83,13 @@ DOCS = [
         "icon": "🚀",
         "en": ("Distributing the game with trained models", "Build and test the browser game on Windows, macOS and Linux, then publish the archives with a Git tag."),
         "fr": ("Distribuer le jeu avec les modèles entraînés", "Créez et testez les archives du jeu pour Windows, macOS et Linux, puis publiez-les avec un tag Git."),
+    },
+    {
+        "file": "bank/README.md",
+        "kind": "notes",
+        "icon": "🧪",
+        "en": ("Archived bank experiments", "Run the replay and supervised preference experiments, reproduce their controls and interpret the logs."),
+        "fr": ("Expériences archivées sur la banque de positions difficiles", "Lancez les expériences de rejeu et d’apprentissage supervisé des préférences, reproduisez les expériences témoins et interprétez les journaux."),
     },
     {
         "file": "rulings.md",
@@ -162,6 +183,7 @@ TASKS = [
         "steps": [
             step("ppo.html#why", "Why learn by playing", "Pourquoi apprendre en jouant"),
             step("ppo.html#loop", "The loop in this repository", "La boucle d’entraînement du projet"),
+            step("advanced-rl.html", "Advanced RL concepts", "Notions avancées"),
             step("rl-memo.md#8-the-ppo-trainer-and-how-long-training-should-take", "What was measured", "Résultats mesurés", fr_anchor="8-lentraîneur-ppo-et-la-durée-estimée-de-lentraînement"),
         ],
     },

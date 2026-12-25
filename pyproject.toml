@@ -5,6 +5,9 @@ description = "Reinforcement learning for the Pokémon TCG (Absolutions mirror, 
 requires-python = ">=3.12"
 dependencies = []
 
+[project.scripts]
+create = "ptcg_rl.rl.create:main"
+
 [dependency-groups]
 dev = ["pytest>=8"]
 # Keep PyInstaller and the inference runtime in one environment, without training tools.

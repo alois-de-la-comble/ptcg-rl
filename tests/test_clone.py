@@ -104,7 +104,29 @@ def test_a_warm_started_run_begins_from_the_clone_and_fades_the_anchor(games, tm
     lines = [json.loads(line) for line in (tmp_path / "run" / "metrics.jsonl").read_text().splitlines()]
     assert "anchor_kl" in lines[0] and lines[0]["anchor_weight"] == 1.0
     assert "anchor_kl" not in lines[1]  # faded: no forward pass of the anchor any more
-    # Resuming without --init finds the anchor in the checkpoint.
-    resumed = TrainConfig(**{**config.__dict__, "init": None, "iterations": 3})
+    # The checkpoint remembers its source, but after the fade we can resume without the clone file.
+    (tmp_path / "clone" / "latest.pt").rename(tmp_path / "moved.pt")
+    resumed = TrainConfig(**{**config.__dict__, "init": None, "iterations": 3, "net": NetConfig()})
     train(resumed, resume=True)
     assert resumed.init == config.init
+    assert resumed.net == SMALL
+    assert json.loads((tmp_path / "run" / "metrics.jsonl").read_text().splitlines()[-1])["iteration"] == 3
+
+
+@pytest.mark.parametrize("relocate", [False, True])
+def test_resume_with_an_active_anchor_that_moved(tmp_path, relocate, capsys):
+    source = tmp_path / "source.pt"
+    torch.save(PolicyValueNet(SMALL).checkpoint(), source)
+    config = TrainConfig(
+        run_dir=str(tmp_path / "run"), iterations=1, workers=0, games_in_flight=2, decisions_per_iteration=100,
+        ppo=PPOConfig(minibatch=128, epochs=1), mix=OpponentMix(self_play=1.0, snapshots=0.0, agents={}),
+        eval_opponents=(), device="cpu", init=str(source), anchor_iterations=2,
+    )
+    train(config)
+    moved = source.rename(tmp_path / "moved.pt")
+    config.init, config.iterations = str(moved) if relocate else None, 2
+    train(config, resume=True)
+    records = [json.loads(line) for line in (tmp_path / "run" / "metrics.jsonl").read_text().splitlines()]
+    assert [r["anchor_weight"] for r in records] == [0.5, 0.25 if relocate else 0.0]
+    assert ("anchor_kl" in records[-1]) == relocate
+    assert ("continuing without the KL penalty" in capsys.readouterr().out) == (not relocate)
