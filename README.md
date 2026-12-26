@@ -65,6 +65,7 @@ The models below are the ones listed in [`data/models.json`](data/models.json):
 To compare the new PPO recipe with the published `main` model, follow the [Absolutions mirror protocol](configs/absolutions-mirror.md).
 
 To train on several matchups, see the [example training configuration](configs/README.md) for cloning, PPO and evaluation.
+The [research note on mixtures of experts](docs/multi-deck-moe.md) proposes a test of what one shared model can learn from each deck.
 
 These opponents need no download and play every deck: `random`, which picks a legal move at random, and `greedy`, the **heuristic**, a player written by hand with a Pokémon TCG player. The first bar for a trained model is to beat `greedy` more than 60 % of the time: `alois-destiny-mirror-v1` beats it 83 % of the time.
 
