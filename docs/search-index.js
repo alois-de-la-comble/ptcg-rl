@@ -151,6 +151,16 @@ window.DOCS_INDEX = {
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md",
    "minutes": 28,
    "language": "en"
+  },
+  {
+   "file": "multi-deck-moe.md",
+   "title": "Can one model master several decks?",
+   "summary": "Compare a mixture of experts (MoE) with a wider dense network. Test transfer, asymmetric matchups and a winning combination against Flygon.",
+   "kind": "notes",
+   "icon": "🧪",
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/multi-deck-moe.md",
+   "minutes": 7,
+   "language": "en"
   }
  ],
  "tasks": [
@@ -1569,6 +1579,55 @@ window.DOCS_INDEX = {
    "subheadings": [],
    "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/rl-memo.md#13-the-workers-network-served-on-the-gpu-13122026",
    "text": "Why. A profile of one worker in pure self-play on the M5 split its time like this: the network's forward pass 46 %, encoding 27 %, the engine 13 %, observe 8 %, collating 3 %. The engine alone takes 6 to 8 µs per decision, so porting it to Rust or C++ would gain at most a few percent while the network runs on the workers' CPUs. Moving the network off those CPUs comes first; a faster engine and encoder only matter after that. What it is ( ptcg rl/rl/workers.py , scripts/train ppo.py --gpu-inference , scripts/bench collect.py ): - The main process, idle while the workers collect, holds the networks (current and snapshots) on the update's device. Each worker sends its collated batch; the main process merges the batches of every worker into one forward pass per network ( encode.merge ) and sends back the log-probabilities and values. The worker samples with its own seeded generator, as before. - Each worker splits its games into two halves and keeps one waiting for the device while it plays the moves of the other. - Replies go through one sending thread per worker. Sent from the main thread, a reply bigger than the pipe's buffer deadlocked with a worker sending its next request (found with 128 games per worker on macOS). - Greedy stays on CPU. With CUDA and at least one worker, the server runs by default. Use --no-gpu-inference for CPU inference. On MPS, use --device mps --gpu-inference to enable the server. Measured on the M5 (8 workers, scripts/bench collect.py , decisions per second over 3 iterations of 131,072): Network Opponents Each worker's CPU, 64 games Served on MPS, 128 games MPS server busy --- --- --- --- --- 128 × 3 (0.71M) self-play 21,000 19,300 (14,700 with 64 games) 83 % 128 × 3 5 % greedy 12,400 12,700 85 % 256 × 4 self-play 6,600 7,300 93 % On the Mac it is a wash: the main process waits for MPS about 17 ms per forward pass of 500 rows (59 % of its time in the profile), so the server is the bottleneck. The 3070 should run the same pass in a few milliseconds; the number that decides is scripts/bench collect.py --inference cuda on the Ubuntu machine. If the server is still busy there, the next steps are fp16 autocast for inference and overlapping the forward pass with reading the next requests. Staleness. More games in flight batch the device better but make the steps older: 8 workers × 128 games for 65,536 decisions per iteration gives a lag of about 1.4 updates (0.7 with 64 games). Raise --decisions with --games-in-flight . Additional Absolutions mirror measurement. Collection took about 16.5 seconds per iteration instead of 18 in the reported setup, saving 1.5 seconds or 8.3% of collection time. The end-to-end speedup remains unmeasured. The server and its sender queues live in ptcg rl/rl/inference.py . Compare both modes with matching scripts/bench collect.py settings. Splitting games into two batches changes the seed sequence."
+  },
+  {
+   "doc": "multi-deck-moe.md",
+   "heading": "Can one model master several decks?",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/multi-deck-moe.md",
+   "text": "Research proposal. We want one model to pilot an unfamiliar list and discover combinations specific to a matchup. The first proposed test compares a mixture of experts (MoE) with a similarly sized dense network. Each variant uses one multi-deck cloning run followed by one PPO run . The MoE still needs to be implemented. We know the model sizes and have yet to measure playing strength."
+  },
+  {
+   "doc": "multi-deck-moe.md",
+   "heading": "A combination that never appears in mirrors",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/multi-deck-moe.md#a-combination-that-never-appears-in-mirrors",
+   "text": "Absolutions has one Prize left, two Eevee ready to evolve and both Jolteon ex and Espeon ex in hand. The opponent’s Benched Flygon ex has 40 damage. Evolve one Eevee into Jolteon ex and use Evolutionary Thunder . Flygon now has 50 damage. Evolve the other Eevee into Espeon ex and use Devo Flash to return Flygon to hand. How Flygon entered play Pokémon left after devolution Engine result --- --- --- Rare Candy directly on Trapinch δ Trapinch δ, 50 HP Knockout, final Prize and victory Evolution through Vibrava δ Vibrava δ, 80 HP 30 HP left, play continues These two hand-built positions check devolution after Jolteon’s 10 damage. They establish the mechanics only. To test whether a policy finds the combination, let it play from before the first evolution without revealing the sequence. Against Vibrava, the line may still be useful even though it does not win immediately. Absolutions has to spot the opportunity. Flygon has to anticipate the risk when deciding how to evolve. Measure A → B and B → A separately, where A → B means “I pilot A against B”. With 20 decks, there are 20 mirrors and 190 distinct non-mirror pairs, giving 20 + 2 × 190 = 400 perspectives . One self-play game supplies both trajectories."
+  },
+  {
+   "doc": "multi-deck-moe.md",
+   "heading": "How many cloning runs do we need?",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/multi-deck-moe.md#how-many-cloning-runs-do-we-need",
+   "text": "Behavior cloning learns to imitate a teacher’s decisions. PPO then refines the policy using game outcomes. The number of clones depends on the training recipe. Recipe Initialization Subsequent training --- --- --- Current dense generalist One Greedy clone across the four ordered pairs One joint PPO run Current mirror teachers One clone and one PPO run per missing teacher. Supplied checkpoints are reused Joint distillation of action distributions, then PPO on all pairs Proposed per-deck specialists One shared clone, then a checkpoint copy per deck via train.init One PPO run per deck against varied opponents. Optional distillation back into one model Proposed MoE One shared clone that also trains the router and experts One joint PPO run and one model to distribute Check which decisions train the specialist. The collector records both sides in self-play. Filtering to A → B rows still includes B’s decisions. To specialize in A, train against frozen opponents and keep only A’s decisions, or change collection to assign each trajectory to its own specialist. Shared cloning saves initialization work. The data still needs to cover the decks."
+  },
+  {
+   "doc": "multi-deck-moe.md",
+   "heading": "How experts share a decision",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/multi-deck-moe.md#how-experts-share-a-decision",
+   "text": "The current Transformer encodes the position from the acting player’s perspective. One small dense network (MLP) scores each legal option. If two tasks’ gradients on shared weights have a negative dot product, a small descent step on one can increase the other’s loss. We have yet to measure this interference here. Uneven exposure to decisions could also explain a performance gap. The proposed variant keeps the encoder and value head. It replaces the scoring MLP with several MLPs and a linear router. Experts are internal modules trained together. Their count is independent of the number of decks. 1. The Transformer computes a single summary $h$ of the position and decision. The two players’ zones are distinct and decklists are public in the observation model. 2. The router computes $w = \\mathrm{softmax}(W h + b)$ once per decision. It uses this context without requiring a deck ID. An unfamiliar deck made from known cards can reuse the experts. An unseen card effect poses an additional representation problem. 3. Each expert $i$ scores every option $a$ given the summary and option representation $x a$. Combine the logits before normalizing over legal options. $$ z(a) = \\sum {i=1}^{K} w i f i(h, x a) \\qquad \\pi(a) = \\frac{\\exp z(a)}{\\sum {a' \\in A {\\mathrm{legal}}} \\exp z(a')} $$ Illustrative example. Two experts receive weights of 0.75 and 0.25. They give action A scores of 2 and 0, and B scores of 0 and 2. The combined logits are 1.5 and 0.5. If A and B are the only options, the probability of A is $1/(1+e^{-1}) \\approx 73.1\\%$. The loss gradient with respect to expert $i$’s score is $w i$ times the gradient with respect to the combined logit. Experts with larger weights receive a stronger signal. The router may learn to recognize a game phase, a mechanic or simply a deck. All experts could also learn the same behavior. This mixture computes every score. Top-k routing would use a subset of experts. Slot-based Soft MoE mixes tokens before sending them to experts. These mechanisms differ in cost and gradients. Reusing a dense clone would also require handling initial symmetry. With identical copies and uniform weights, experts receive identical gradients and the router cannot tell them apart."
+  },
+  {
+   "doc": "multi-deck-moe.md",
+   "heading": "What published experiments show",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/multi-deck-moe.md#what-published-experiments-show",
+   "text": "Study Finding and limitation for this project --- --- VGC-Bench, Tables 3 and 4 In the Pokémon video game, the 64-team model wins 30.2% against the specialist on the shared team and 66.9% on unseen teams. The tests measure distinct abilities. Pokémon TCG, report from the team ranked 14th on Kaggle One clone initializes 16 archetype experts. Further specialization on Slowking raises mean win rate against the pool from 48% to 76%. Extra compute and specialization vary together. Obando-Ceron et al., ICML 2024 On Atari, Soft MoE uses extra capacity more effectively than some wider dense alternatives. The authors use DQN and Rainbow. Mixture of Experts in a Mixture of RL Settings, Tables 14–16 With PPO on three MinAtar games, normalized scores averaged over ten seeds are 0.63 for the dense baseline, 0.60 for final-layer Soft MoE and 0.72 for full-network experts. Sharing the backbone may limit gains. Alpha-Kitten, preprint, Table 9 Against a random opponent, moving from the top expert to the top two changes only 1.33–2.72% of moves despite phase-dependent routing. This comparison lacks a size-matched dense control."
+  },
+  {
+   "doc": "multi-deck-moe.md",
+   "heading": "Proposed experiment",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/multi-deck-moe.md#proposed-experiment",
+   "text": "Variant Change Parameters Question --- --- ---: --- A Current network 725,762 How strong is the baseline? B Widen the scoring MLP from 128 to 512 hidden units 824,834 Is capacity alone enough? C Four 128-unit scoring MLPs with logit mixing 825,353 What does routing add at a similar size to B? D Experts in the last Transformer block To be sized Should specialization start earlier in the representation? Where the numbers come from. With the Flygon branch vocabulary at commit 34f4918 , the default network has 725,762 parameters, including 33,025 for scoring (256 → 128 → 1). B replaces this MLP with 256 → 512 → 1. C adds three MLPs and a router with 128 inputs and four outputs, giving 725,762 + 3 × 33,025 + 129 × 4. The 519-parameter difference between B and C says little about throughput. Four experts are an uncalibrated example. Expert count, routing location and any load-balancing penalty remain open."
+  },
+  {
+   "doc": "multi-deck-moe.md",
+   "heading": "Protocol and decision criteria",
+   "subheadings": [],
+   "url": "https://github.com/alois-de-la-comble/ptcg-rl/blob/main/docs/multi-deck-moe.md#protocol-and-decision-criteria",
+   "text": "1. Isolate architecture. Reuse the same Greedy games and game-level split, then match seeds, opponents, anchor settings and PPO decision budgets. Use separate output paths. Also compare at equal compute time and report collection throughput. PPO trajectories diverge as soon as policies differ. 2. Separate imitation from wins. Track agreement with Greedy and decision counts by role, then evaluate against frozen opponents before PPO and throughout training. Clone validation groups by the recorded game pair and mixes seats. Role-specific metrics need the acting player. 3. Measure room to improve. For A → B, subtract the generalist’s score from the specialist’s score while piloting the same A against the same B opponent on identical deals. Count a win as 1 and a draw as 0.5 as in the project’s duels. Report the gap in percentage points with uncertainty across paired deals and several training seeds. Repeat for B → A. A strong pilot can still score below 50% in an unfavorable matchup. 4. Test transfer. With two decks, train on mirrors alone and reserve both directions of the cross-deck matchup. With more decks, hold out both directions of a pair while retaining each deck elsewhere, then hold out an entire deck in both roles. Exclude held-out data from cloning, PPO and checkpoint selection. 5. Verify specialization. Measure routing weights by role and decision type, expert disagreements and the effect of uniform routing at evaluation. Also test conversion of winning opportunities like the Flygon position. Separate how often opportunities occur from how reliably the policy converts them. We would favor C if it improves on B at comparable cost while preserving transfer. If B performs as well, it simplifies inference. If both miss the same rare combinations, first check whether the agent reaches those positions and explores the relevant sequences. See the experiment guide for available recipes."
   }
  ]
 };

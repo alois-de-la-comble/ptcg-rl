@@ -133,6 +133,13 @@ DOCS = [
         "en": ("Reinforcement learning memo", "The environment, the benchmarks, the traps found, the trainer, the warm start and the speedups, with their measurements."),
         "fr": ("Mémo sur l’apprentissage par renforcement", "L’environnement, les mesures de performance, les pièges, l’entraîneur, le démarrage par imitation et les gains de vitesse mesurés."),
     },
+    {
+        "file": "multi-deck-moe.md",
+        "kind": "notes",
+        "icon": "🧪",
+        "en": ("Can one model master several decks?", "Compare a mixture of experts (MoE) with a wider dense network. Test transfer, asymmetric matchups and a winning combination against Flygon."),
+        "fr": ("Un seul modèle peut-il maîtriser plusieurs decks ?", "Comparer un mélange d’experts (MoE) à un réseau dense élargi. Tester le transfert, les matchups asymétriques et une combinaison gagnante contre Flygon."),
+    },
 ]
 
 KINDS = {

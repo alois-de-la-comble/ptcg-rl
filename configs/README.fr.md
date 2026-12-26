@@ -6,6 +6,8 @@ Pour comparer la profondeur de Greedy et le nombre de parties de clonage sur Abs
 
 Pour entraîner ou réutiliser les spécialistes des miroirs et les distiller avant PPO sur toutes les paires, voir le [guide des miroirs](mirrors.fr.md).
 
+La [proposition sur le clonage commun et les mélanges d’experts](../docs/multi-deck-moe.fr.md) détaille comment tester la spécialisation par deck et le transfert à des matchups inédits.
+
 Utilisez **le même fichier [absolutions-flygon.json](absolutions-flygon.json)** pour les trois scripts. Depuis la racine du dépôt, lancez toute l’expérience en une commande.
 
 ```bash

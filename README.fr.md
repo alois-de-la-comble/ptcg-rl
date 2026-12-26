@@ -63,6 +63,7 @@ Les modèles ci-dessous sont répertoriés dans [`data/models.json`](data/models
 <!-- model-zoo:end -->
 
 Pour entraîner un modèle sur plusieurs matchups, consultez l’[exemple de configuration](configs/README.fr.md) pour le clonage, PPO et l’évaluation.
+La [note de recherche sur les mélanges d’experts](docs/multi-deck-moe.fr.md) propose de tester ce qu’un modèle commun peut apprendre de chaque deck.
 
 Deux adversaires jouent tous les decks sans téléchargement. `random` choisit un coup légal au hasard et `greedy` joue selon une **heuristique** codée à la main avec un joueur du JCC Pokémon. Le premier objectif pour un modèle entraîné est de battre `greedy` dans plus de 60 % des parties. `alois-destiny-mirror-v1` atteint 83 %.
 
