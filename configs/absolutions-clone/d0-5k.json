@@ -1,8 +1,8 @@
 {
-  "run": "runs/absolutions-clone/d1-5k",
+  "run": "runs/absolutions-clone/d0-5k",
   "greedy_teacher": {"priority_discards": true, "fast_mentor_discard": true},
   "matchups": [
-    {"matchup": "absolutions:absolutions", "teacher": "greedy:plan_depth=1"}
+    {"matchup": "absolutions:absolutions", "teacher": "greedy:plan_depth=0"}
   ],
   "record": {"games": 5000, "first_seed": 2000000000000000, "shard_games": 100, "workers": 8},
   "clone": {
@@ -13,8 +13,8 @@
   "train": {
     "iterations": 5450, "seed": 0, "decisions_per_iteration": 65536,
     "mix": {"self_play": 0.8, "snapshots": 0.2, "agents": {}},
-    "scheduler": {"kind": "plateau"},
-    "eval_opponents": ["champion"], "champion_threshold": 0.55,
+    "scheduler": {"kind": "plateau", "patience": 12},
+    "eval_opponents": ["champion"], "champion_threshold": 0.54,
     "eval_every": 50, "eval_games": 400, "eval_seed": 1000000000000000
   }
 }

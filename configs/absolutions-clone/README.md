@@ -43,30 +43,43 @@ On 194 identical start-of-turn positions, the shortcuts reduced CPU time by 43.1
 
 ## Absolutions mirror runs to launch
 
-- [ ] [D1 · 10,000 games](d1-10k.json) — shared reference.
-- [ ] [D1 · 5,000 games](d1-5k.json) — halve the recording budget at fixed depth.
-- [ ] [D0 · 10,000 games](d0-10k.json) — change depth at fixed game count.
-- [ ] Compare the clones and the three policies after 5,450 PPO iterations on the same deals. Record collection time and decision count. Report the champion separately.
+| Experiment | Games | Greedy | Comparison |
+|---|---:|---|---|
+| [D0 · 10k](d0-10k.json) | 10,000 | `plan_depth=0` | Shared reference |
+| [D0 · 5k](d0-5k.json) | 5,000 | `plan_depth=0` | Effect of size at fixed depth |
+| [D1 · 10k](d1-10k.json) | 10,000 | `plan_depth=1` | Effect of depth at fixed size |
 
-The budgets come from the [Absolutions recipe at commit 0aaae1b](https://github.com/alois-de-la-comble/ptcg-rl/blob/0aaae1b5c9ebf7e2fcbf8d232d2138996481a920/configs/absolutions-mirror.json). The smaller dataset uses the first 5,000 seeds of the reference. One game in 20 is held out (250 or 500). Keeping 8 epochs means that less data also gives fewer clone updates. Changing depth may change game trajectories and decision counts. The comparisons control game count or depth and allow CPU time to vary.
-
-PPO targets 65,536 decisions per iteration, with 80% self-play and 20% snapshots once available. The clone is the initial champion. The 55% promotion threshold over 400 games every 50 iterations comes from the recipe without further calibration. Champions diverge across runs, so internal promotion scores cannot rank the runs on a common scale.
-
-From the repository root, inspect settings with `--print-config`, then run each command separately. Each recipe writes its own data and checkpoints under `runs/absolutions-clone/`.
+Run this command from the repository root to train all three in sequence. The [launcher](run.sh) requires three fresh directories under `runs/absolutions-clone/`. It copies the first 50 shards of 100 games from D0 · 10k into D0 · 5k, for **20,000 simulated games in total** during recording. Each experiment trains its own clone and starts PPO from it.
 
 ```bash
-uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d1-10k.json
-uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d1-5k.json
-uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d0-10k.json
+bash configs/absolutions-clone/run.sh
 ```
 
-**Common evaluation.** Compare each clone and final policy against `alois-destiny-mirror-v1` on the same 2,000 deals, giving 4,000 games per checkpoint with seats swapped. The [script](../../scripts/compare_absolutions.py) uses the reference experiment’s evaluation budget and seeds, starting at 4 × 10¹⁵. It may download the model on first use. A draw earns half a point. The 95% interval uses the mean score per deal and 1.96 standard errors. A single training seed cannot measure variation across training runs.
+To run a single variant, choose **one** of these commands. Add `--print-config` to check the settings. Running D0 · 5k independently replays the first 5,000 seeds of D0 · 10k if the shards are absent.
 
 ```bash
-for variant in d1-10k d1-5k d0-10k; do
+uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d0-10k.json
+uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d0-5k.json
+uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d1-10k.json
+```
+
+To resume D0 · 10k, for example, use `uv run python scripts/train_ppo.py --run runs/absolutions-clone/d0-10k/ppo --resume` once `ppo/latest.pt` exists. Keep the scheduler unchanged on resume.
+
+### Common protocol
+
+The reference budget comes from the [Absolutions recipe](../absolutions-mirror.json). One game in 20 is held out (250 or 500). With 8 fixed epochs the smaller dataset yields fewer clone updates. Changing depth may affect trajectories and decision counts. Record collection time and decision count, distinguishing reused games.
+
+All three runs use the last settings from the reference run throughout training. PPO targets 65,536 decisions per iteration for 5,450 iterations with 80% self-play and 20% snapshots once available. The clone becomes the first champion. Every 50 iterations the challenger needs at least 216 points out of 400 (54%) for promotion. With patience 12, the 13th consecutive evaluation without promotion multiplies the LR by 0.1. These settings remain uncalibrated.
+
+### Compare with V1
+
+The [comparison protocol](../absolutions-mirror.md) uses the same 1,000 deals in both directions against `alois-destiny-mirror-v1`. Compare the clones and then the mean across the last ten evaluated PPO checkpoints (5,000 through 5,450 in steps of 50). Report each champion separately. Each run has its own champion, so internal promotion scores cannot rank the runs on a common scale. The 95% interval measures variability across deals for a given run.
+
+```bash
+for variant in d0-10k d0-5k d1-10k; do
   run="runs/absolutions-clone/$variant"
-  for checkpoint in clone/latest ppo/iteration_005450 ppo/champion; do
-    uv run python scripts/compare_absolutions.py "$run/$checkpoint.pt" > "$run/$checkpoint-vs-main.json"
-  done
+  uv run python scripts/compare_absolutions.py "$run/clone/latest.pt" --deals 1000 > "$run/clone-vs-main.json"
+  uv run python scripts/compare_absolutions.py --run "$run/ppo" --last 10 --deals 1000 > "$run/last10-vs-main.json"
+  uv run python scripts/compare_absolutions.py "$run/ppo/champion.pt" --deals 1000 > "$run/champion-vs-main.json"
 done
 ```

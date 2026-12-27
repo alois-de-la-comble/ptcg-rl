@@ -43,30 +43,43 @@ Sur 194 positions identiques de début de tour, les deux options réduisent le t
 
 ## À lancer sur le miroir Absolutions
 
-- [ ] [D1 · 10 000 parties](d1-10k.json) — référence commune.
-- [ ] [D1 · 5 000 parties](d1-5k.json) — diviser par deux le budget de collecte à profondeur constante.
-- [ ] [D0 · 10 000 parties](d0-10k.json) — changer la profondeur à nombre de parties constant.
-- [ ] Comparer les clones puis les trois politiques après 5 450 itérations PPO sur les mêmes donnes. Relever le temps de collecte et le nombre de décisions. Rapporter le champion séparément.
+| Expérience | Parties | Greedy | Comparaison |
+|---|---:|---|---|
+| [D0 · 10k](d0-10k.json) | 10 000 | `plan_depth=0` | Référence commune |
+| [D0 · 5k](d0-5k.json) | 5 000 | `plan_depth=0` | Effet de la taille à profondeur constante |
+| [D1 · 10k](d1-10k.json) | 10 000 | `plan_depth=1` | Effet de la profondeur à taille constante |
 
-Les budgets reprennent la [recette Absolutions au commit 0aaae1b](https://github.com/alois-de-la-comble/ptcg-rl/blob/0aaae1b5c9ebf7e2fcbf8d232d2138996481a920/configs/absolutions-mirror.json). Les 5 000 premières graines du témoin sont reprises dans le petit jeu. Une partie sur 20 est gardée pour la validation (250 ou 500). Avec 8 époques fixes, réduire les données diminue aussi le nombre de mises à jour du clone. Changer la profondeur peut modifier les trajectoires et le nombre de décisions. Il s’agit donc de comparaisons à budget de parties fixé, sans égalisation du temps CPU.
-
-PPO conserve 65 536 décisions cibles par itération, 80 % d’autojeu et 20 % de snapshots dès qu’ils sont disponibles. Le clone est le champion initial. Le seuil de promotion de 55 % sur 400 parties toutes les 50 itérations est celui de la recette, sans calibration supplémentaire. Les champions divergent entre entraînements, donc leurs scores internes ne donnent pas un classement commun.
-
-Depuis la racine du dépôt, contrôler les paramètres avec `--print-config` puis lancer chaque commande séparément. Chaque recette écrit ses données et checkpoints dans son propre dossier sous `runs/absolutions-clone/`.
+Depuis la racine du dépôt, cette commande enchaîne les trois entraînements. Le [lanceur](run.sh) exige trois dossiers neufs sous `runs/absolutions-clone/`. Il copie les 50 premiers lots de 100 parties de D0 · 10k dans D0 · 5k. On simule donc **20 000 parties au total** pour la collecte. Chaque expérience entraîne son propre clone puis démarre PPO à partir de celui-ci.
 
 ```bash
-uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d1-10k.json
-uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d1-5k.json
-uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d0-10k.json
+bash configs/absolutions-clone/run.sh
 ```
 
-**Mesure commune.** Comparer chaque clone et la politique finale à `alois-destiny-mirror-v1` sur les mêmes 2 000 donnes, soit 4 000 parties par checkpoint avec échange des sièges. Le [script](../../scripts/compare_absolutions.py) reprend le budget et les graines de l’expérience de référence, à partir de 4 × 10¹⁵. Il peut télécharger le modèle à la première utilisation. Le score compte un demi-point par nul. L’intervalle à 95 % utilise la moyenne par donne et 1,96 erreur standard. Une seule graine d’entraînement ne mesure pas la variabilité entre entraînements.
+Pour lancer une seule variante, choisir **une** des commandes suivantes. Ajouter `--print-config` pour contrôler les paramètres. En lançant D0 · 5k indépendamment, on rejoue les 5 000 premières graines de D0 · 10k si les lots sont absents.
 
 ```bash
-for variant in d1-10k d1-5k d0-10k; do
+uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d0-10k.json
+uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d0-5k.json
+uv run python scripts/train_end_to_end.py --config configs/absolutions-clone/d1-10k.json
+```
+
+Pour une reprise, par exemple sur D0 · 10k, utiliser `uv run python scripts/train_ppo.py --run runs/absolutions-clone/d0-10k/ppo --resume` dès que `ppo/latest.pt` existe. Ne pas modifier le scheduler à la reprise.
+
+### Protocole commun
+
+Le budget de référence vient de la [recette Absolutions](../absolutions-mirror.json). Une partie sur 20 est gardée pour la validation (250 ou 500). Les 8 époques fixes impliquent moins de mises à jour du clone quand on réduit la banque. La profondeur peut modifier les trajectoires et le nombre de décisions. Relever le temps de collecte et le nombre de décisions, en distinguant les parties réutilisées.
+
+Les trois expériences reprennent dès le début les derniers réglages du run de référence. PPO vise 65 536 décisions par itération pendant 5 450 itérations, avec 80 % d’autojeu et 20 % de snapshots dès qu’ils sont disponibles. Le clone devient le premier champion. Toutes les 50 itérations, le candidat doit obtenir au moins 216 points sur 400 (54 %) pour être promu. Avec une patience de 12, la 13e évaluation consécutive sans promotion multiplie le LR par 0,1. Ces choix restent non calibrés.
+
+### Comparer à V1
+
+Le [protocole de comparaison](../absolutions-mirror.fr.md) utilise les mêmes 1 000 donnes dans les deux sens face à `alois-destiny-mirror-v1`. Comparer les clones puis la moyenne des dix dernières évaluations PPO (5 000 à 5 450 par pas de 50). Rapporter le champion séparément. Chaque entraînement a son propre champion, donc les scores internes ne sont pas directement comparables. L’intervalle à 95 % mesure la variabilité des donnes pour un entraînement donné.
+
+```bash
+for variant in d0-10k d0-5k d1-10k; do
   run="runs/absolutions-clone/$variant"
-  for checkpoint in clone/latest ppo/iteration_005450 ppo/champion; do
-    uv run python scripts/compare_absolutions.py "$run/$checkpoint.pt" > "$run/$checkpoint-vs-main.json"
-  done
+  uv run python scripts/compare_absolutions.py "$run/clone/latest.pt" --deals 1000 > "$run/clone-vs-main.json"
+  uv run python scripts/compare_absolutions.py --run "$run/ppo" --last 10 --deals 1000 > "$run/last10-vs-main.json"
+  uv run python scripts/compare_absolutions.py "$run/ppo/champion.pt" --deals 1000 > "$run/champion-vs-main.json"
 done
 ```

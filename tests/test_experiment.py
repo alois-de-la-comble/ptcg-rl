@@ -283,7 +283,7 @@ def test_fast_mentor_eval_override_and_mirror_plan_compatibility():
 def test_absolutions_clone_experiments_isolate_teacher_depth_and_game_count():
     reference = None
     outputs = set()
-    for depth, games in [(1, 10000), (1, 5000), (0, 10000)]:
+    for depth, games in [(0, 10000), (0, 5000), (1, 10000)]:
         name = f"d{depth}-{games // 1000}k"
         raw = read_recipe(PRESET.parent / "absolutions-clone" / f"{name}.json")
         exp = resolve(raw, {}, pipeline=True)
@@ -295,11 +295,18 @@ def test_absolutions_clone_experiments_isolate_teacher_depth_and_game_count():
         row, = exp.record.matchups
         assert row.matchup == "absolutions:absolutions"
         assert row.teacher == row.opponent == f"greedy:plan_depth={depth},priority_discards=1,fast_mentor_discard=1"
+        assert exp.record.shard_games == 100
+        assert exp.clone.epochs == 8 and exp.clone.eval_games == 0
         assert exp.train.iterations == 5450
+        assert exp.train.mix.self_play == 0.8 and exp.train.mix.snapshots == 0.2
+        assert not exp.train.mix.agents
+        assert exp.train.scheduler.kind == "plateau" and exp.train.scheduler.patience == 12
+        assert exp.train.champion_threshold == 0.54
+        assert (exp.train.eval_every, exp.train.eval_games) == (50, 400)
         assert exp.train.champion_matchups() == [("absolutions", "absolutions")]
         # Align the three intended differences and check every other resolved setting.
         raw["record"]["games"] = 10000
-        raw["matchups"][0]["teacher"] = "greedy:plan_depth=1"
+        raw["matchups"][0]["teacher"] = "greedy:plan_depth=0"
         normalized = resolve(raw, {"run": "runs/control"}, pipeline=True).to_dict()
         if reference is None:
             reference = normalized

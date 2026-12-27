@@ -4,13 +4,13 @@
 
 Pour comparer la profondeur de Greedy et le nombre de parties de clonage sur Absolutions, voir la [note technique et les trois configurations](absolutions-clone/README.fr.md).
 
+Pour comparer le nouveau PPO au modèle de `main`, suivez le [protocole Absolutions en miroir](absolutions-mirror.fr.md).
+
 Pour entraîner ou réutiliser les spécialistes des miroirs et les distiller avant PPO sur toutes les paires, voir le [guide des miroirs](mirrors.fr.md).
 
 La [proposition sur le clonage commun et les mélanges d’experts](../docs/multi-deck-moe.fr.md) détaille comment tester la spécialisation par deck et le transfert à des matchups inédits.
 
 Utilisez **le même fichier [absolutions-flygon.json](absolutions-flygon.json)** pour les trois scripts. Depuis la racine du dépôt, lancez toute l’expérience en une commande.
-Pour comparer le nouveau PPO au modèle de `main`, suivez le [protocole Absolutions en miroir](absolutions-mirror.fr.md).
-
 
 ```bash
 uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json

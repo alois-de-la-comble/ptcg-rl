@@ -4,13 +4,13 @@
 
 To compare Greedy depth and clone game count in the Absolutions mirror, see the [technical note and three recipes](absolutions-clone/README.md).
 
+To compare the new PPO recipe with the published `main` model, follow the [Absolutions mirror protocol](absolutions-mirror.md).
+
 To train or reuse mirror specialists and distil them before all-pairs PPO, see [mirror training](mirrors.md).
 
 The [proposal for shared cloning and mixtures of experts](../docs/multi-deck-moe.md) explains how to test deck specialization and transfer to unseen matchups.
 
 Use **the same [absolutions-flygon.json](absolutions-flygon.json) file** with all three scripts. From the repository root, run the entire experiment with one command.
-To compare the new PPO recipe with the published `main` model, follow the [Absolutions mirror protocol](absolutions-mirror.md).
-
 
 ```bash
 uv run python scripts/train_end_to_end.py --config configs/absolutions-flygon.json
