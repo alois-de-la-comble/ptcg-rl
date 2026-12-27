@@ -73,9 +73,9 @@ These opponents need no download and play every deck: `random`, which picks a le
 
 ### Objective 1: find a secret deck for the 2007 format
 
-1. **Implement the decks of [Worlds 2007](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters)**, one by one: the cards and their tests, then the heuristic for the new deck. Then train one model on all the matchups at once, and check that it stays as strong on each as a model trained on that matchup alone.
+1. **Implement the decks of [Worlds 2007](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters)** one at a time, including cards, tests and a heuristic for each new deck.
 2. **Implement decks built around promising cards** that were legal in 2007 but absent from the Worlds 2007 lists: the raw material for a secret deck.
-3. **Set up a learning algorithm for deck building.** Genetic algorithms? Something else? A review of the literature is part of the work.
+3. **[Measure transfer between variants and discover new decks](docs/deck-search.md).** Measure how quickly a pilot adapts to a revised list, then evolve candidates against the metagame.
 
 ### Objective 2: support more formats
 

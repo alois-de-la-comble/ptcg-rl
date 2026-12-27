@@ -10,6 +10,8 @@ To train or reuse mirror specialists and distil them before all-pairs PPO, see [
 
 The [proposal for shared cloning and mixtures of experts](../docs/multi-deck-moe.md) explains how to test deck specialization and transfer to unseen matchups.
 
+Once the metagame decks and candidates are implemented, use the [transfer experiment across variants](../docs/deck-search.md) to plan the search budget for new lists.
+
 Use **the same [absolutions-flygon.json](absolutions-flygon.json) file** with all three scripts. From the repository root, run the entire experiment with one command.
 
 ```bash

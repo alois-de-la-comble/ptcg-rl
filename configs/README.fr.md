@@ -10,6 +10,8 @@ Pour entraîner ou réutiliser les spécialistes des miroirs et les distiller av
 
 La [proposition sur le clonage commun et les mélanges d’experts](../docs/multi-deck-moe.fr.md) détaille comment tester la spécialisation par deck et le transfert à des matchups inédits.
 
+Après l’intégration des decks et des candidats, le [protocole de transfert entre variantes](../docs/deck-search.fr.md) servira à dimensionner la recherche de nouvelles listes.
+
 Utilisez **le même fichier [absolutions-flygon.json](absolutions-flygon.json)** pour les trois scripts. Depuis la racine du dépôt, lancez toute l’expérience en une commande.
 
 ```bash

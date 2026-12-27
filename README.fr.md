@@ -73,9 +73,9 @@ Deux adversaires jouent tous les decks sans téléchargement. `random` choisit u
 
 ### Objectif 1 · Trouver un deck inédit pour le format 2007
 
-1. **Implémenter les decks des [Championnats du monde 2007](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters)** un par un, avec les cartes et leurs tests, puis l’heuristique adaptée à chaque nouveau deck. Entraîner ensuite un seul modèle sur tous les matchups à la fois et vérifier qu’il joue chacun aussi bien qu’un modèle spécialisé sur ce matchup.
+1. **Implémenter les decks des [Championnats du monde 2007](https://www.ptcglegends.com/tournaments/2007_WORLDS/masters)** un par un, avec les cartes et leurs tests, puis l’heuristique adaptée à chaque nouveau deck.
 2. **Implémenter des decks construits autour de cartes prometteuses** qui étaient autorisées en 2007 et absentes des listes des Championnats du monde. Elles pourraient servir de base à un deck inédit.
-3. **Mettre au point un algorithme d’apprentissage pour construire des decks.** Algorithmes génétiques ou autre piste ? Une revue de la littérature fait partie du travail.
+3. **[Mesurer le transfert entre variantes et découvrir de nouveaux decks](docs/deck-search.fr.md).** Mesurer à quelle vitesse le pilote s’adapte à une liste modifiée, puis faire évoluer les candidats contre le metagame.
 
 ### Objectif 2 · Prendre en charge d’autres formats
 

@@ -140,6 +140,13 @@ DOCS = [
         "en": ("Can one model master several decks?", "Compare a mixture of experts (MoE) with a wider dense network. Test transfer, asymmetric matchups and a winning combination against Flygon."),
         "fr": ("Un seul modèle peut-il maîtriser plusieurs decks ?", "Comparer un mélange d’experts (MoE) à un réseau dense élargi. Tester le transfert, les matchups asymétriques et une combinaison gagnante contre Flygon."),
     },
+    {
+        "file": "deck-search.md",
+        "kind": "notes",
+        "icon": "🧬",
+        "en": ("Discovering decks by measuring transfer between variants", "How quickly does a pilot adapt when cards change? Compare inherited policies, shared PPO and individual training before selecting lists against the metagame."),
+        "fr": ("Découvrir un deck en mesurant le transfert entre variantes", "À quelle vitesse un pilote s’adapte-t-il quand les cartes changent ? Comparer l’héritage des poids, le PPO partagé et individuel avant de sélectionner les listes contre le metagame."),
+    },
 ]
 
 KINDS = {
