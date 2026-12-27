@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -118,6 +119,27 @@ def test_server_round_trip():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_blocked_desktop_library_reports_an_error_and_keeps_the_game(monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setitem(sys.modules, "ptcg_rl.rl.onnx_policy", None)
+    original = Session(1, 0, "random")
+    with serve(original, port=0) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            body = json.dumps({"agent": "policy:model=alois-destiny-mirror-v1"}).encode()
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(base + "/api/new", body, timeout=5)
+            assert exc.value.code == 500
+            assert "NumPy or ONNX Runtime" in json.load(exc.value)["error"]
+            assert server.session is original
+            with urllib.request.urlopen(base + "/api/state", timeout=5) as response:
+                assert json.load(response)["agent"] == "random"
+        finally:
+            server.shutdown()
 
 
 def test_only_the_local_desktop_page_can_quit_its_server():

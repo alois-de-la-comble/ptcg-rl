@@ -7,6 +7,10 @@ from .greedy_v2 import GreedyAgentV2
 from .random_agent import RandomAgent
 
 
+class ModelRuntimeError(RuntimeError):
+    """A native library required by the packaged game could not be loaded."""
+
+
 class TrainedPolicy(Agent):
     """A trained network, "policy:checkpoint=path" or a published one, "policy:model=id",
     then optionally ",sample=1,temperature=0.5".
@@ -23,9 +27,13 @@ class TrainedPolicy(Agent):
         if getattr(sys, "frozen", False):
             if "checkpoint" in parameters:
                 raise ValueError("PyTorch checkpoints require the source version of PTCG Play")
-            from ptcg_rl.rl.onnx_policy import OnnxAgent
-
             options = policy_options(parameters)
+            try:
+                from ptcg_rl.rl.onnx_policy import OnnxAgent
+            except (ImportError, OSError) as error:
+                raise ModelRuntimeError(
+                    "Could not load NumPy or ONNX Runtime. Check for system alerts and reopen the fully extracted app."
+                ) from error
             return OnnxAgent(parameters["model"], **options)
 
         from ptcg_rl.rl.policy import PolicyAgent

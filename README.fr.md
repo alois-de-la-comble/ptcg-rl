@@ -34,6 +34,19 @@
 
 [Téléchargez la dernière version](https://github.com/alois-de-la-comble/ptcg-rl/releases/latest) pour Windows x64, macOS Apple Silicon, ou Linux x64 ou ARM64. Décompressez toute l’archive, puis ouvrez `ptcg-play.app` sous macOS, `ptcg-play.exe` sous Windows ou `ptcg-play` sous Linux.
 
+<details>
+<summary><strong>macOS · « Ouvrir quand même » au premier lancement</strong></summary>
+
+Si Apple ne peut pas vérifier l’application, ne continuez que si l’archive provient de la page GitHub du projet et que vous êtes sûr qu’elle n’a pas été modifiée.
+
+1. Après avoir tenté d’ouvrir `ptcg-play.app` dans le Finder, fermez l’alerte sans mettre l’application à la corbeille.
+2. Dans **Réglages Système → Confidentialité et sécurité**, faites défiler la page jusqu’à **Sécurité**.
+3. Cliquez sur **Ouvrir quand même** pour **ptcg-play**, puis confirmez avec **Ouvrir**. Si macOS vous le demande, utilisez Touch ID ou votre mot de passe.
+
+macOS mémorise cette autorisation pour l’application. Les fois suivantes, double-cliquez sur `ptcg-play.app` dans le Finder. [Guide Apple](https://support.apple.com/fr-fr/102445)
+
+</details>
+
 Le jeu s’ouvre dans votre navigateur par défaut. Pour affronter un modèle entraîné, sélectionnez-le dans **Opponent**, puis cliquez sur **New game**. Cliquez sur **Quitter** pour arrêter l’application. Si vous fermez le dernier onglet, vous avez 30 secondes pour le rouvrir avant de perdre la partie.
 
 ## Jouer depuis le code source en trois commandes

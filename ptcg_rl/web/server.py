@@ -18,8 +18,8 @@
 Every game POST answers with the new view. After /api/play and /api/new it also carries "replay": the
 board after each of the agent's moves since then, for the page to show them one by one, and
 after /api/play "warning": the agent's verdict when it thinks the move was a blunder (or null).
-Only the standard library is used: one local player needs nothing more. A published model
-(`policy:model=id`) is downloaded during the /api/new that first asks for it.
+The packaged game loads its bundled models. When run from source, the first /api/new
+for a published model (`policy:model=id`) may download it.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from ..agents import AGENTS, TrainedPolicy
+from ..agents import AGENTS, ModelRuntimeError, TrainedPolicy
 from ..engine import IllegalAction
 from ..play_updates import Updater
 from ..rl.hub import Manifest
@@ -164,6 +164,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 view["replay"] = session.replay_view(reveal=reveal) if moved else []
                 view["warning"] = session.warning if moved and url.path == "/api/play" else None
                 self._send_json(view)
+        except ModelRuntimeError as error:
+            self._send_json({"error": str(error)}, HTTPStatus.INTERNAL_SERVER_ERROR)
         except (ValueError, KeyError, TypeError, IllegalAction) as error:
             self._send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
 
