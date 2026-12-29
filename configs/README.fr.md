@@ -37,6 +37,8 @@ Le lanceur enregistre la configuration complète après résolution dans `<run>/
 
 `record.shard_games` fixe le nombre maximal de parties par lot. Le programme écrit `ceil(record.games / record.shard_games)` lots et affiche les deux nombres au démarrage. Par exemple, 10 000 parties à raison de 50 par lot produisent 200 fichiers. Utilisez un nouveau répertoire d’enregistrement si vous changez la taille des lots.
 
+Chaque worker traite un lot entier. Avec huit workers, les huit premiers lots peuvent donc se terminer à quelques secondes d’intervalle, puis plusieurs minutes peuvent s’écouler avant le neuvième. Chaque ligne indique le temps écoulé depuis le lancement de la collecte (`min elapsed`) et la durée du lot qui vient de se terminer (`shard_… took`). Pour les parties jouées une à une par chaque worker, elle donne aussi la durée et la seed de la partie la plus lente du lot.
+
 ## Consulter ou surcharger la configuration
 
 Ajoutez `--print-config` à n’importe quelle commande pour afficher le JSON résolu sans créer de dossiers ni jouer de parties. Par priorité décroissante, les options explicites de la ligne de commande priment sur le préréglage de vérification rapide (`--smoke`) s’il est actif, puis viennent le JSON, les réglages sauvegardés lors d’une reprise de PPO et les valeurs par défaut du dépôt. Une option ne modifie que son propre champ. Les listes d’adversaires d’évaluation et les tables de poids des agents sont remplacées en bloc. Un `mix` ou un `eval_opponents` explicite pour un matchup prime toujours sur les valeurs par défaut de l’étape.

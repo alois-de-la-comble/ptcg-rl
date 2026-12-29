@@ -64,6 +64,15 @@ class RecordConfig:
     compress: bool = True  # lossless NPZ, also readable alongside uncompressed shards
 
 
+@dataclass
+class _ShardStats:
+    shard: int
+    games: int
+    decisions: int = 0
+    seconds: float = 0.0
+    slowest_game: tuple[float, int] | None = None  # seconds, seed (only for sequential games)
+
+
 def _recorded_matchups(metadata: dict) -> tuple[Matchup, ...]:
     if "matchups" in metadata:
         return parse_matchups(metadata["matchups"])
@@ -108,7 +117,7 @@ def record_teacher_games(config: RecordConfig, *, distill_batch_size: int | None
     shard_size = "1 game" if config.shard_games == 1 else f"up to {config.shard_games} games"
     print(
         f"{len(config.matchups)} matchup entries: {config.games} games in {shards} shards "
-        f"({shard_size} per shard), {shards - len(todo)} already recorded",
+        f"({shard_size} per shard), {shards - len(todo)} already recorded, {config.workers} workers",
         flush=True,
     )
     tasks = [(config, shard) for shard in todo]
@@ -121,12 +130,19 @@ def record_teacher_games(config: RecordConfig, *, distill_batch_size: int | None
         pool = multiprocessing.get_context("spawn").Pool(config.workers)
         results = pool.imap_unordered(record, tasks)
     try:
-        for games, decisions in results:
-            done_games += games
-            done_decisions += decisions
+        for stats in results:
+            done_games += stats.games
+            done_decisions += stats.decisions
             elapsed = time.perf_counter() - began
             left = (config.games - (shards - len(todo)) * config.shard_games - done_games) * elapsed / max(1, done_games)
-            print(f"  {done_games} games, {done_decisions} decisions, {elapsed / 60:.1f} min, about {max(0.0, left) / 60:.0f} min left", flush=True)
+            detail = f"shard_{stats.shard:05d} took {stats.seconds:.1f}s"
+            if stats.slowest_game is not None:
+                seconds, seed = stats.slowest_game
+                detail += f", slowest game {seconds:.1f}s (seed {seed})"
+            print(
+                f"  {done_games} games, {done_decisions} decisions, {elapsed / 60:.1f} min elapsed, "
+                f"about {max(0.0, left) / 60:.0f} min left | {detail}", flush=True,
+            )
     finally:
         if pool is not None:
             pool.close()
@@ -142,7 +158,7 @@ def _game_matchup(rows: tuple[Matchup, ...], seed: int) -> Matchup:
     return draw_matchup(rows, random.Random(f"matchup:{seed}"))
 
 
-def _agent_trajectories(config: RecordConfig, first: int, last: int):
+def _agent_trajectories(config: RecordConfig, first: int, last: int, stats: _ShardStats):
     policies = {}  # load a specialized network only once per seat and shard
 
     def player_for(spec: str, seat: int):
@@ -163,7 +179,11 @@ def _agent_trajectories(config: RecordConfig, first: int, last: int):
                 trajectories[decision.player].append(Step(encode(observation), choice, {}))
 
         agents = [player_for(row.teacher, 0), player_for(row.opponent, 1)]
+        started = time.perf_counter()
         game = play_game(agents, seed, decks=decks, on_decision=record)
+        seconds = time.perf_counter() - started
+        if stats.slowest_game is None or seconds > stats.slowest_game[0]:
+            stats.slowest_game = seconds, seed
         for player, steps in trajectories.items():
             result = config.draw_reward if game.winner is None else (1.0 if game.winner == player else -1.0)
             yield number, result, steps
@@ -197,13 +217,15 @@ def _policy_trajectories(config: RecordConfig, first: int, last: int, batch_size
         first = stop
 
 
-def _record_shard(task: tuple[RecordConfig, int], *, distill_batch_size: int | None = None) -> tuple[int, int]:
+def _record_shard(task: tuple[RecordConfig, int], *, distill_batch_size: int | None = None) -> _ShardStats:
     config, shard = task
+    started = time.perf_counter()
     torch.set_num_threads(1)
     first = shard * config.shard_games
     last = min(config.games, first + config.shard_games)
+    stats = _ShardStats(shard, last - first)
     if distill_batch_size is None:
-        trajectories = _agent_trajectories(config, first, last)
+        trajectories = _agent_trajectories(config, first, last, stats)
     else:
         trajectories = _policy_trajectories(config, first, last, distill_batch_size)
     encoded, actions, targets, game_numbers, policies = [], [], [], [], []
@@ -225,7 +247,9 @@ def _record_shard(task: tuple[RecordConfig, int], *, distill_batch_size: int | N
     write = np.savez_compressed if config.compress else np.savez
     write(temporary, **arrays, actions=np.asarray(actions, dtype=np.int16), targets=np.concatenate(targets), games=np.asarray(game_numbers, dtype=np.int32))
     temporary.replace(path)  # a shard on disk is always complete
-    return last - first, len(actions)
+    stats.decisions = len(actions)
+    stats.seconds = time.perf_counter() - started
+    return stats
 
 
 @dataclass

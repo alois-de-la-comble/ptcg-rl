@@ -37,6 +37,8 @@ The launcher saves the complete resolved file at `<run>/config.json`. Pass this 
 
 `record.shard_games` sets the maximum number of games per shard. The recorder writes `ceil(record.games / record.shard_games)` shards and reports both numbers at startup. For example, 10,000 games at 50 games per shard produce 200 files. Use a fresh recording directory when changing the shard size.
 
+Each worker processes a whole shard. With eight workers, the first eight shards can finish seconds apart, followed by a gap of several minutes before the ninth. Each line reports time since recording started (`min elapsed`) and the duration of the shard that just finished (`shard_… took`). When each worker plays one game at a time, the line also gives the duration and seed of the slowest game in that shard.
+
 ## Inspect or override the configuration
 
 Append `--print-config` to any command to see the resolved JSON without creating directories or playing games. The order of precedence is explicit CLI options, the smoke preset if enabled, JSON settings, saved settings on PPO resume, then repository defaults. An option changes only its own field. Lists of evaluation opponents and maps of agent weights are replaced as a whole. A matchup's explicit `mix` or `eval_opponents` always takes priority over stage defaults.

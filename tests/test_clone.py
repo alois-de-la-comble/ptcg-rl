@@ -44,6 +44,27 @@ def test_recording_keeps_every_decision_with_the_result_of_its_player(games):
     assert before == {path: path.stat().st_mtime_ns for path in games.glob("shard_*.npz")}
 
 
+def test_recording_distinguishes_elapsed_time_from_shard_and_game_times(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from ptcg_rl.rl import clone as recording
+
+    # Advance a virtual clock during each game, keeping real simulation and shard writes.
+    clock = SimpleNamespace(now=0)
+    play = recording.play_game
+
+    def timed_play(agents, seed, **kwargs):
+        clock.now += {100: 20, 101: 40, 102: 30}[seed]
+        return play(agents, seed, **kwargs)
+
+    monkeypatch.setattr(recording, "time", SimpleNamespace(perf_counter=lambda: clock.now))
+    monkeypatch.setattr(recording, "play_game", timed_play)
+    record_teacher_games(RecordConfig(data_dir=str(tmp_path), teacher="random", first_seed=100, games=3, shard_games=2, workers=0))
+    _, first, last = capsys.readouterr().out.splitlines()
+    assert "1.0 min elapsed" in first and "shard_00000 took 60.0s, slowest game 40.0s (seed 101)" in first
+    assert "1.5 min elapsed" in last and "shard_00001 took 30.0s, slowest game 30.0s (seed 102)" in last
+
+
 def test_cloning_learns_the_teachers_answers(games, tmp_path):
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
