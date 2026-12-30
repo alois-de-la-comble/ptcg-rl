@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from .experiment import STAGES, Experiment, read_recipe, resolve
+from .retention import parse_limit
 
 
 def _stage_flags(parser, stage: str, *, prefix: bool):
@@ -25,6 +26,7 @@ def _stage_flags(parser, stage: str, *, prefix: bool):
         option("matchup", metavar="DECK:AGAINST")
         option("games", type=int)
         option("shard-games", type=int)
+        option("compress", action=argparse.BooleanOptionalAction, help="compress new NPZ shards (default: enabled)")
         option("first-seed", type=int)
         option("gamma", type=float)
         option("draw-reward", type=float)
@@ -53,6 +55,9 @@ def _stage_flags(parser, stage: str, *, prefix: bool):
         return
 
     option("champion-threshold", type=float, help="minimum paired score for promotion (default 0.55)")
+    option("keep-last-evaluations", type=parse_limit, metavar="N|all", help="numbered exports to retain (default: 10, all includes intermediate saves)")
+    option("keep-promotions", action=argparse.BooleanOptionalAction, help="also export and keep all promoted champions")
+    option("keep-iteration", "keep_iterations", action="append", type=int, help="also export and keep this iteration (repeatable)")
     option("init", help="checkpoint used for the warm start")
     option("resume", action=argparse.BooleanOptionalAction, help="continue from the PPO checkpoint")
     option("anchor", "anchor_weight", type=float)

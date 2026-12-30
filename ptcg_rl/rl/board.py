@@ -42,7 +42,7 @@ class Board:
         if self.writer is None:
             return
         for name, value in record.items():
-            if name == "iteration" or not isinstance(value, (int, float)):
+            if name in ("iteration", "evaluation_checkpoint") or not isinstance(value, (int, float)):
                 continue
             if match := _WIN_RATE.fullmatch(name):
                 tag = f"games/win_rate/{match.group(1)}"

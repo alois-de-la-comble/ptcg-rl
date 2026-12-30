@@ -25,10 +25,15 @@ class MirrorPlan:
     student: Experiment
     batch_size: int
 
-    def settings(self):
+    def settings(self, *, legacy_storage: bool = False):
         def stage(exp: Experiment) -> dict:
             # Keep plans written before the optional Greedy switches resumable.
             data = exp.to_dict()
+            # Storage settings do not change the games or model. Older plans omit them.
+            if legacy_storage:
+                data["record"].pop("compress")
+                for key in ("keep_last_evaluations", "keep_promotions", "keep_iterations"):
+                    data["train"].pop(key)
             if exp.train.greedy_eval in (None, GreedyOptions()):
                 data["train"].pop("greedy_eval")
             elif not exp.train.greedy_eval.fast_mentor_discard:
@@ -142,7 +147,8 @@ def run_mirrors(plan: MirrorPlan, *, resume: bool = False):
         if row.decks[0] not in plan.teachers:
             make_agent(row.teacher)  # fail before training if a supplied checkpoint cannot load
     root.mkdir(parents=True, exist_ok=True)
-    _check_file(recipe, plan.settings())
+    legacy = resume and "compress" not in json.loads(recipe.read_text())["student"]["record"]
+    _check_file(recipe, plan.settings(legacy_storage=legacy))
 
     def stage(name, fn, *args):
         print(f"== {name} ==", flush=True)

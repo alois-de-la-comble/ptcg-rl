@@ -12,6 +12,7 @@ from ptcg_rl.engine.decks import parse_matchup
 
 from .clone import CloneConfig, RecordConfig
 from .matchups import PPO_EVAL_OPPONENTS, GreedyOptions, Matchup, OpponentMix, evaluations, parse_matchups
+from .retention import validate_retention
 from .schedule import ScheduleConfig
 from .train import TrainConfig
 
@@ -61,6 +62,10 @@ def _section(cls, raw: dict, name: str):
             kind = get_args(kind)[0]
         if is_dataclass(kind):
             value = _section(kind, value, path)
+        elif key == "keep_iterations":
+            if not isinstance(value, (list, tuple)):
+                raise ValueError(f"{path} must be a list of iterations")
+            value = tuple(value)
         elif key == "eval_opponents":
             if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
                 raise ValueError(f"{path} must be a list of agent specs")
@@ -105,6 +110,7 @@ class Experiment:
         return result
 
     def validate(self):
+        validate_retention(self.train.keep_last_evaluations, self.train.keep_iterations)
         for stage in STAGES:
             config = getattr(self, stage)
             for attr in ("games", "shard_games", "epochs", "minibatch", "iterations", "games_in_flight",

@@ -93,6 +93,30 @@ uv run python scripts/train_end_to_end.py --config runs/absolutions-flygon/confi
 
 Both commands target 2,000 total iterations. You can also use `scripts/train_ppo.py --run runs/absolutions-flygon/ppo --resume --iterations 2000` to reuse the last stage settings. A missing checkpoint is an error. Repeating the launcher without resume reuses completed recording shards and stops if a target checkpoint already exists. To restart an interrupted fit, point `clone.py fit` at the same data and a fresh output directory.
 
+## Reduce output size
+
+By default, `record.compress=true` compresses new NPZ shards without loss. Cloning can read compressed and uncompressed shards in the same directory. To disable compression, use `--no-compress` with `clone.py record` or `--no-record-compress` with the launcher.
+
+PPO still saves `latest.pt` with optimizer state and snapshots every `checkpoint_every` iterations and at each evaluation. In champion mode, `champion.pt` holds the most recent promotion or the initial model. The following settings affect only numbered `iteration_*.pt` weights.
+
+| JSON setting | Default | Effect |
+|---|---|---|
+| `train.keep_last_evaluations` | `10` | Keep the last ten scheduled evaluations, including the final iteration, even with duels disabled. This matches `compare_absolutions.py --last 10`. Set `0` to disable the window or `null` to keep every save, including intermediate ones. |
+| `train.keep_promotions` | `false` | Also retain every promoted champion. |
+| `train.keep_iterations` | `[]` | Export and protect these iterations even between saves, for example `[500, 1250]`. |
+
+With `train_ppo.py`, use `--keep-last-evaluations 10` or `all`, `--keep-promotions` and `--keep-iteration 500` (repeatable). With `train_end_to_end.py`, prefix these flags with `train-`. Resume manages exports written under this policy and leaves legacy files for explicit cleanup.
+
+**Clean up stopped runs.** The first command estimates savings without changing runs. Review the iteration list before adding `--apply`. Deletion is permanent. Protect weights used as teachers, anchors or recovery points, including the champion at the time.
+
+```bash
+uv run python scripts/cleanup_runs.py runs/
+uv run python scripts/cleanup_runs.py runs/absolutions-flygon --keep-last-evaluations 10 --keep-promotions --keep-iteration 500
+uv run python scripts/cleanup_runs.py runs/absolutions-flygon --keep-last-evaluations 10 --keep-promotions --keep-iteration 500 --apply
+```
+
+The script walks subdirectories. It honors protections in `latest.pt` and defaults to ten evaluations for older runs. If no evaluations are logged, it keeps the last numbered saves. Cleanup options apply only to this invocation. The script verifies recompressed shards byte for byte before replacing originals. Use `--no-compress-games` to process only PPO or `--keep-last-evaluations all` to compress games only. Logs, configs, the clone, `latest.pt` and `champion.pt` stay intact.
+
 ## Greedy settings
 
 The two blocks are independent. This example enables both options for collection and only priority discards for PPO evaluation.

@@ -61,6 +61,7 @@ class RecordConfig:
     draw_reward: float = -0.1
     matchup: tuple[str, str] = MIRROR
     matchups: tuple[Matchup, ...] | None = None  # replaces the single teacher and matchup
+    compress: bool = True  # lossless NPZ, also readable alongside uncompressed shards
 
 
 def _recorded_matchups(metadata: dict) -> tuple[Matchup, ...]:
@@ -221,7 +222,8 @@ def _record_shard(task: tuple[RecordConfig, int], *, distill_batch_size: int | N
         arrays["policy"] = np.concatenate(policies)
     path = _shard_path(Path(config.data_dir), shard)
     temporary = path.with_suffix(".tmp.npz")
-    np.savez(temporary, **arrays, actions=np.asarray(actions, dtype=np.int16), targets=np.concatenate(targets), games=np.asarray(game_numbers, dtype=np.int32))
+    write = np.savez_compressed if config.compress else np.savez
+    write(temporary, **arrays, actions=np.asarray(actions, dtype=np.int16), targets=np.concatenate(targets), games=np.asarray(game_numbers, dtype=np.int32))
     temporary.replace(path)  # a shard on disk is always complete
     return last - first, len(actions)
 

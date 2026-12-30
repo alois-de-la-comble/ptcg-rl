@@ -95,4 +95,10 @@ def save_checkpoint(run: Path, net: PolicyValueNet, optimizer, scaler, iteration
     }
     torch.save(checkpoint, run / "latest.tmp")
     (run / "latest.tmp").replace(run / "latest.pt")
-    torch.save(network, run / f"iteration_{iteration:06d}.pt")
+
+
+def export_iteration(run: Path, net: PolicyValueNet, iteration: int) -> None:
+    path = run / f"iteration_{iteration:06d}.pt"
+    temporary = path.with_suffix(".tmp")
+    torch.save(net.checkpoint() | {"iteration": iteration}, temporary)
+    temporary.replace(path)

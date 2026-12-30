@@ -3,7 +3,9 @@
 import argparse
 import json
 import math
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 from statistics import mean, stdev
 
@@ -11,6 +13,7 @@ import torch
 
 from ptcg_rl.rl.hub import load_net
 from ptcg_rl.rl.network import PolicyValueNet
+from ptcg_rl.rl.retention import DEFAULT_LIMIT
 from ptcg_rl.rl.workers import CollectConfig, Collectors, DuelTask, OpponentMix
 
 REFERENCE = "alois-destiny-mirror-v1"
@@ -105,7 +108,7 @@ def main():
         parser.error("Use at least two deals and a nonnegative worker count")
     if args.run:
         try:
-            selected = select_checkpoints(args.run, 10 if args.last is None else args.last, args.all_saves)
+            selected = select_checkpoints(args.run, DEFAULT_LIMIT if args.last is None else args.last, args.all_saves)
         except (ValueError, OSError) as exc:
             parser.error(str(exc))
         print("Selected iterations:", *(i for i, _ in selected), file=sys.stderr)
@@ -116,12 +119,25 @@ def main():
     else:
         selected = [(None, args.checkpoint)]
 
+    if args.run:
+        # A live PPO run may retire the oldest files during the reference download or duels.
+        with tempfile.TemporaryDirectory() as directory:
+            frozen = Path(directory)
+            for _, path in selected:
+                shutil.copyfile(path, frozen / path.name)
+            compare(args, selected, frozen)
+    else:
+        compare(args, selected)
+
+
+def compare(args, selected, frozen=None):
     reference = load_net(REFERENCE)
     report = {"reference": REFERENCE, "deals": args.deals, "first_seed": args.first_seed}
     rows, scores = [], []
     with Collectors(args.workers, CollectConfig(reference.config, OpponentMix())) as collectors:
         for iteration, path in selected:
-            pairs = evaluate(path, reference, collectors, args.first_seed, args.deals)
+            candidate = frozen / path.name if frozen else path
+            pairs = evaluate(candidate, reference, collectors, args.first_seed, args.deals)
             result = {"candidate": str(path), **summarize(pairs)}
             if args.run:
                 rows.append({"iteration": iteration, **result})

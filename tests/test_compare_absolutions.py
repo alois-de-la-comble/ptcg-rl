@@ -78,3 +78,22 @@ def test_cli_reuses_seeds_and_orders_results_by_deal(tmp_path, monkeypatch, caps
     run.return_value = [[(7, 1, 1), (7, -1, -1)]]
     with pytest.raises(RuntimeError, match="mismatched"):
         main()
+
+
+def test_live_window_survives_pruning_during_reference_loading(tmp_path, monkeypatch, capsys):
+    net = PolicyValueNet(NetConfig(width=32, layers=1, heads=2))
+    path = tmp_path / "iteration_000050.pt"
+    torch.save(net.checkpoint(), path)
+    (tmp_path / "metrics.jsonl").write_text('{"iteration":50,"champion_score":0.5}\n')
+
+    def load_reference(_):
+        path.unlink()
+        return net
+
+    main = script["main"]
+    monkeypatch.setitem(main.__globals__, "load_net", load_reference)
+    monkeypatch.setattr(script["Collectors"], "run", Mock(return_value=[[(7, 1, 1), (8, -1, -1)]]))
+    monkeypatch.setattr(sys, "argv", ["compare", "--run", str(tmp_path), "--last", "1",
+                                     "--deals", "2", "--workers", "0", "--first-seed", "7"])
+    main()
+    assert json.loads(capsys.readouterr().out)["checkpoints"][0]["candidate"] == str(path)

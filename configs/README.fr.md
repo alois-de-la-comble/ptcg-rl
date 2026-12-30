@@ -93,6 +93,30 @@ uv run python scripts/train_end_to_end.py --config runs/absolutions-flygon/confi
 
 Les deux commandes visent 2 000 itérations au total. Vous pouvez aussi utiliser `scripts/train_ppo.py --run runs/absolutions-flygon/ppo --resume --iterations 2000` pour reprendre les derniers réglages de l’étape. Un point de contrôle manquant provoque une erreur. Relancer le lanceur sans option de reprise réutilise les fichiers d’enregistrement achevés et s’arrête si un point de contrôle existe déjà à l’emplacement visé. Pour recommencer un clonage interrompu, passez les mêmes données à `clone.py fit` et indiquez un nouveau dossier de sortie.
 
+## Réduire la taille des sorties
+
+Par défaut, `record.compress=true` compresse sans perte les nouveaux lots NPZ. Le clonage lit aussi les anciens lots non compressés, même dans le même dossier. Pour désactiver la compression, utilisez `--no-compress` avec `clone.py record` ou `--no-record-compress` avec le lanceur.
+
+PPO continue d’écrire `latest.pt` à chaque `checkpoint_every` et à chaque évaluation, avec l’optimiseur et les snapshots. En mode champion, `champion.pt` conserve le dernier modèle promu ou le modèle initial. Les options suivantes concernent uniquement les poids numérotés `iteration_*.pt`.
+
+| Option JSON | Défaut | Effet |
+|---|---|---|
+| `train.keep_last_evaluations` | `10` | Conserve les dix dernières échéances de `eval_every`, dernière itération comprise, même si les duels sont désactivés. Ce nombre correspond à `compare_absolutions.py --last 10`. Utilisez `0` pour supprimer cette fenêtre ou `null` pour conserver toutes les sauvegardes, y compris les intermédiaires. |
+| `train.keep_promotions` | `false` | Conserve en plus chaque champion promu. |
+| `train.keep_iterations` | `[]` | Exporte et protège ces itérations, même hors cadence. Exemple : `[500, 1250]`. |
+
+Avec `train_ppo.py`, utilisez `--keep-last-evaluations 10` ou `all`, `--keep-promotions` et `--keep-iteration 500` (répétable). Avec `train_end_to_end.py`, ajoutez le préfixe `train-`. Une reprise gère les exports produits avec cette politique et laisse les anciens fichiers au nettoyage explicite.
+
+**Nettoyer des runs arrêtés.** La première commande estime le gain sans modifier les runs. Vérifiez la liste des itérations avant d’ajouter `--apply`. La suppression est définitive. Protégez les poids utilisés comme enseignants, ancres ou points de récupération, y compris ceux du champion de l’époque.
+
+```bash
+uv run python scripts/cleanup_runs.py runs/
+uv run python scripts/cleanup_runs.py runs/absolutions-flygon --keep-last-evaluations 10 --keep-promotions --keep-iteration 500
+uv run python scripts/cleanup_runs.py runs/absolutions-flygon --keep-last-evaluations 10 --keep-promotions --keep-iteration 500 --apply
+```
+
+Le script parcourt les sous-dossiers. Il reprend les protections de `latest.pt` et utilise dix évaluations pour les anciens runs. Sans trace d’évaluation, il retient les dernières sauvegardes numérotées. Les options de nettoyage valent pour ce passage uniquement. Le script vérifie les lots recompressés octet par octet avant de remplacer les originaux. Utilisez `--no-compress-games` pour ne traiter que PPO ou `--keep-last-evaluations all` pour compresser uniquement les parties. Les journaux, les configurations, le clone, `latest.pt` et `champion.pt` restent intacts.
+
 ## Réglages de Greedy
 
 Les deux blocs sont indépendants. Cet exemple active les deux options pour collecter les parties et seulement la défausse prioritaire pour évaluer PPO.

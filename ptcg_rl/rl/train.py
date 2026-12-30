@@ -21,11 +21,12 @@ from pathlib import Path
 import torch
 
 from .board import Board
-from .checkpoints import cpu_state, load_anchor, load_checkpoint, restore_checkpoint, save_checkpoint
+from .checkpoints import cpu_state, export_iteration, load_anchor, load_checkpoint, restore_checkpoint, save_checkpoint
 from .champion import Champion
 from .matchups import PPO_EVAL_OPPONENTS, GreedyOptions, Matchup, check_matchups, evaluations, parse_matchups, save_matchups
 from .network import NetConfig, PolicyValueNet, adapt_state, parameter_count
 from .ppo import PPOConfig, make_scaler, update
+from .retention import DEFAULT_LIMIT, Exports, validate_retention
 from .rollout import concat
 from .schedule import LearningRate, ScheduleConfig
 from .workers import CollectConfig, Collectors, CollectTask, OpponentMix, evaluate_against
@@ -47,6 +48,9 @@ class TrainConfig:
     snapshot_every: int = 10  # iterations between two snapshots added to the opponent pool
     max_snapshots: int = 20
     checkpoint_every: int = 20  # a stopped run loses at most this many iterations
+    keep_last_evaluations: int | None = DEFAULT_LIMIT
+    keep_promotions: bool = False
+    keep_iterations: tuple[int, ...] = ()
     champion_threshold: float = 0.55
     eval_initial: bool = False  # evaluate the starting policy without stepping the scheduler
     eval_every: int = 50
@@ -122,6 +126,8 @@ def pick_device(name: str) -> torch.device:
 
 
 def train(config: TrainConfig, *, resume: bool = False) -> None:
+    limit = config.keep_last_evaluations
+    validate_retention(limit, config.keep_iterations)
     run = Path(config.run_dir)
     checkpoint = load_checkpoint(run, config) if resume else None
     start = checkpoint["iteration"] + 1 if checkpoint is not None else 1
@@ -129,6 +135,7 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
         print(f"{run}/latest.pt already at iteration {start - 1}. Increase --iterations above {start - 1} to continue.")
         return
 
+    exports = Exports.read(run, start - 1) if resume and limit is not None else Exports()
     device = pick_device(config.device)
     torch.manual_seed(config.seed)
     saved = (checkpoint.get("train_config") or {}) if checkpoint is not None else {}
@@ -271,9 +278,18 @@ def train(config: TrainConfig, *, resume: bool = False) -> None:
                 save_checkpoint(run, net, optimizer, scaler, iteration, snapshots, config, schedule, champion)
                 if champion and record.get("champion_promoted"):
                     _export_champion(run, net, champion)
+            promoted = bool(record.get("champion_promoted"))
+            # Keep full resume saves on their own cadence, even with zero lightweight exports.
+            export = save if limit is None else evaluate and limit > 0
+            if export or iteration in config.keep_iterations or (config.keep_promotions and promoted):
+                export_iteration(run, net, iteration)
+                record["evaluation_checkpoint"] = evaluate
+                exports.add(run, iteration, evaluate, promoted)
             record["next_learning_rate"] = schedule.rate
             metrics_file.write(json.dumps(record) + "\n")
             metrics_file.flush()
+            if evaluate and limit is not None:
+                exports.remove(exports.obsolete(limit, config.keep_promotions, config.keep_iterations))
             board.iteration(iteration, record)
             print(_line(record), flush=True)
 
